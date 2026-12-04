@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:math' as math;
@@ -7,6 +8,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'actualizador.dart';
 import 'graficos.dart';
 import 'inicio.dart';
 import 'lector.dart';
@@ -20,13 +22,14 @@ Future<void> main() async {
   final candidatos = ['$dirExe\\hwinfo\\HWiNFO64.exe', '${Platform.environment['USERPROFILE']}\\monitor-sistema\\hwinfo\\HWiNFO64.exe'];
   final hwinfo = candidatos.firstWhere((p) => File(p).existsSync(), orElse: () => candidatos.first);
   final (datos, control) = await iniciarLector(hwinfo);
+  final (actualizaciones, controlAct) = await iniciarActualizador();
   const bios = r'HARDWARE\DESCRIPTION\System\BIOS';
   final equipo = [registro(bios, 'SystemManufacturer'), registro(bios, 'SystemProductName')].whereType<String>().join(' ');
   final cpu = (registro(r'HARDWARE\DESCRIPTION\System\CentralProcessor\0', 'ProcessorNameString') ?? '').replaceAll(RegExp(r'12th Gen |\(R\)|\(TM\)|Intel |CPU '), '').trim();
   if (Platform.environment['MONITOR_PERF'] == '1') _medirCuadros();
   corregirRuta();
   final mhz = mhzBase();
-  runApp(MonitorApp(datos: datos, control: control, equipo: equipo.replaceAll(' Inc.', ''), cpu: cpu, baseGhz: mhz == null ? null : mhz / 1000));
+  runApp(MonitorApp(datos: datos, control: control, actualizaciones: actualizaciones, controlAct: controlAct, equipo: equipo.replaceAll(' Inc.', ''), cpu: cpu, baseGhz: mhz == null ? null : mhz / 1000));
 }
 
 /// Diagnóstico: con MONITOR_PERF=1 escribe cada 10 s cuántos cuadros se dibujaron y cuánto costaron.
@@ -55,8 +58,10 @@ class MonitorApp extends StatelessWidget {
   final Stream<Map<String, Object?>> datos;
   final SendPort control;
   final String equipo, cpu;
+  final Stream<EstadoAct> actualizaciones;
+  final SendPort controlAct;
   final double? baseGhz;
-  const MonitorApp({super.key, required this.datos, required this.control, required this.equipo, required this.cpu, this.baseGhz});
+  const MonitorApp({super.key, required this.datos, required this.control, required this.actualizaciones, required this.controlAct, required this.equipo, required this.cpu, this.baseGhz});
 
   @override
   Widget build(BuildContext context) => RepaintBoundary(
@@ -65,7 +70,7 @@ class MonitorApp extends StatelessWidget {
         title: 'Monitor del sistema',
         debugShowCheckedModeBanner: false,
         theme: ThemeData(brightness: Brightness.dark, scaffoldBackgroundColor: T.fondo, fontFamily: T.fuente, fontFamilyFallback: const ['Segoe UI'], useMaterial3: true),
-        home: Tablero(datos: datos, control: control, equipo: equipo, cpu: cpu, baseGhz: baseGhz),
+        home: Tablero(datos: datos, control: control, actualizaciones: actualizaciones, controlAct: controlAct, equipo: equipo, cpu: cpu, baseGhz: baseGhz),
       ),
       );
 }
@@ -74,8 +79,10 @@ class Tablero extends StatefulWidget {
   final Stream<Map<String, Object?>> datos;
   final SendPort control;
   final String equipo, cpu;
+  final Stream<EstadoAct> actualizaciones;
+  final SendPort controlAct;
   final double? baseGhz;
-  const Tablero({super.key, required this.datos, required this.control, required this.equipo, required this.cpu, this.baseGhz});
+  const Tablero({super.key, required this.datos, required this.control, required this.actualizaciones, required this.controlAct, required this.equipo, required this.cpu, this.baseGhz});
   @override
   State<Tablero> createState() => _TableroState();
 }
@@ -88,6 +95,9 @@ class _TableroState extends State<Tablero> with SingleTickerProviderStateMixin {
   Muestra? _m;
   bool _pausado = false, _oculto = false;
   int _vista = 0;
+  final _act = ValueNotifier(const EstadoAct('inactivo'));
+  Timer? _buscarAct;
+  static const _versionCompilada = String.fromEnvironment('VERSION', defaultValue: 'desarrollo');
   static const _ventanas = [60, 450, 1800];
   static const _etiquetas = ['2 min', '15 min', '1 h'];
 
@@ -114,6 +124,20 @@ class _TableroState extends State<Tablero> with SingleTickerProviderStateMixin {
         if (png != null) File(captura).writeAsBytesSync(png.buffer.asUint8List());
       });
     }
+    // Actualizaciones: primera búsqueda a los 20 s y después cada 6 h (si está activado en Ajustes).
+    final aplicarSolo = Platform.environment['MONITOR_ACTUALIZAR_APLICAR'] == '1'; // diagnóstico
+    widget.actualizaciones.listen((e) {
+      _act.value = e;
+      if (e.fase == 'salir') Future.delayed(const Duration(milliseconds: 300), () => exit(0));
+      if (e.fase == 'lista' && aplicarSolo) widget.controlAct.send('aplicar');
+    });
+    void buscarSiCorresponde() {
+      if (leerAutoActualizar()) widget.controlAct.send('buscar');
+    }
+    Future.delayed(const Duration(seconds: 20), () {
+      buscarSiCorresponde();
+      _buscarAct = Timer.periodic(const Duration(hours: 6), (_) => buscarSiCorresponde());
+    });
     _ciclo = AppLifecycleListener(
       onHide: () {
         _oculto = true;
@@ -129,6 +153,7 @@ class _TableroState extends State<Tablero> with SingleTickerProviderStateMixin {
   @override
   void dispose() {
     _ciclo.dispose();
+    _buscarAct?.cancel();
     _desliz.dispose();
     super.dispose();
   }
@@ -211,6 +236,14 @@ class _TableroState extends State<Tablero> with SingleTickerProviderStateMixin {
           _segmentado(),
           _boton(_pausado ? Icons.play_arrow_rounded : Icons.pause_rounded, _pausado ? 'Seguir' : 'Pausar', () => setState(() => _pausado = !_pausado)),
           _boton(Icons.tune_rounded, 'Ajustes', _ajustes),
+          ValueListenableBuilder(
+            valueListenable: _act,
+            builder: (_, e, _) => switch (e.fase) {
+              'lista' => _accion(Icons.system_update_alt_rounded, 'Versión ${e.version} lista · Reiniciar', () => widget.controlAct.send('aplicar')),
+              'aplicando' || 'salir' => _pildora(Icons.sync_rounded, 'Actualizando…'),
+              _ => const SizedBox.shrink(),
+            },
+          ),
         ],
       );
 
@@ -265,6 +298,7 @@ class _TableroState extends State<Tablero> with SingleTickerProviderStateMixin {
                   const Divider(color: T.linea, height: 1),
                   _interruptor('Empezar minimizada', 'Arranca en la barra de tareas, sin ocupar la pantalla.', inicio.minimizada,
                       inicio.activo ? (v) => cambiar(Inicio(true, v)) : null),
+                  _seccionActualizaciones(set),
                   const SizedBox(height: 12),
                   Text(
                     error
@@ -314,6 +348,62 @@ class _TableroState extends State<Tablero> with SingleTickerProviderStateMixin {
             ),
           ]),
         ),
+      );
+
+  Widget _accion(IconData icono, String texto, VoidCallback onTap) => FilledButton.icon(
+        onPressed: onTap,
+        icon: Icon(icono, size: 16),
+        label: Text(texto, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+        style: FilledButton.styleFrom(
+          backgroundColor: T.cpu,
+          foregroundColor: T.fondo,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+        ),
+      );
+
+  String _textoAct(EstadoAct e) => switch (e.fase) {
+        'buscando' => 'Buscando actualizaciones…',
+        'al-dia' => 'Estás en la última versión.',
+        'descargando' => 'Descargando la versión ${e.version}…',
+        'lista' => 'La versión ${e.version} está lista: se aplica al reiniciar.',
+        'aplicando' || 'salir' => 'Aplicando la versión ${e.version}…',
+        'error' => 'No se pudo buscar: ${e.detalle ?? 'error desconocido'}',
+        'no-instalada' => 'Sólo se actualiza la versión instalada con el instalador.',
+        _ => 'Se busca sola cada 6 horas.',
+      };
+
+  Widget _seccionActualizaciones(void Function(void Function()) set) => ValueListenableBuilder(
+        valueListenable: _act,
+        builder: (_, e, _) {
+          final version = (e.fase == 'inactivo' || e.fase == 'al-dia' || e.fase == 'buscando') && e.version != null ? e.version! : _versionCompilada;
+          final auto = leerAutoActualizar();
+          final ocupado = e.fase == 'buscando' || e.fase == 'descargando' || e.fase == 'aplicando';
+          return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            const SizedBox(height: 18),
+            const Text('ACTUALIZACIONES', style: TextStyle(color: T.suave, fontSize: 11.5, fontWeight: FontWeight.w600, letterSpacing: 1)),
+            const SizedBox(height: 10),
+            Row(children: [
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('Versión $version', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: T.tinta, fontFeatures: T.tab)),
+                  const SizedBox(height: 2),
+                  Text(_textoAct(e), style: TextStyle(fontSize: 12.5, color: e.fase == 'error' ? T.crit : T.suave)),
+                ]),
+              ),
+              const SizedBox(width: 12),
+              e.fase == 'lista'
+                  ? _accion(Icons.restart_alt_rounded, 'Reiniciar', () => widget.controlAct.send('aplicar'))
+                  : OutlinedButton(
+                      onPressed: ocupado || e.fase == 'no-instalada' ? null : () => widget.controlAct.send('buscar'),
+                      style: OutlinedButton.styleFrom(foregroundColor: T.tinta, side: const BorderSide(color: T.linea2), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
+                      child: Text(ocupado ? 'Buscando…' : 'Buscar ahora', style: const TextStyle(fontSize: 12.5)),
+                    ),
+            ]),
+            const SizedBox(height: 4),
+            _interruptor('Buscar automáticamente', 'Al abrir la app y cada 6 horas. Descarga en segundo plano.', auto, (v) => set(() => guardarAutoActualizar(v))),
+          ]);
+        },
       );
 
   Widget _pildora(IconData icono, String texto) => Tooltip(

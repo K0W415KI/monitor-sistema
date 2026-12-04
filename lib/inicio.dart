@@ -21,6 +21,13 @@ bool guardarInicio(Inicio i) {
   return escribirRegistro(_run, _nombre, '"${Platform.resolvedExecutable}"${i.minimizada ? ' --minimizada' : ''}');
 }
 
+const _claveApp = r'Software\MonitorDelSistema';
+
+/// Buscar actualizaciones automáticamente (activado si nunca se tocó).
+bool leerAutoActualizar() => registro(_claveApp, 'ActualizarAuto', raiz: hkcu) != '0';
+
+bool guardarAutoActualizar(bool activo) => escribirRegistro(_claveApp, 'ActualizarAuto', activo ? '1' : '0');
+
 /// Si la app se movió de carpeta, la entrada de inicio apunta al ejecutable viejo: se corrige.
 void corregirRuta() {
   final v = registro(_run, _nombre, raiz: hkcu);

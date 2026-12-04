@@ -24,6 +24,13 @@ en el escritorio y en el menú Inicio. Se desinstala desde *Configuración → A
 
 Desde **Ajustes** se elige si se abre al iniciar sesión y si arranca minimizada.
 
+### Actualizaciones
+
+La app busca versiones nuevas en los releases de este repo a los 20 s de abrirse y después cada 6 horas.
+Si hay una, la descarga en segundo plano y muestra **«Versión X lista · Reiniciar»** en el encabezado: un clic y se
+reinicia actualizada. Si no se toca, se aplica la próxima vez que se abra. En **Ajustes** está la versión instalada,
+el botón *Buscar ahora* y el interruptor para desactivar la búsqueda automática.
+
 Las temperaturas, la potencia, la batería y el S.M.A.R.T. salen de [HWiNFO](https://www.hwinfo.com/) portable, que va
 incluido. Al abrirse pide permiso de administrador: lo necesita para leer los sensores. Sin HWiNFO, el tablero
 muestra igual CPU, memoria, procesos y espacio en disco.
@@ -38,7 +45,9 @@ Flutter para la interfaz y `dart:ffi` directo contra la API de Windows, sin paqu
 | `lib/lector.dart` | Lee todo cada 2 s en un *isolate* aparte y manda una muestra a la interfaz. |
 | `lib/modelo.dart` | La muestra y el historial (1 h). |
 | `lib/graficos.dart` | Curvas suaves con degradado, dibujadas a mano y cacheadas. |
-| `lib/inicio.dart` | Inicio con Windows (`HKCU\...\Run`). |
+| `lib/inicio.dart` | Inicio con Windows (`HKCU\...\Run`) y el ajuste de actualizaciones. |
+| `lib/actualizador.dart` | Actualizaciones con la librería en C de Velopack (`velopack_libc`), en otro *isolate*. |
+| `windows/runner/main.cpp` | Atiende los avisos `--veloapp-*` del instalador sin abrir la ventana. |
 | `lib/main.dart` | El tablero. |
 
 ### Rendimiento
@@ -63,5 +72,9 @@ flutter run -d windows            # desarrollo
 .\tool\publicar.ps1 -Upload       # además lo publica como release v<versión>
 ```
 
-La versión sale de `pubspec.yaml`. HWiNFO no se guarda en el repo: el script lo baja la primera vez a `.cache\`
-y verifica su firma.
+La versión sale de `pubspec.yaml`. HWiNFO y `velopack_libc` no se guardan en el repo: el script los baja la primera
+vez a `.cache\` y los verifica (firma de REALiX y SHA-256 fijo, respectivamente).
+
+Para probar una actualización sin publicar: `.\tool\publicar.ps1 -VersionPrueba 1.2.0-prueba.1`, instalar ese
+Setup, armar otra versión de prueba en una carpeta y abrir la app con `MONITOR_ACTUALIZAR_DESDE=<carpeta>`
+(con `MONITOR_ACTUALIZAR_APLICAR=1` la aplica sola apenas la baja).
