@@ -1,0 +1,312 @@
+// Llamadas directas a la API de Windows con dart:ffi (sin dependencias de terceros).
+// Todo lo de este archivo corre en el isolate del lector, nunca en el de la interfaz.
+import 'dart:ffi';
+import 'dart:io' show Platform;
+import 'dart:typed_data';
+
+import 'package:ffi/ffi.dart';
+
+final _k32 = DynamicLibrary.open('kernel32.dll');
+final _ntdll = DynamicLibrary.open('ntdll.dll');
+final _shell32 = DynamicLibrary.open('shell32.dll');
+final _advapi = DynamicLibrary.open('advapi32.dll');
+final _user32 = DynamicLibrary.open('user32.dll');
+final _powrprof = DynamicLibrary.open('powrprof.dll');
+
+final _getSystemTimes = _k32.lookupFunction<Int32 Function(Pointer<Uint64>, Pointer<Uint64>, Pointer<Uint64>),
+    int Function(Pointer<Uint64>, Pointer<Uint64>, Pointer<Uint64>)>('GetSystemTimes');
+final _globalMemoryStatusEx = _k32.lookupFunction<Int32 Function(Pointer<Uint8>), int Function(Pointer<Uint8>)>('GlobalMemoryStatusEx');
+final _getSystemPowerStatus = _k32.lookupFunction<Int32 Function(Pointer<Uint8>), int Function(Pointer<Uint8>)>('GetSystemPowerStatus');
+final _getDiskFreeSpaceEx = _k32.lookupFunction<Int32 Function(Pointer<Utf16>, Pointer<Uint64>, Pointer<Uint64>, Pointer<Uint64>),
+    int Function(Pointer<Utf16>, Pointer<Uint64>, Pointer<Uint64>, Pointer<Uint64>)>('GetDiskFreeSpaceExW');
+final _openFileMapping = _k32.lookupFunction<IntPtr Function(Uint32, Int32, Pointer<Utf16>), int Function(int, int, Pointer<Utf16>)>('OpenFileMappingW');
+final _mapViewOfFile = _k32.lookupFunction<Pointer<Uint8> Function(IntPtr, Uint32, Uint32, Uint32, IntPtr),
+    Pointer<Uint8> Function(int, int, int, int, int)>('MapViewOfFile');
+final _unmapViewOfFile = _k32.lookupFunction<Int32 Function(Pointer<Uint8>), int Function(Pointer<Uint8>)>('UnmapViewOfFile');
+final _closeHandle = _k32.lookupFunction<Int32 Function(IntPtr), int Function(int)>('CloseHandle');
+final _ntQuerySystemInformation = _ntdll.lookupFunction<Int32 Function(Int32, Pointer<Uint8>, Uint32, Pointer<Uint32>),
+    int Function(int, Pointer<Uint8>, int, Pointer<Uint32>)>('NtQuerySystemInformation');
+final _shellExecute = _shell32.lookupFunction<IntPtr Function(IntPtr, Pointer<Utf16>, Pointer<Utf16>, Pointer<Utf16>, Pointer<Utf16>, Int32),
+    int Function(int, Pointer<Utf16>, Pointer<Utf16>, Pointer<Utf16>, Pointer<Utf16>, int)>('ShellExecuteW');
+final _regSetKeyValue = _advapi.lookupFunction<Int32 Function(IntPtr, Pointer<Utf16>, Pointer<Utf16>, Uint32, Pointer<Void>, Uint32),
+    int Function(int, Pointer<Utf16>, Pointer<Utf16>, int, Pointer<Void>, int)>('RegSetKeyValueW');
+final _regDeleteKeyValue = _advapi.lookupFunction<Int32 Function(IntPtr, Pointer<Utf16>, Pointer<Utf16>), int Function(int, Pointer<Utf16>, Pointer<Utf16>)>('RegDeleteKeyValueW');
+final _regGetValue = _advapi.lookupFunction<Int32 Function(IntPtr, Pointer<Utf16>, Pointer<Utf16>, Uint32, Pointer<Uint32>, Pointer<Uint8>, Pointer<Uint32>),
+    int Function(int, Pointer<Utf16>, Pointer<Utf16>, int, Pointer<Uint32>, Pointer<Uint8>, Pointer<Uint32>)>('RegGetValueW');
+
+final _getSystemMetrics = _user32.lookupFunction<Int32 Function(Int32), int Function(int)>('GetSystemMetrics');
+
+/// true si la sesión es de Escritorio remoto: ahí Windows dibuja por software y conviene no animar.
+bool sesionRemota() => _getSystemMetrics(0x1000) != 0; // SM_REMOTESESSION
+
+// Buffers reutilizados: se reservan una vez y viven lo que vive el isolate.
+final _t3 = calloc<Uint64>(3);
+final _mem = calloc<Uint8>(64);
+final _pwr = calloc<Uint8>(12);
+final _disk = calloc<Uint64>(3);
+final _retLen = calloc<Uint32>();
+
+class Tiempos {
+  final int idle, total;
+  const Tiempos(this.idle, this.total);
+}
+
+/// Tiempos acumulados del sistema (idle y kernel+user) en unidades de 100 ns.
+Tiempos tiemposSistema() {
+  _getSystemTimes(_t3, _t3 + 1, _t3 + 2);
+  return Tiempos(_t3[0], _t3[1] + _t3[2]);
+}
+
+class Memoria {
+  final int total, libre, comTotal, comLibre;
+  const Memoria(this.total, this.libre, this.comTotal, this.comLibre);
+}
+
+Memoria memoria() {
+  _mem.cast<Uint32>()[0] = 64;
+  _globalMemoryStatusEx(_mem);
+  final q = _mem.cast<Uint64>();
+  return Memoria(q[1], q[2], q[3], q[4]);
+}
+
+class Energia {
+  final bool enchufada;
+  final int porcentaje; // 255 = desconocido
+  final int segundosRestantes; // -1 = desconocido
+  const Energia(this.enchufada, this.porcentaje, this.segundosRestantes);
+}
+
+Energia energia() {
+  _getSystemPowerStatus(_pwr);
+  final rest = _pwr.cast<Uint32>()[1];
+  return Energia(_pwr[0] == 1, _pwr[2], rest == 0xFFFFFFFF ? -1 : rest);
+}
+
+/// (libres, total) en bytes de una unidad, por ejemplo r'C:\'.
+(int, int) espacio(String raiz) {
+  final p = raiz.toNativeUtf16();
+  try {
+    _getDiskFreeSpaceEx(p, _disk, _disk + 1, _disk + 2);
+    return (_disk[0], _disk[1]);
+  } finally {
+    calloc.free(p);
+  }
+}
+
+const hklm = 0x80000002, hkcu = 0x80000001;
+
+String? registro(String clave, String valor, {int raiz = hklm}) {
+  final k = clave.toNativeUtf16(), v = valor.toNativeUtf16(), buf = calloc<Uint8>(512), len = calloc<Uint32>()..value = 512;
+  try {
+    const rrfRtRegSz = 0x00000002;
+    final r = _regGetValue(raiz, k, v, rrfRtRegSz, nullptr, buf, len);
+    return r == 0 ? buf.cast<Utf16>().toDartString().trim() : null;
+  } finally {
+    calloc.free(k);
+    calloc.free(v);
+    calloc.free(buf);
+    calloc.free(len);
+  }
+}
+
+int? registroDword(String clave, String valor) {
+  final k = clave.toNativeUtf16(), v = valor.toNativeUtf16(), buf = calloc<Uint32>(), len = calloc<Uint32>()..value = 4;
+  try {
+    const hklm = 0x80000002, rrfRtDword = 0x00000018;
+    return _regGetValue(hklm, k, v, rrfRtDword, nullptr, buf.cast(), len) == 0 ? buf.value : null;
+  } finally {
+    calloc.free(k);
+    calloc.free(v);
+    calloc.free(buf);
+    calloc.free(len);
+  }
+}
+
+final _callNtPowerInformation = _powrprof.lookupFunction<Int32 Function(Int32, Pointer<Void>, Uint32, Pointer<Uint32>, Uint32),
+    int Function(int, Pointer<Void>, int, Pointer<Uint32>, int)>('CallNtPowerInformation');
+
+/// Frecuencia nominal (base) del procesador en MHz: el mayor MaxMhz de PROCESSOR_POWER_INFORMATION.
+int? mhzBase() {
+  final n = Platform.numberOfProcessors, buf = calloc<Uint32>(6 * n);
+  try {
+    if (_callNtPowerInformation(11, nullptr, 0, buf, 24 * n) != 0) return null; // ProcessorInformation
+    var m = 0;
+    for (var i = 0; i < n; i++) {
+      if (buf[i * 6 + 1] > m) m = buf[i * 6 + 1];
+    }
+    return m == 0 ? null : m;
+  } finally {
+    calloc.free(buf);
+  }
+}
+
+/// Escribe un texto (REG_SZ) en HKCU.
+bool escribirRegistro(String clave, String valor, String dato) {
+  final k = clave.toNativeUtf16(), v = valor.toNativeUtf16(), d = dato.toNativeUtf16();
+  try {
+    return _regSetKeyValue(hkcu, k, v, 1, d.cast(), (dato.length + 1) * 2) == 0;
+  } finally {
+    calloc.free(k);
+    calloc.free(v);
+    calloc.free(d);
+  }
+}
+
+bool borrarRegistro(String clave, String valor) {
+  final k = clave.toNativeUtf16(), v = valor.toNativeUtf16();
+  try {
+    final r = _regDeleteKeyValue(hkcu, k, v);
+    return r == 0 || r == 2; // 2 = no existía
+  } finally {
+    calloc.free(k);
+    calloc.free(v);
+  }
+}
+
+/// Abre un archivo o URI con el shell (respeta el manifiesto: HWiNFO pide elevación).
+bool abrir(String archivo, {String? parametros, int mostrar = 7}) {
+  final op = 'open'.toNativeUtf16(), f = archivo.toNativeUtf16(), p = (parametros ?? '').toNativeUtf16();
+  try {
+    return _shellExecute(0, op, f, p, nullptr, mostrar) > 32;
+  } finally {
+    calloc.free(op);
+    calloc.free(f);
+    calloc.free(p);
+  }
+}
+
+// ---------- Procesos y núcleos con NtQuerySystemInformation ----------
+class Proc {
+  final int pid;
+  final String nombre;
+  final int cpu100ns, workingSet;
+  const Proc(this.pid, this.nombre, this.cpu100ns, this.workingSet);
+}
+
+int _cap = 1 << 20;
+Pointer<Uint8> _buf = calloc<Uint8>(_cap);
+
+int _query(int clase, {int? largo}) {
+  // Tope de crecimiento: si Windows sigue rechazando el tamaño, se abandona la lectura en vez de crecer sin fin.
+  for (var intento = 0; intento < 6; intento++) {
+    final n = largo ?? _cap;
+    final st = _ntQuerySystemInformation(clase, _buf, n, _retLen);
+    if (st == 0) return _retLen.value;
+    if (largo != null || st != -0x3FFFFFFC || _cap >= 64 << 20) return -1; // 0xC0000004 STATUS_INFO_LENGTH_MISMATCH
+    final pedido = _retLen.value + (64 << 10);
+    _cap = pedido > _cap * 2 ? pedido : _cap * 2;
+    calloc.free(_buf);
+    _buf = calloc<Uint8>(_cap);
+  }
+  return -1;
+}
+
+/// Una sola llamada devuelve todos los procesos con su tiempo de CPU y memoria.
+List<Proc> procesos() {
+  if (_query(5) < 0) return const [];
+  final out = <Proc>[];
+  var off = 0;
+  while (true) {
+    final e = _buf + off;
+    final next = e.cast<Uint32>()[0];
+    final user = (e + 0x28).cast<Int64>().value, kernel = (e + 0x30).cast<Int64>().value;
+    final nameLen = (e + 0x38).cast<Uint16>().value;
+    final namePtr = (e + 0x40).cast<Pointer<Uint16>>().value;
+    final pid = (e + 0x50).cast<IntPtr>().value;
+    final ws = (e + 0x90).cast<IntPtr>().value;
+    final nombre = pid == 0 ? 'Inactivo' : (nameLen == 0 || namePtr == nullptr ? 'System' : String.fromCharCodes(namePtr.asTypedList(nameLen ~/ 2)));
+    out.add(Proc(pid, nombre.toLowerCase().endsWith('.exe') ? nombre.substring(0, nombre.length - 4) : nombre, user + kernel, ws));
+    if (next == 0) break;
+    off += next;
+  }
+  return out;
+}
+
+/// Tiempos por procesador lógico: lista de (idle, total).
+List<Tiempos> tiemposNucleos() {
+  // El largo debe ser múltiplo exacto de la estructura (48 bytes por procesador lógico).
+  final n = _query(8, largo: Platform.numberOfProcessors * 48);
+  if (n < 0) return const [];
+  final out = <Tiempos>[];
+  for (var i = 0; i < n ~/ 48; i++) {
+    final q = (_buf + i * 48).cast<Int64>();
+    out.add(Tiempos(q[0], q[1] + q[2])); // kernel ya incluye idle
+  }
+  return out;
+}
+
+// ---------- Memoria compartida de HWiNFO ----------
+class HwLectura {
+  final String sensor, etiqueta;
+  final int offValor;
+  const HwLectura(this.sensor, this.etiqueta, this.offValor);
+}
+
+class HwInfo {
+  int _h = 0;
+  Pointer<Uint8> _v = nullptr;
+  int _ultimoPoll = 0, _quietoDesde = 0;
+
+  bool get abierto => _v != nullptr;
+
+  bool abrir() {
+    if (abierto) return true;
+    final nombre = r'Global\HWiNFO_SENS_SM2'.toNativeUtf16();
+    try {
+      _h = _openFileMapping(4, 0, nombre);
+      if (_h == 0) return false;
+      _v = _mapViewOfFile(_h, 4, 0, 0, 0);
+      if (_v == nullptr) {
+        _closeHandle(_h);
+        _h = 0;
+        return false;
+      }
+      return true;
+    } finally {
+      calloc.free(nombre);
+    }
+  }
+
+  void cerrar() {
+    if (_v != nullptr) _unmapViewOfFile(_v);
+    if (_h != 0) _closeHandle(_h);
+    _v = nullptr;
+    _h = 0;
+  }
+
+  /// true si HWiNFO dejó de actualizar (se cerró o venció la memoria compartida).
+  bool get congelado {
+    final poll = (_v + 12).cast<Int64>().value;
+    final ahora = DateTime.now().millisecondsSinceEpoch;
+    if (poll != _ultimoPoll) {
+      _ultimoPoll = poll;
+      _quietoDesde = ahora;
+      return false;
+    }
+    return ahora - _quietoDesde > 12000;
+  }
+
+  int get _offS => _v.cast<Uint32>()[5];
+  int get _tamS => _v.cast<Uint32>()[6];
+  int get _nS => _v.cast<Uint32>()[7];
+  int get offR => _v.cast<Uint32>()[8];
+  int get tamR => _v.cast<Uint32>()[9];
+  int get nR => _v.cast<Uint32>()[10];
+
+  String _texto(int off) {
+    final b = (_v + off).asTypedList(128);
+    final fin = b.indexOf(0);
+    return String.fromCharCodes(Uint8List.sublistView(b, 0, fin < 0 ? 128 : fin)); // Latin-1
+  }
+
+  /// Nombres de todos los sensores: costoso, se llama sólo cuando cambia la cantidad.
+  List<HwLectura> indice() {
+    final sens = [for (var i = 0; i < _nS; i++) _texto(_offS + i * _tamS + 8 + 128)];
+    return [
+      for (var i = 0; i < nR; i++)
+        HwLectura(sens[(_v + offR + i * tamR + 4).cast<Uint32>().value], _texto(offR + i * tamR + 140), offR + i * tamR + 284),
+    ];
+  }
+
+  double valor(int off) => (_v + off).cast<Double>().value;
+}

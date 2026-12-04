@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Monitor del sistema · app</title>
+<style>
+  :root {
+    --page:#05070b; --bg:#0b0f17; --card:#111725; --card2:#151c2c; --line:#1f2839; --line2:#2a3549;
+    --ink:#e8ecf3; --muted:#8e9ab0; --faint:#5d6a82;
+    --cpu:#60a5fa; --tmp:#2dd4bf; --ram:#a78bfa; --pot:#f472b6;
+    --ok:#34d399; --warn:#fbbf24; --crit:#f87171;
+    --r:14px;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--page); color:var(--ink); font:14px/1.45 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif; padding:24px; }
+  .intro { max-width:1180px; margin:0 auto 16px; color:var(--muted); }
+  .intro h1 { color:var(--ink); font-size:20px; margin:0 0 4px; font-weight:600; }
+  .controles { display:flex; gap:8px; margin-top:12px; flex-wrap:wrap; }
+  .controles button { background:#121826; color:var(--ink); border:1px solid var(--line2); border-radius:8px; padding:8px 14px; font:inherit; cursor:pointer; min-height:38px; }
+  .controles button[aria-pressed="true"] { border-color:var(--cpu); background:#162238; }
+  .controles button:focus-visible, .win button:focus-visible { outline:2px solid var(--cpu); outline-offset:2px; }
+
+  .win { max-width:1180px; margin:0 auto; background:var(--bg); border:1px solid var(--line2); border-radius:12px; overflow:hidden; box-shadow:0 30px 80px rgba(0,0,0,.6); }
+  .titlebar { height:40px; display:flex; align-items:center; gap:10px; padding:0 0 0 14px; border-bottom:1px solid var(--line); background:linear-gradient(#0e1320,#0b0f17); font-size:12.5px; color:var(--muted); }
+  .titlebar .logo { width:16px; height:16px; border-radius:4px; background:conic-gradient(from 200deg,var(--cpu),var(--tmp),var(--ram),var(--cpu)); }
+  .titlebar .sp { flex:1; }
+  .titlebar .wbtn { width:46px; height:40px; display:grid; place-items:center; color:var(--muted); }
+  .app { padding:18px 20px 20px; display:grid; gap:14px; }
+
+  .top { display:flex; align-items:center; gap:14px; }
+  .top h2 { margin:0; font-size:18px; font-weight:600; letter-spacing:-.01em; }
+  .top .host { color:var(--muted); font-size:13px; }
+  .live { display:inline-flex; align-items:center; gap:6px; font-size:12.5px; color:var(--muted); background:#0f1a17; border:1px solid #1d3a31; padding:4px 10px; border-radius:999px; }
+  .live i { width:7px; height:7px; border-radius:50%; background:var(--ok); box-shadow:0 0 0 0 rgba(52,211,153,.6); animation:pulso 2s infinite; }
+  @keyframes pulso { 0%{box-shadow:0 0 0 0 rgba(52,211,153,.55)} 70%{box-shadow:0 0 0 8px rgba(52,211,153,0)} 100%{box-shadow:0 0 0 0 rgba(52,211,153,0)} }
+  @media (prefers-reduced-motion: reduce) { .live i { animation:none; } }
+  .top .sp { flex:1; }
+  .seg { display:inline-flex; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:3px; }
+  .seg button { background:none; border:0; color:var(--muted); font:inherit; font-size:12.5px; padding:6px 10px; border-radius:7px; cursor:pointer; }
+  .seg button.on { background:var(--card2); color:var(--ink); box-shadow:inset 0 0 0 1px var(--line2); }
+  .btn { background:var(--card); border:1px solid var(--line); color:var(--ink); border-radius:10px; padding:7px 12px; font:inherit; font-size:12.5px; cursor:pointer; display:inline-flex; gap:6px; align-items:center; }
+
+  .alerta { display:flex; align-items:center; gap:10px; padding:10px 14px; border-radius:12px; font-size:13px; }
+  .alerta.crit { background:linear-gradient(90deg,rgba(248,113,113,.14),rgba(248,113,113,.04)); border:1px solid rgba(248,113,113,.35); }
+  .alerta.warn { background:linear-gradient(90deg,rgba(251,191,36,.13),rgba(251,191,36,.03)); border:1px solid rgba(251,191,36,.32); }
+  .alerta b { font-weight:600; } .alerta .acc { margin-left:auto; color:var(--muted); font-size:12px; }
+  .alertas { display:grid; gap:8px; }
+
+  .card { background:linear-gradient(180deg,var(--card) 0%,#0f1522 100%); border:1px solid var(--line); border-radius:var(--r); padding:14px 16px; position:relative; overflow:hidden; }
+  .card h3 { margin:0; font-size:12px; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:.08em; display:flex; align-items:center; gap:8px; }
+  .card h3 .sp { flex:1; }
+  .num { font-variant-numeric:tabular-nums; }
+  .chip { font-size:11.5px; font-weight:600; padding:2px 8px; border-radius:999px; text-transform:none; letter-spacing:0; }
+  .chip.ok { color:var(--ok); background:rgba(52,211,153,.12); } .chip.warn { color:var(--warn); background:rgba(251,191,36,.13); } .chip.crit { color:var(--crit); background:rgba(248,113,113,.14); }
+
+  .kpis { display:grid; grid-template-columns:repeat(4,1fr); gap:14px; }
+  .kpi .val { font-size:34px; font-weight:600; letter-spacing:-.02em; margin:6px 0 0; line-height:1.1; }
+  .kpi .val small { font-size:16px; color:var(--muted); font-weight:500; margin-left:2px; }
+  .kpi .sub { color:var(--muted); font-size:12.5px; margin-top:2px; }
+  .kpi svg { display:block; margin:10px -16px -14px; width:calc(100% + 32px); height:54px; }
+
+  .charts { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; }
+  .chart .head { display:flex; align-items:baseline; gap:10px; margin-top:6px; }
+  .chart .head .v { font-size:22px; font-weight:600; }
+  .chart .head .m { color:var(--muted); font-size:12px; margin-left:auto; }
+  .chart svg { display:block; width:100%; height:150px; margin-top:6px; }
+
+  .fila3 { display:grid; grid-template-columns:1.25fr 1fr 1fr; gap:14px; }
+  .cores { display:grid; grid-template-columns:repeat(5,1fr); gap:8px; margin-top:12px; }
+  .core { background:var(--card2); border:1px solid var(--line); border-radius:10px; padding:8px 9px; }
+  .core .n { font-size:11px; color:var(--muted); display:flex; justify-content:space-between; }
+  .core .t { font-size:17px; font-weight:600; margin-top:2px; }
+  .core .u { height:4px; border-radius:4px; background:#1c2436; margin-top:6px; overflow:hidden; }
+  .core .u i { display:block; height:100%; border-radius:4px; }
+  .core .g { font-size:10.5px; color:var(--faint); margin-top:4px; }
+  .pie { display:flex; gap:14px; align-items:center; margin-top:10px; }
+  .ring { position:relative; width:96px; height:96px; flex:none; }
+  .ring svg { width:96px; height:96px; transform:rotate(-90deg); }
+  .ring .c { position:absolute; inset:0; display:grid; place-items:center; text-align:center; }
+  .ring .c b { font-size:22px; font-weight:600; display:block; line-height:1; } .ring .c span { font-size:11px; color:var(--muted); }
+  .kv { display:grid; grid-template-columns:auto 1fr; gap:4px 12px; font-size:13px; }
+  .kv dt { color:var(--muted); } .kv dd { margin:0; text-align:right; font-variant-numeric:tabular-nums; }
+  .barra { height:8px; border-radius:6px; background:#1c2436; overflow:hidden; margin:10px 0 4px; }
+  .barra i { display:block; height:100%; border-radius:6px; }
+  .disco-top { display:flex; justify-content:space-between; font-size:13px; margin-top:10px; }
+  .disco-top b { font-weight:600; }
+
+  .procs { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  table { width:100%; border-collapse:collapse; margin-top:8px; font-size:13px; }
+  td { padding:6px 0; border-top:1px solid var(--line); }
+  tr:first-child td { border-top:0; }
+  td.n { width:38%; } td.id { color:var(--faint); width:16%; font-variant-numeric:tabular-nums; }
+  td.b { width:30%; } td.v { text-align:right; font-variant-numeric:tabular-nums; width:16%; }
+  .mini { height:6px; border-radius:4px; background:#1c2436; overflow:hidden; } .mini i { display:block; height:100%; border-radius:4px; }
+  .pie-app { display:flex; justify-content:space-between; color:var(--faint); font-size:12px; padding:0 4px; }
+  @media (max-width:900px){ .kpis,.charts,.fila3,.procs{ grid-template-columns:1fr; } body{padding:12px} }
+</style>
+</head>
+<body>
+<div class="intro">
+  <h1>Monitor del sistema · versión ventana</h1>
+  Así se vería el Tablero como aplicación de escritorio: curvas suaves con degradado, tarjetas, números grandes. Los valores de batería y disco son los reales.
+  <div class="controles" role="group" aria-label="Estado">
+    <button data-estado="normal" aria-pressed="true">Normal (hoy)</button>
+    <button data-estado="alerta" aria-pressed="false">Con alertas</button>
+  </div>
+</div>
+
+<div class="win">
+  <div class="titlebar"><span class="logo"></span>Monitor del sistema<span class="sp"></span><span class="wbtn">—</span><span class="wbtn">▢</span><span class="wbtn">✕</span></div>
+  <div class="app">
+    <div class="top">
+      <h2>Mi equipo</h2><span class="host">Notebook · Core i5 · 32 GB</span>
+      <span class="live"><i></i>En vivo · cada 2 s</span>
+      <span class="sp"></span>
+      <div class="seg" role="group" aria-label="Historial"><button class="on">2 min</button><button>15 min</button><button>1 h</button></div>
+      <button class="btn">❚❚ Pausar</button>
+    </div>
+    <div class="alertas" id="alertas"></div>
+    <div class="kpis" id="kpis"></div>
+    <div class="charts" id="charts"></div>
+    <div class="fila3">
+      <div class="card"><h3>Núcleos <span class="sp"></span><span class="chip" id="coresChip"></span></h3><div class="cores" id="cores"></div></div>
+      <div class="card" id="bateria"></div>
+      <div class="card" id="discos"></div>
+    </div>
+    <div class="procs">
+      <div class="card"><h3>Más CPU</h3><table id="tcpu"></table></div>
+      <div class="card"><h3>Más memoria</h3><table id="tmem"></table></div>
+    </div>
+    <div class="pie-app"><span>Temperaturas: HWiNFO · procesos y memoria: Windows</span><span>Última lectura 10:51:12</span></div>
+  </div>
+</div>
+
+<script>
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const fmt = (v, d = 1) => v.toFixed(d).replace('.', ',');
+const est = (v, a, r) => v >= r ? ['crit', 'crítico'] : v >= a ? ['warn', 'alto'] : ['ok', 'normal'];
+let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+
+function datos(alerta) {
+  seed = 7; const N = 60, cpu = [], temp = [], ram = [], pot = [];
+  for (let i = 0; i < N; i++) {
+    let c = 6 + rnd() * 8; if (i >= 18 && i <= 22) c = 55 + rnd() * 40; if (i === 41 || i === 42) c = 45 + rnd() * 20;
+    if (alerta && i >= 48) c = 86 + rnd() * 10;
+    cpu.push(c); temp.push(Math.min(99, 47 + c * 0.32 + rnd() * 3 + (alerta && i >= 48 ? (i - 48) * 1.6 : 0)));
+    ram.push(60.8 + Math.sin(i / 9) * 0.8 + rnd() * 0.4 + (alerta ? i * 0.35 : 0));
+    pot.push(alerta && i >= 50 ? 12 + rnd() * .3 : 5 + c * 0.16 + rnd());
+  }
+  const L = a => a[a.length - 1];
+  return { alerta, cpu, temp, ram, pot, c: L(cpu), t: L(temp), r: L(ram), p: L(pot), lim: alerta ? 12 : 19, ghz: alerta ? 1.2 : 4.0,
+    maxT: Math.round(Math.max(82, ...temp)),
+    cores: ['P0','P1','E2','E3','E4','E5','E6','E7','E8','E9'].map((n, i) => ({ n, u: alerta ? 80 + rnd() * 20 : (i < 2 ? 18 + rnd() * 20 : 3 + rnd() * 12), t: Math.round(L(temp) - (i < 2 ? 0 : 2) - rnd() * 3), g: alerta ? (i < 2 ? 1.2 : 1.0) : (i < 2 ? 4.0 : 3.3) })),
+    bat: alerta ? { pct: 38, est: 'Descargando', w: 14.6, rest: '54 min', wh: 13.3 } : { pct: 100, est: 'Enchufada', w: 0, rest: '', wh: 35.1 },
+    pcpu: alerta ? [['pwsh',10188,61.2],['MsSense',6800,14.7],['chrome',22140,6.1],['System',4,5.2],['claude',31544,2.4]]
+                 : [['System',4,5.2],['svchost',11820,0.8],['Receiver',27116,0.7],['MsSense',6800,0.6],['WUDFHost',1332,0.5]],
+    pmem: [['msedgewebview2','×36',2.5],['svchost','×106',2.1],['claude','×7',1.7],['chrome','×25',1.7],['vmmemWSL','',1.3]] };
+}
+
+// Curva suave (Catmull-Rom → Bézier) con relleno degradado
+function smooth(pts) {
+  let d = `M${pts[0][0]},${pts[0][1]}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2, k = 0.18;
+    d += ` C${p1[0] + (p2[0] - p0[0]) * k},${p1[1] + (p2[1] - p0[1]) * k} ${p2[0] - (p3[0] - p1[0]) * k},${p2[1] - (p3[1] - p1[1]) * k} ${p2[0]},${p2[1]}`;
+  }
+  return d;
+}
+let gid = 0;
+function grafico(data, lo, hi, color, { w = 320, h = 150, umbral, grid = true, ejes = true, punto = true, pad = 0 } = {}) {
+  const id = 'g' + (gid++), L = ejes ? 30 : 0, T = 6, B = ejes ? 18 : 0, W = w - L - pad, H = h - T - B;
+  const X = i => L + i / (data.length - 1) * W, Y = v => T + (1 - (Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo)) * H;
+  const pts = data.map((v, i) => [X(i), Y(v)]), path = smooth(pts);
+  let s = `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img"><defs>
+    <linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${color}" stop-opacity=".42"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient></defs>`;
+  if (grid) for (const f of [0, .25, .5, .75, 1]) { const y = T + f * H; s += `<line x1="${L}" x2="${L + W}" y1="${y}" y2="${y}" stroke="${css('--line')}" stroke-width="1" ${f % .5 ? 'stroke-dasharray="2 4"' : ''}/>`; }
+  if (ejes) { for (const f of [0, .5, 1]) s += `<text x="${L - 6}" y="${T + f * H + 4}" fill="${css('--faint')}" font-size="10" text-anchor="end">${Math.round(hi - f * (hi - lo))}</text>`;
+    s += `<text x="${L}" y="${h - 3}" fill="${css('--faint')}" font-size="10">−2 min</text><text x="${L + W}" y="${h - 3}" fill="${css('--faint')}" font-size="10" text-anchor="end">ahora</text>`; }
+  if (umbral) { const y = Y(umbral.v); s += `<line x1="${L}" x2="${L + W}" y1="${y}" y2="${y}" stroke="${umbral.c}" stroke-opacity=".55" stroke-dasharray="4 4"/><text x="${L + 4}" y="${y - 4}" fill="${umbral.c}" font-size="10" opacity=".8">${umbral.t}</text>`; }
+  s += `<path d="${path} L${L + W},${T + H} L${L},${T + H} Z" fill="url(#${id})"/>`;
+  s += `<path d="${path}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`;
+  if (punto) { const [px, py] = pts[pts.length - 1]; s += `<circle cx="${px}" cy="${py}" r="6" fill="${color}" opacity=".25"/><circle cx="${px}" cy="${py}" r="3.2" fill="${color}"/>`; }
+  return s + '</svg>';
+}
+const colorPor = (v, a, r, base) => v >= r ? css('--crit') : v >= a ? css('--warn') : css(base);
+
+function render(alerta) {
+  gid = 0; const d = datos(alerta);
+  // alertas
+  let al = `<div class="alerta crit">⚠ <span><b>Disco C: casi lleno.</b> Quedan 15 GB libres de 476 (97 %).</span><span class="acc">Ver qué ocupa espacio →</span></div>`;
+  if (alerta) al += `<div class="alerta warn">⚡ <span><b>Dell recortó la potencia a 12 W.</b> El procesador baja a 1,2 GHz aunque la temperatura lo permite.</span><span class="acc">Modo térmico: Optimized</span></div>`;
+  document.getElementById('alertas').innerHTML = al;
+  // KPIs
+  const k = (titulo, val, uni, sub, st, data, lo, hi, base) => `<div class="card kpi"><h3>${titulo}<span class="sp"></span><span class="chip ${st[0]}">${st[1]}</span></h3>
+    <div class="val num">${val}<small>${uni}</small></div><div class="sub">${sub}</div>${grafico(data, lo, hi, colorPor(data[data.length-1], ...(st._u || [999, 999]), base), { w: 300, h: 54, grid: false, ejes: false, punto: false })}</div>`;
+  const sc = est(d.c, 60, 85), sr = est(d.r, 75, 90), st = est(d.t, 75, 90), sp = d.lim < 15 ? ['warn', 'recortada'] : ['ok', 'libre'];
+  sc._u = [60, 85]; sr._u = [75, 90]; st._u = [75, 90];
+  document.getElementById('kpis').innerHTML =
+    k('CPU', fmt(d.c), '%', `${fmt(d.ghz)} GHz · base 1,3 GHz`, sc, d.cpu, 0, 100, '--cpu') +
+    k('Memoria', fmt(d.r), '%', `${fmt(d.r / 100 * 31.7)} de 31,7 GB`, sr, d.ram, 40, 100, '--ram') +
+    k('Temperatura', Math.round(d.t), '°C', `máx. de la sesión ${d.maxT} °C`, st, d.temp, 30, 100, '--tmp') +
+    k('Potencia', fmt(d.p), 'W', `límite sostenido ${d.lim} W`, sp, d.pot, 0, 25, '--pot');
+  // gráficos
+  const ch = (t, v, m, data, lo, hi, base, a, r, um) => `<div class="card chart"><h3>${t}<span class="sp"></span><span style="text-transform:none;letter-spacing:0;font-weight:500;color:var(--faint)">últimos 2 min</span></h3>
+    <div class="head"><span class="v num">${v}</span><span class="m">${m}</span></div>${grafico(data, lo, hi, colorPor(data[data.length-1], a, r, base), { w: 340, h: 150, umbral: um })}</div>`;
+  document.getElementById('charts').innerHTML =
+    ch('CPU', fmt(d.c) + ' %', 'máx. ' + Math.round(Math.max(...d.cpu)) + ' %', d.cpu, 0, 100, '--cpu', 60, 85, { v: 85, c: css('--crit'), t: 'crítico 85 %' }) +
+    ch('Temperatura', Math.round(d.t) + ' °C', 'límite del chip 100 °C', d.temp, 30, 100, '--tmp', 75, 90, { v: 90, c: css('--crit'), t: 'alto 90 °C' }) +
+    ch('Memoria', fmt(d.r) + ' %', 'comprometida ' + (alerta ? '41,9' : '26,4') + ' / 47,7 GB', d.ram, 0, 100, '--ram', 75, 90, { v: 90, c: css('--crit'), t: 'alto 90 %' });
+  // núcleos
+  const tcol = t => t >= 90 ? css('--crit') : t >= 75 ? css('--warn') : css('--tmp');
+  document.getElementById('cores').innerHTML = d.cores.map(c => `<div class="core"><div class="n"><span>${c.n}</span><span class="num">${Math.round(c.u)} %</span></div>
+    <div class="t num" style="color:${tcol(c.t)}">${c.t}°</div><div class="u"><i style="width:${c.u}%;background:${colorPor(c.u, 60, 85, '--cpu')}"></i></div><div class="g num">${fmt(c.g)} GHz</div></div>`).join('');
+  const ct = est(Math.max(...d.cores.map(c => c.t)), 75, 90); const cc = document.getElementById('coresChip'); cc.className = 'chip ' + ct[0]; cc.textContent = ct[0] === 'ok' ? 'sin freno térmico' : ct[1];
+  // batería
+  const b = d.bat, bc = b.pct < 20 ? css('--crit') : b.pct < 40 ? css('--warn') : css('--ok'), C = 2 * Math.PI * 40;
+  document.getElementById('bateria').innerHTML = `<h3>Batería<span class="sp"></span><span class="chip ${b.w && !b.rest ? 'ok' : b.rest ? 'warn' : 'ok'}">${b.est}</span></h3>
+    <div class="pie"><div class="ring"><svg viewBox="0 0 96 96"><circle cx="48" cy="48" r="40" fill="none" stroke="#1c2436" stroke-width="9"/>
+      <circle cx="48" cy="48" r="40" fill="none" stroke="${bc}" stroke-width="9" stroke-linecap="round" stroke-dasharray="${C * b.pct / 100} ${C}"/></svg>
+      <div class="c"><div><b class="num">${b.pct}%</b><span>${b.rest || 'carga completa'}</span></div></div></div>
+      <dl class="kv"><dt>${b.rest ? 'Consumo' : 'Cargando'}</dt><dd>${fmt(b.w)} W</dd><dt>Capacidad</dt><dd>${fmt(b.wh)} / 58 Wh</dd>
+      <dt>Salud</dt><dd style="color:var(--warn)">60 %</dd><dt>Desgaste</dt><dd>39,5 %</dd></dl></div>`;
+  // discos
+  document.getElementById('discos').innerHTML = `<h3>Discos<span class="sp"></span><span class="chip ok">S.M.A.R.T. sano</span></h3>
+    <div class="disco-top"><b>C: · BC711 NVMe 512 GB</b><span style="color:var(--crit)" class="num">15 GB libres</span></div>
+    <div class="barra"><i style="width:97%;background:linear-gradient(90deg,var(--warn),var(--crit))"></i></div>
+    <div style="color:var(--faint);font-size:12px;margin-bottom:8px" class="num">461 de 476 GB usados · 97 %</div>
+    <dl class="kv"><dt>Vida restante</dt><dd style="color:var(--ok)">98 %</dd><dt>Reserva</dt><dd style="color:var(--ok)">100 %</dd>
+    <dt>Temperatura</dt><dd style="color:${alerta ? 'var(--warn)' : 'var(--ink)'}">${alerta ? 68 : 46} °C · máx. 83</dd><dt>Escrito / leído</dt><dd>41,7 / 57,9 TB</dd></dl>`;
+  // procesos
+  const maxM = d.pmem[0][2];
+  document.getElementById('tcpu').innerHTML = d.pcpu.map(([n, id, p]) => `<tr><td class="n">${n}</td><td class="id">${id}</td><td class="b"><div class="mini"><i style="width:${Math.max(2, p)}%;background:${colorPor(p, 25, 50, '--cpu')}"></i></div></td><td class="v" style="color:${p >= 25 ? colorPor(p, 25, 50, '--cpu') : 'inherit'}">${fmt(p)} %</td></tr>`).join('');
+  document.getElementById('tmem').innerHTML = d.pmem.map(([n, c, gb]) => `<tr><td class="n">${n}</td><td class="id">${c}</td><td class="b"><div class="mini"><i style="width:${gb / maxM * 100}%;background:var(--ram)"></i></div></td><td class="v">${fmt(gb)} GB</td></tr>`).join('');
+}
+document.querySelectorAll('[data-estado]').forEach(b => b.addEventListener('click', () => { document.querySelectorAll('[data-estado]').forEach(x => x.setAttribute('aria-pressed', x === b)); render(b.dataset.estado === 'alerta'); }));
+render(false);
+</script>
+</body>
+</html>
