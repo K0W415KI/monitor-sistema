@@ -9,10 +9,11 @@ temperaturas, potencia del procesador, batería y salud de los discos.
 
 - **CPU**: uso total, frecuencia del núcleo más rápido y la base, uso y temperatura de cada núcleo.
 - **Memoria**: usada, comprometida y lo que ocupa WSL.
-- **Temperaturas**: procesador (máximo de la sesión), GPU integrada, chipset y SSD.
+- **Temperaturas**: procesador (máximo de la sesión) y de cada núcleo.
 - **Potencia**: consumo del procesador y el límite sostenido. Avisa cuando el fabricante lo recorta.
-- **Batería**: carga, tiempo restante, salud y desgaste.
-- **Discos**: espacio libre, vida restante, reserva y temperatura (S.M.A.R.T.).
+- **Placa de video** dedicada (NVIDIA / AMD): carga, temperatura y punto caliente, potencia, memoria, reloj y ventilador.
+- **Batería** (sólo si el equipo tiene): carga, tiempo restante, salud y desgaste.
+- **Discos**: cada disco físico con sus unidades, espacio libre, vida restante, temperatura y actividad (S.M.A.R.T.).
 - **Procesos**: los cinco que más CPU y más memoria usan.
 - **Avisos**: disco casi lleno, freno térmico, potencia recortada, batería baja, fallas S.M.A.R.T.
 - Historial de 2 minutos, 15 minutos y 1 hora.

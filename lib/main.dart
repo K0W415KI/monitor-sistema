@@ -25,7 +25,7 @@ Future<void> main() async {
   final (actualizaciones, controlAct) = await iniciarActualizador();
   const bios = r'HARDWARE\DESCRIPTION\System\BIOS';
   final equipo = [registro(bios, 'SystemManufacturer'), registro(bios, 'SystemProductName')].whereType<String>().join(' ');
-  final cpu = (registro(r'HARDWARE\DESCRIPTION\System\CentralProcessor\0', 'ProcessorNameString') ?? '').replaceAll(RegExp(r'12th Gen |\(R\)|\(TM\)|Intel |CPU '), '').trim();
+  final cpu = (registro(r'HARDWARE\DESCRIPTION\System\CentralProcessor\0', 'ProcessorNameString') ?? '').replaceAll(RegExp(r'\(R\)|\(TM\)'), '').replaceAll(RegExp(r'\d+th Gen |Intel |CPU '), '').trim();
   if (Platform.environment['MONITOR_PERF'] == '1') _medirCuadros();
   corregirRuta();
   final mhz = mhzBase();
@@ -182,6 +182,13 @@ class _TableroState extends State<Tablero> with SingleTickerProviderStateMixin {
 
     final avisos = _avisos(m);
     final temp = m.cpuTemp, pot = m.potencia;
+    // La escala de potencia se adapta: 30 W alcanza en una notebook, no en un procesador de escritorio.
+    final maxPot = _h.pot.vacia ? 0.0 : _h.pot.maximo(60);
+    final hiPot = math.max(30.0, ((maxPot * 1.15) / 10).ceil() * 10.0);
+    // Tercera fila: la tarjeta de GPU y la de batería aparecen sólo si el equipo las tiene.
+    final fila3 = <Widget>[_nucleos(m), if (m.gpu != null) _gpu(m.gpu!), if (m.tieneBateria) _bateria(m), _discos(m)];
+    final flex3 = [5, if (m.gpu != null) 4, if (m.tieneBateria) 4, 4];
+    final alto3 = math.max(280.0, 62.0 + m.discos.length * 60);
     return Scaffold(
       body: RepaintBoundary(
         child: ColoredBox(
@@ -198,19 +205,21 @@ class _TableroState extends State<Tablero> with SingleTickerProviderStateMixin {
             _kpi('Memoria', _h.ram, m.ramPct, '%', '${gb(m.ramUsada)} de ${gb(m.ramTotal)}', est(m.ramPct, 75, 90), 40, 100, T.ram, 75, 90),
             _kpi('Temperatura', _h.temp, temp, '°C', temp == null ? 'Abrí HWiNFO para verla' : 'máx. de la sesión ${_h.maxTemp.round()} °C',
                 temp == null ? const Estado(T.tenue, 'sin datos') : est(temp, 75, 90), 30, 100, T.tmp, 75, 90, decimales: 0),
-            _kpi('Potencia', _h.pot, pot, 'W', m.pl1 != null ? 'límite sostenido ${m.pl1!.round()} W' : 'sin datos de HWiNFO',
-                pot == null ? const Estado(T.tenue, 'sin datos') : (m.potenciaRecortada ? const Estado(T.warn, 'recortada') : const Estado(T.ok, 'libre')), 0, 30, T.pot, 999, 999),
+            _kpi('Potencia', _h.pot, pot, 'W', pot == null ? 'sin datos de HWiNFO' : (m.pl1 != null ? 'límite sostenido ${m.pl1!.round()} W' : 'consumo del procesador'),
+                pot == null ? const Estado(T.tenue, 'sin datos') : (m.potenciaRecortada ? const Estado(T.warn, 'recortada') : const Estado(T.ok, 'libre')), 0, hiPot, T.pot, 999, 999),
           ], 166),
           fila([
             _grafico('CPU', _h.cpu, '%', 0, 100, T.cpu, 60, 85, 85, 'crítico 85 %'),
             _grafico('Temperatura', _h.temp, ' °C', 30, 100, T.tmp, 75, 90, 90, 'alto 90 °C', decimales: 0),
             _grafico('Memoria', _h.ram, '%', 0, 100, T.ram, 75, 90, 90, 'alto 90 %'),
           ], 244),
-          fila([_nucleos(m), _bateria(m), _discos(m)], 280, flex: [5, 4, 4]),
+          fila(fila3, alto3, flex: flex3),
           fila([_procesosCpu(m), _procesosMem(m)], 244),
           Row(children: [
-            const Text('Temperaturas, potencia, batería y S.M.A.R.T.: HWiNFO · CPU, memoria y procesos: Windows', style: TextStyle(color: T.tenue, fontSize: 12)),
-            const Spacer(),
+            const Expanded(
+              child: Text('Temperaturas, potencia, placa de video, batería y S.M.A.R.T.: HWiNFO · CPU, memoria, procesos y espacio: Windows',
+                  style: TextStyle(color: T.tenue, fontSize: 12), maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
             Text('Última lectura ${_hora(m.hora)}', style: const TextStyle(color: T.tenue, fontSize: 12, fontFeatures: T.tab)),
           ]),
         ]),
@@ -454,10 +463,15 @@ class _TableroState extends State<Tablero> with SingleTickerProviderStateMixin {
 
   // ---------- Avisos ----------
   List<Widget> _avisos(Muestra m) => [
-        if (m.discoUsoPct >= 90)
-          _aviso(T.crit, Icons.warning_amber_rounded, 'Disco C: casi lleno.', 'Quedan ${gb(m.discoLibre)} libres de ${gb(m.discoTotal, dec: 0)} (${m.discoUsoPct.round()} %).', 'Liberar espacio →',
-              () => widget.control.send('ms-settings:storagesense')),
-        if (m.discoFallo || m.discoAdv) _aviso(T.crit, Icons.error_outline_rounded, 'El disco reporta un problema S.M.A.R.T.', 'Conviene respaldar y revisarlo.', '', null),
+        for (final d in m.discos)
+          if (d.total > 0 && d.usoPct >= 90)
+            _aviso(T.crit, Icons.warning_amber_rounded, 'Disco ${d.letras.isEmpty ? d.nombre : d.unidades} casi lleno.',
+                'Quedan ${gb(d.libre)} libres de ${gb(d.total, dec: 0)} (${d.usoPct.round()} %).', 'Liberar espacio →', () => widget.control.send('ms-settings:storagesense')),
+        for (final d in m.discos)
+          if (d.fallo || d.adv)
+            _aviso(T.crit, Icons.error_outline_rounded, 'El disco ${d.nombre}${d.letras.isEmpty ? '' : ' (${d.unidades})'} reporta un problema S.M.A.R.T.', 'Conviene respaldar y revisarlo.', '',
+                null),
+        if (m.gpu?.freno ?? false) _aviso(T.warn, Icons.local_fire_department_rounded, 'La placa de video está frenando por temperatura.', 'Revisá la ventilación del gabinete.', '', null),
         if (m.freno) _aviso(T.crit, Icons.local_fire_department_rounded, 'El procesador está frenando por temperatura.', 'Revisá la ventilación.', '', null),
         if (m.potenciaRecortada)
           _aviso(T.warn, Icons.bolt_rounded, 'El equipo recortó la potencia a ${m.pl1!.round()} W.', 'El procesador baja de frecuencia aunque la temperatura lo permite.', 'Modo térmico del BIOS', null),
@@ -615,7 +629,8 @@ class _TableroState extends State<Tablero> with SingleTickerProviderStateMixin {
     final temps = m.nucleos.map((n) => n.temp).whereType<double>();
     final maxT = temps.isEmpty ? null : temps.reduce(math.max);
     final e = m.freno ? const Estado(T.crit, 'frenando por calor') : (maxT == null ? const Estado(T.tenue, 'sin temperaturas') : (est(maxT, 75, 90).color == T.ok ? const Estado(T.ok, 'sin freno térmico') : est(maxT, 75, 90)));
-    final cols = m.nucleos.length <= 10 ? 5 : 6;
+    final n = m.nucleos.length;
+    final cols = n == 0 ? 1 : (n <= 4 ? math.min(n, 2) : (n <= 10 ? 5 : 6)); // con pocos núcleos, 2×2 llena mejor la tarjeta
     return _card(
       titulo: 'Núcleos',
       chip: _chip(e),
@@ -666,7 +681,6 @@ class _TableroState extends State<Tablero> with SingleTickerProviderStateMixin {
       );
 
   Widget _bateria(Muestra m) {
-    if (m.batPct == 255) return _card(titulo: 'Batería', child: Expanded(child: _vacio('Este equipo no tiene batería')));
     final pct = m.batPct.toDouble();
     final col = pct < 20 ? T.crit : (pct < 40 ? T.warn : T.ok);
     final estado = !m.enchufada ? const Estado(T.warn, 'Descargando') : (pct >= 100 ? const Estado(T.ok, 'Enchufada') : const Estado(T.cpu, 'Cargando'));
@@ -710,32 +724,109 @@ class _TableroState extends State<Tablero> with SingleTickerProviderStateMixin {
     );
   }
 
+  Widget _gpu(Gpu g) {
+    final t = g.temp;
+    final e = g.freno ? const Estado(T.crit, 'frenando por calor') : (t == null ? const Estado(T.tenue, 'sin temperatura') : est(t, 75, 85));
+    final carga = g.carga ?? 0;
+    final mem = g.memTotalMB;
+    return _card(
+      titulo: 'Placa de video',
+      chip: _chip(e),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const SizedBox(height: 8),
+        Text(g.nombre, style: const TextStyle(color: T.suave, fontSize: 12.5), maxLines: 1, overflow: TextOverflow.ellipsis),
+        const SizedBox(height: 6),
+        Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          _numero(g.carga, '%', size: 30),
+          const Spacer(),
+          if (t != null)
+            Animado(
+              valor: t,
+              anim: _anim,
+              builder: (v) => Text('${v.round()} °C', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600, color: colorPor(v, 75, 85, T.tmp), fontFeatures: T.tab)),
+            ),
+        ]),
+        const SizedBox(height: 8),
+        _barra(carga, colorPor(carga, 60, 85, T.gpu), alto: 6),
+        const SizedBox(height: 8),
+        _kv('Punto caliente', g.caliente == null ? '—' : '${g.caliente!.round()} °C', color: colorPor(g.caliente ?? 0, 85, 95, T.tinta)),
+        _kv('Potencia', g.potencia == null ? '—' : '${f1(g.potencia!)} W'),
+        _kv('Memoria', g.memUsadaMB == null ? '—' : mem == null ? gb(g.memUsadaMB! * (1 << 20)) : '${f1(g.memUsadaMB! / 1024)} de ${f1(mem / 1024)} GB'),
+        _kv('Reloj', g.relojMHz == null ? '—' : '${g.relojMHz!.round()} MHz'),
+        _kv('Ventilador', g.ventiladorRpm == null ? '—' : g.ventiladorRpm! < 1 ? 'detenido' : '${g.ventiladorRpm!.round()} RPM'),
+      ]),
+    );
+  }
+
   Widget _discos(Muestra m) {
-    final uso = m.discoUsoPct;
-    final e = m.discoFallo ? const Estado(T.crit, 'falla S.M.A.R.T.') : (m.discoAdv ? const Estado(T.warn, 'advertencia') : (m.discoVida != null ? const Estado(T.ok, 'S.M.A.R.T. sano') : const Estado(T.tenue, 'sin S.M.A.R.T.')));
-    final colUso = colorPor(uso, 85, 90, T.cpu);
-    String tb(double? g) => g == null ? '—' : f1(g / 1000);
+    final ds = m.discos;
+    final e = ds.any((d) => d.fallo)
+        ? const Estado(T.crit, 'falla S.M.A.R.T.')
+        : ds.any((d) => d.adv)
+            ? const Estado(T.warn, 'advertencia')
+            : ds.any((d) => d.vida != null && d.vida! < 20)
+                ? const Estado(T.warn, 'vida baja')
+                : ds.any((d) => d.vida != null || d.temp != null)
+                    ? const Estado(T.ok, 'S.M.A.R.T. sano')
+                    : const Estado(T.tenue, 'sin S.M.A.R.T.');
+    String tb(double g) => '${f1(g / 1000)} TB';
     return _card(
       titulo: 'Discos',
       chip: _chip(e),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        const SizedBox(height: 12),
-        Row(children: [
-          Text('C: · ${gb(m.discoTotal, dec: 0)}', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-          const Spacer(),
-          Text('${gb(m.discoLibre)} libres', style: TextStyle(color: uso >= 85 ? colUso : T.tinta, fontSize: 13, fontFeatures: T.tab)),
-        ]),
-        const SizedBox(height: 10),
-        _barra(uso, colUso, alto: 8),
         const SizedBox(height: 4),
-        Text('${gb(m.discoTotal - m.discoLibre, dec: 0)} usados · ${uso.round()} %', style: const TextStyle(color: T.tenue, fontSize: 12, fontFeatures: T.tab)),
-        const SizedBox(height: 8),
-        _kv('Vida restante', m.discoVida == null ? '—' : '${m.discoVida!.round()} %', color: (m.discoVida ?? 100) < 20 ? T.crit : T.ok),
-        _kv('Reserva', m.discoReserva == null ? '—' : '${m.discoReserva!.round()} %', color: (m.discoReserva ?? 100) < 20 ? T.crit : T.ok),
-        _kv('Temperatura', m.discoTemp == null ? '—' : '${m.discoTemp!.round()} °C · máx. ${m.discoTempMax!.round()}', color: colorPor(m.discoTemp ?? 0, 60, 70, T.tinta)),
-        _kv('Escrito / leído', '${tb(m.discoEscritoGB)} / ${tb(m.discoLeidoGB)} TB'),
+        for (final d in ds) _disco(d, tb),
+        if (ds.isEmpty) Padding(padding: const EdgeInsets.only(top: 40), child: _vacio('No se encontraron discos')),
       ]),
     );
+  }
+
+  Widget _disco(Disco d, String Function(double) tb) {
+    final uso = d.usoPct;
+    final colUso = colorPor(uso, 85, 90, T.cpu);
+    final mal = d.fallo || d.adv;
+    final detalle = [
+      if (d.total > 0) 'de ${gb(d.total, dec: 0)}' else 'sin unidad en Windows',
+      if (d.vida != null) 'vida ${d.vida!.round()} %',
+      if (d.temp != null) '${d.temp!.round()} °C',
+      if (d.actividad != null && d.actividad! >= 1) 'actividad ${d.actividad!.round()} %',
+      if (mal) 'problema S.M.A.R.T.',
+    ];
+    final ayuda = [
+      if (d.temp != null && d.tempMax != null) 'Temperatura máxima de la sesión: ${d.tempMax!.round()} °C',
+      if (d.reserva != null) 'Reserva: ${d.reserva!.round()} %',
+      if (d.escritoGB != null || d.leidoGB != null) 'Escrito / leído: ${d.escritoGB == null ? '—' : tb(d.escritoGB!)} / ${d.leidoGB == null ? '—' : tb(d.leidoGB!)}',
+    ].join('\n');
+    final fila = Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          if (d.letras.isNotEmpty) Text('${d.unidades}  ', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+          Expanded(child: Text(d.nombre, style: const TextStyle(color: T.suave, fontSize: 12.5), maxLines: 1, overflow: TextOverflow.ellipsis)),
+          if (d.total > 0) Text('${gb(d.libre)} libres', style: TextStyle(color: uso >= 85 ? colUso : T.tinta, fontSize: 13, fontFeatures: T.tab)),
+        ]),
+        const SizedBox(height: 6),
+        if (d.total > 0) _barra(uso, colUso, alto: 6),
+        const SizedBox(height: 4),
+        Text.rich(
+          TextSpan(children: [
+            for (final (i, t) in detalle.indexed) ...[
+              if (i > 0) const TextSpan(text: ' · '),
+              TextSpan(
+                text: t,
+                style: TextStyle(
+                  color: t.startsWith('vida') && d.vida! < 20 || t.startsWith('problema') ? T.crit : (t.endsWith('°C') ? colorPor(d.temp!, 60, 70, T.tenue) : T.tenue),
+                ),
+              ),
+            ],
+          ]),
+          style: const TextStyle(color: T.tenue, fontSize: 12, fontFeatures: T.tab),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+      ]),
+    );
+    return ayuda.isEmpty ? fila : Tooltip(message: ayuda, child: fila);
   }
 
   Widget _tabla(String titulo, List<(String, String, double, String, Color)> filas) => _card(

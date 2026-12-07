@@ -27,6 +27,7 @@ class T {
   static const tmp = Color(0xFF2DD4BF);
   static const ram = Color(0xFFA78BFA);
   static const pot = Color(0xFFF472B6);
+  static const gpu = Color(0xFFFB923C);
   static const ok = Color(0xFF34D399);
   static const warn = Color(0xFFFBBF24);
   static const crit = Color(0xFFF87171);

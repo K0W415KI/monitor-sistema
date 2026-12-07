@@ -16,11 +16,16 @@ class Lector {
   List<HwLectura> _ind = const [];
   int _indN = -1;
   DateTime _ultimoIntentoHw = DateTime(2000);
-  double _maxDiscoT = 0;
+  final _maxDiscoT = <String, double>{};
 
   // Índices de lecturas de HWiNFO por rol (offset del valor).
   final _rol = <String, int>{};
   final _rolLista = <String, List<(String, int)>>{};
+  // Placa de video dedicada (la primera que aparezca): nombre y offset por rol.
+  String? _gpuNombre;
+  final _gpu = <String, int>{};
+  // Discos físicos: nombre → letras y offset por rol (S.M.A.R.T. y actividad).
+  final _discos = <String, (List<String>, Map<String, int>)>{};
 
   Lector(this.hwinfoExe);
 
@@ -30,13 +35,6 @@ class Lector {
     'pl1': RegExp(r'PL1 \(Dynamic\)'),
     'gpuTemp': RegExp(r'^GPU (Core )?Temperat'),
     'pchTemp': RegExp(r'^PCH Temperat'),
-    'discoTemp': RegExp(r'^(Temperatura del disco|Drive Temperature)$'),
-    'discoVida': RegExp(r'^(Vida restante del disco|Drive Remaining Life)$'),
-    'discoReserva': RegExp(r'^Drive Available Spare$'),
-    'discoFallo': RegExp(r'^(Fallo de disco|Drive Failure)$'),
-    'discoAdv': RegExp(r'^(Advertencia de disco|Drive Warning)$'),
-    'discoEscrito': RegExp(r'^(Escrituras totales del host|Total Host Writes)$'),
-    'discoLeido': RegExp(r'^(Lecturas totales del host|Total Host Reads)$'),
     'batCarga': RegExp(r'^(Nivel de carga|Charge Level)$'),
     'batDesgaste': RegExp(r'^(Nivel de desgaste|Wear Level)$'),
     'batWh': RegExp(r'^(Capacidad restante|Remaining Capacity)$'),
@@ -44,18 +42,77 @@ class Lector {
     'batTasaDescarga': RegExp(r'^(Tasa de descarga|Discharge Rate)$'),
   };
 
+  // Lecturas de cada disco (sensores «S.M.A.R.T.: …» y «Drive: …»), en inglés y en castellano.
+  static final _rxDisco = <String, RegExp>{
+    'temp': RegExp(r'^(Temperatura del disco|Drive Temperature)$'),
+    'vida': RegExp(r'^(Vida restante del disco|Drive Remaining Life)$'),
+    'reserva': RegExp(r'^(Reserva disponible del disco|Drive Available Spare)$'),
+    'fallo': RegExp(r'^(Fallo de disco|Drive Failure)$'),
+    'adv': RegExp(r'^(Advertencia de disco|Drive Warning)$'),
+    'escrito': RegExp(r'^(Escrituras totales del host|Total Host Writes)$'),
+    'leido': RegExp(r'^(Lecturas totales del host|Total Host Reads)$'),
+    'actividad': RegExp(r'^(Actividad total|Total Activity)$'),
+  };
+
+  // Lecturas de la placa de video dedicada (NVIDIA / AMD).
+  static final _rxGpu = <String, RegExp>{
+    'temp': RegExp(r'^(GPU Temperature|Temperatura de la GPU)$'),
+    'caliente': RegExp(r'(Hot ?Spot|punto caliente)', caseSensitive: false),
+    'carga': RegExp(r'^(GPU Core Load|GPU Utilization|Carga de n.cleo de GPU|Utilizaci.n de la GPU)$'),
+    'potencia': RegExp(r'^(GPU Power|GPU Potencia|Potencia de la GPU|Total Board Power|GPU ASIC Power)$'),
+    'memUsada': RegExp(r'^(GPU Memory Allocated|Memoria de GPU asignada)$'),
+    'memLibre': RegExp(r'^(GPU Memory Available|Memoria de GPU disponible)$'),
+    'reloj': RegExp(r'^(GPU Clock|Reloj GPU)$'),
+    'ventilador': RegExp(r'^GPU (Fan|Ventilador) ?1$'),
+    'freno': RegExp(r'^(Performance Limit - Thermal|L.mite de rendimiento: T.rmico)$'),
+  };
+
+  // «S.M.A.R.T.: KINGSTON SA400S37240G (50026B7782F633E9) [C:]» → ('KINGSTON SA400S37240G', ['C']).
+  static final _rxNombreDisco = RegExp(r'^(?:S\.M\.A\.R\.T\.|Drive): (.+?)(?: \([^)]*\))?(?: \[([^\]]*)\])?$');
+  static final _rxNucleo = RegExp(r'^((?:[PE]-core|Core) \d+)$');
+  static final _rxNucleoReloj = RegExp(r'^((?:[PE]-core|Core) \d+) (Reloj|Clock)$');
+  static final _rxNucleoRatio = RegExp(r'^((?:[PE]-core|Core) \d+) (Relaci|Ratio)');
+
   void _indexar() {
     _ind = hw.indice();
     _indN = hw.nR;
     _rol.clear();
     _rolLista.clear();
-    final temps = <(String, int)>[], ratios = <(String, int)>[], freno = <(String, int)>[];
+    _gpu.clear();
+    _gpuNombre = null;
+    _discos.clear();
+    final temps = <(String, int)>[], ratios = <(String, int)>[], relojes = <(String, int)>[], freno = <(String, int)>[];
+    String? sensorGpu;
     for (final l in _ind) {
       final dts = l.sensor.endsWith('DTS');
-      if (dts && RegExp(r'^[PE]-core \d+$').hasMatch(l.etiqueta)) temps.add((l.etiqueta, l.offValor));
+      if (dts && _rxNucleo.hasMatch(l.etiqueta)) temps.add((l.etiqueta, l.offValor));
       if (dts && RegExp(r'aceleraci.n t.rmica|Thermal Throttling').hasMatch(l.etiqueta)) freno.add((l.etiqueta, l.offValor));
-      if (RegExp(r'^CPU \[#\d+\]: [^:]+$').hasMatch(l.sensor) && RegExp(r'^[PE]-core \d+ (Relaci|Ratio)').hasMatch(l.etiqueta)) {
-        ratios.add((l.etiqueta.split(' ').take(2).join(' '), l.offValor));
+      if (RegExp(r'^CPU \[#\d+\]: [^:]+$').hasMatch(l.sensor)) {
+        final r = _rxNucleoRatio.firstMatch(l.etiqueta), c = _rxNucleoReloj.firstMatch(l.etiqueta);
+        if (r != null) ratios.add((r.group(1)!, l.offValor));
+        if (c != null) relojes.add((c.group(1)!, l.offValor));
+      }
+      // Placa dedicada: «dGPU [#1]: NVIDIA GeForce RTX 3060: …» (o «GPU [#0]: NVIDIA …» en versiones viejas de HWiNFO).
+      final esGpu = l.sensor.startsWith('dGPU [') || RegExp(r'^GPU \[#\d+\]: (NVIDIA|AMD|Radeon)').hasMatch(l.sensor);
+      if (esGpu && (sensorGpu == null || sensorGpu == l.sensor)) {
+        sensorGpu = l.sensor;
+        _gpuNombre ??= l.sensor.substring(l.sensor.indexOf(': ') + 2).split(': ').first.trim();
+        for (final MapEntry(:key, :value) in _rxGpu.entries) {
+          if (_gpu.containsKey(key) || !value.hasMatch(l.etiqueta)) continue;
+          if (key == 'ventilador' && l.unidad != 'RPM') continue;
+          _gpu[key] = l.offValor;
+        }
+      }
+      // Discos: se agrupan por modelo; las letras vienen entre corchetes al final del nombre del sensor.
+      if (l.sensor.startsWith('S.M.A.R.T.: ') || l.sensor.startsWith('Drive: ')) {
+        final mm = _rxNombreDisco.firstMatch(l.sensor);
+        if (mm != null) {
+          final letras = [for (final x in (mm.group(2) ?? '').split(',')) if (x.trim().isNotEmpty) x.trim()[0].toUpperCase()];
+          final d = _discos.putIfAbsent(mm.group(1)!, () => (letras, <String, int>{}));
+          for (final MapEntry(:key, :value) in _rxDisco.entries) {
+            if (!d.$2.containsKey(key) && value.hasMatch(l.etiqueta)) d.$2[key] = l.offValor;
+          }
+        }
       }
       for (final MapEntry(:key, :value) in _rx.entries) {
         if (_rol.containsKey(key) || !value.hasMatch(l.etiqueta)) continue;
@@ -66,6 +123,7 @@ class Lector {
     }
     _rolLista['temps'] = temps;
     _rolLista['ratios'] = ratios;
+    _rolLista['relojes'] = relojes;
     _rolLista['freno'] = freno;
   }
 
@@ -88,8 +146,23 @@ class Lector {
     if (hw.nR != _indN) _indexar();
     final temps = [for (final (n, o) in _rolLista['temps']!) (n, hw.valor(o))];
     final ratios = {for (final (n, o) in _rolLista['ratios']!) n: hw.valor(o)};
-    final dT = _v('discoTemp');
-    if (dT != null && dT > _maxDiscoT) _maxDiscoT = dT;
+    final relojes = {for (final (n, o) in _rolLista['relojes']!) n: hw.valor(o)};
+    double? ghz(String n) {
+      final mhz = relojes[n] ?? 0, r = ratios[n] ?? 0;
+      return mhz > 0 ? mhz / 1000 : (r > 0 ? r / 10 : null);
+    }
+
+    double? g(String rol) => _gpu[rol] == null ? null : hw.valor(_gpu[rol]!);
+    final discos = <Map<String, Object?>>[];
+    for (final MapEntry(key: nombre, value: (letras, campos)) in _discos.entries) {
+      double? v(String rol) => campos[rol] == null ? null : hw.valor(campos[rol]!);
+      final t = v('temp');
+      if (t != null && t > (_maxDiscoT[nombre] ?? 0)) _maxDiscoT[nombre] = t;
+      discos.add({
+        'nombre': nombre, 'letras': letras, 'temp': t, 'tempMax': _maxDiscoT[nombre], 'vida': v('vida'), 'reserva': v('reserva'),
+        'fallo': (v('fallo') ?? 0) >= 1, 'adv': (v('adv') ?? 0) >= 1, 'escritoGB': v('escrito'), 'leidoGB': v('leido'), 'actividad': v('actividad'),
+      });
+    }
     return {
       'ok': true,
       'cpuTemp': _v('cpuTemp'),
@@ -98,12 +171,15 @@ class Lector {
       'gpuTemp': _v('gpuTemp'),
       'pchTemp': _v('pchTemp'),
       'freno': _rolLista['freno']!.any((e) => hw.valor(e.$2) >= 1),
-      'nucleos': [for (final (n, t) in temps) [n, t, ratios[n] ?? 0.0]],
-      'disco': {
-        'temp': dT, 'tempMax': _maxDiscoT, 'vida': _v('discoVida'), 'reserva': _v('discoReserva'),
-        'fallo': (_v('discoFallo') ?? 0) >= 1, 'adv': (_v('discoAdv') ?? 0) >= 1,
-        'escritoGB': _v('discoEscrito'), 'leidoGB': _v('discoLeido'),
-      },
+      'nucleos': [for (final (n, t) in temps) [n, t, ghz(n)]],
+      'discos': discos,
+      'gpu': _gpuNombre == null
+          ? null
+          : {
+              'nombre': _gpuNombre, 'temp': g('temp'), 'caliente': g('caliente'), 'carga': g('carga'), 'potencia': g('potencia'),
+              'memUsadaMB': g('memUsada'), 'memLibreMB': g('memLibre'), 'relojMHz': g('reloj'), 'ventiladorRpm': g('ventilador'),
+              'freno': (g('freno') ?? 0) >= 1,
+            },
       'bateria': {
         'carga': _v('batCarga'), 'desgaste': _v('batDesgaste'), 'wh': _v('batWh'),
         'tasaCarga': _v('batTasaCarga'), 'tasaDescarga': _v('batTasaDescarga'),
@@ -153,7 +229,7 @@ class Lector {
     final topMem = porNombre.entries.toList()..sort((a, b) => b.value[1].compareTo(a.value[1]));
 
     final e = energia();
-    final (libres, total) = espacio(r'C:\');
+    final hwDatos = _hw();
 
     return {
       't': ahora.millisecondsSinceEpoch,
@@ -166,9 +242,39 @@ class Lector {
       'topCpu': topCpu.take(5).toList(),
       'topMem': [for (final x in topMem.take(5)) [x.key, x.value[0], x.value[1]]],
       'energia': [e.enchufada, e.porcentaje, e.segundosRestantes],
-      'discoC': [libres, total],
-      'hw': _hw(),
+      'discos': _armarDiscos((hwDatos['discos'] as List?)?.cast<Map<String, Object?>>() ?? const []),
+      'hw': hwDatos,
     };
+  }
+
+  /// Une las unidades de Windows (espacio libre) con los discos físicos de HWiNFO (salud).
+  /// Una unidad que HWiNFO no asocia a ningún disco aparece sola, sin S.M.A.R.T.
+  static List<Map<String, Object?>> _armarDiscos(List<Map<String, Object?>> hwDiscos) {
+    final espacios = {for (final l in unidadesFijas()) l: espacio('$l:\\')};
+    final usadas = <String>{};
+    final out = <Map<String, Object?>>[];
+    for (final d in hwDiscos) {
+      final letras = [for (final l in (d['letras'] as List).cast<String>()) if (espacios.containsKey(l)) l];
+      usadas.addAll(letras);
+      var libre = 0, total = 0;
+      for (final l in letras) {
+        libre += espacios[l]!.$1;
+        total += espacios[l]!.$2;
+      }
+      out.add({...d, 'letras': letras, 'libre': libre, 'total': total});
+    }
+    for (final MapEntry(key: l, value: (libre, total)) in espacios.entries) {
+      if (usadas.contains(l) || total == 0) continue;
+      out.add({'nombre': 'Unidad $l:', 'letras': [l], 'libre': libre, 'total': total});
+    }
+    // Primero el disco del sistema, después por letra; los discos sin letra (sin particiones visibles) al final.
+    int orden(Map<String, Object?> d) {
+      final ls = (d['letras'] as List).cast<String>();
+      if (ls.contains('C')) return -1;
+      return ls.isEmpty ? 99 : ls.first.codeUnitAt(0);
+    }
+    out.sort((a, b) => orden(a).compareTo(orden(b)));
+    return out;
   }
 
   bool lanzarHwinfo() => File(hwinfoExe).existsSync() && abrir(hwinfoExe);

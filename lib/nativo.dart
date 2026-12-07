@@ -93,6 +93,26 @@ Energia energia() {
   }
 }
 
+final _getLogicalDrives = _k32.lookupFunction<Uint32 Function(), int Function()>('GetLogicalDrives');
+final _getDriveType = _k32.lookupFunction<Uint32 Function(Pointer<Utf16>), int Function(Pointer<Utf16>)>('GetDriveTypeW');
+
+/// Letras de las unidades fijas (discos internos), por ejemplo ['C', 'D'].
+List<String> unidadesFijas() {
+  final mascara = _getLogicalDrives();
+  final out = <String>[];
+  for (var i = 0; i < 26; i++) {
+    if (mascara & (1 << i) == 0) continue;
+    final letra = String.fromCharCode(65 + i);
+    final p = '$letra:\\'.toNativeUtf16();
+    try {
+      if (_getDriveType(p) == 3) out.add(letra); // DRIVE_FIXED
+    } finally {
+      calloc.free(p);
+    }
+  }
+  return out;
+}
+
 const hklm = 0x80000002, hkcu = 0x80000001;
 
 String? registro(String clave, String valor, {int raiz = hklm}) {
@@ -237,9 +257,9 @@ List<Tiempos> tiemposNucleos() {
 
 // ---------- Memoria compartida de HWiNFO ----------
 class HwLectura {
-  final String sensor, etiqueta;
+  final String sensor, etiqueta, unidad;
   final int offValor;
-  const HwLectura(this.sensor, this.etiqueta, this.offValor);
+  const HwLectura(this.sensor, this.etiqueta, this.unidad, this.offValor);
 }
 
 class HwInfo {
@@ -293,10 +313,10 @@ class HwInfo {
   int get tamR => _v.cast<Uint32>()[9];
   int get nR => _v.cast<Uint32>()[10];
 
-  String _texto(int off) {
-    final b = (_v + off).asTypedList(128);
+  String _texto(int off, [int largo = 128]) {
+    final b = (_v + off).asTypedList(largo);
     final fin = b.indexOf(0);
-    return String.fromCharCodes(Uint8List.sublistView(b, 0, fin < 0 ? 128 : fin)); // Latin-1
+    return String.fromCharCodes(Uint8List.sublistView(b, 0, fin < 0 ? largo : fin)); // Latin-1
   }
 
   /// Nombres de todos los sensores: costoso, se llama sólo cuando cambia la cantidad.
@@ -304,7 +324,7 @@ class HwInfo {
     final sens = [for (var i = 0; i < _nS; i++) _texto(_offS + i * _tamS + 8 + 128)];
     return [
       for (var i = 0; i < nR; i++)
-        HwLectura(sens[(_v + offR + i * tamR + 4).cast<Uint32>().value], _texto(offR + i * tamR + 140), offR + i * tamR + 284),
+        HwLectura(sens[(_v + offR + i * tamR + 4).cast<Uint32>().value], _texto(offR + i * tamR + 140), _texto(offR + i * tamR + 268, 16), offR + i * tamR + 284),
     ];
   }
 
