@@ -1,7 +1,9 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:monitor_sistema/estado.dart';
 import 'package:monitor_sistema/graficos.dart';
+import 'package:monitor_sistema/modelo.dart';
 import 'package:monitor_sistema/incidentes.dart';
 import 'package:monitor_sistema/paleta.dart';
 import 'package:monitor_sistema/reglas.dart';
@@ -33,6 +35,16 @@ Future<void> _montar(WidgetTester t, EstadoApp e, {Paleta p = Paleta.oscura, Siz
 }
 
 Valor _valor(WidgetTester t, String numero) => t.widget<Valor>(find.byWidgetPredicate((w) => w is Valor && w.numero == numero));
+
+class _Mut implements ProveedorIncidentes {
+  List<Incidente> lista = const [];
+  @override
+  List<Incidente> actualizar(Muestra m) => lista;
+  @override
+  List<Proyeccion> get proyecciones => const [];
+  @override
+  (int, int)? get aprendiendo => null;
+}
 
 void main() {
   testWidgets('sin incidentes no hay franja', (t) async {
@@ -105,5 +117,51 @@ void main() {
     await _montar(t, _estado(ReglasDePiso()));
     expect(find.byType(Grafico), findsNWidgets(5));
   });
-}
 
+  testWidgets('el gráfico de 15 minutos sigue al tipo de incidente y no reutiliza el caché', (t) async {
+    final prov = _Mut();
+    final e = EstadoApp(proveedor: prov);
+    for (var i = 0; i < 5; i++) {
+      e.recibir(muestra(cpu: 10.0 + i * 10, ramPct: 40.0 + i));
+    }
+    await _montar(t, e);
+    Grafico g() => t.widget<Grafico>(find.byType(Grafico).last);
+    bool es(Serie s) => listEquals(g().datos, s.ventana(450).$1);
+    final h = e.historial;
+    final casos = <(TipoIncidente?, Serie, Color, bool)>[
+      (null, h.ram, Paleta.oscura.chart, true),
+      (TipoIncidente.memoria, h.ram, Paleta.oscura.warn, true),
+      (TipoIncidente.cpu, h.cpu, Paleta.oscura.warn, true),
+      (TipoIncidente.fuga, h.ram, Paleta.oscura.warn, true),
+      (TipoIncidente.espacio, h.ram, Paleta.oscura.chart, true),
+      (TipoIncidente.saludDisco, h.ram, Paleta.oscura.chart, true),
+    ];
+    State? anterior;
+    for (final (tipo, serie, color, _) in casos) {
+      prov.lista = tipo == null ? const [] : [incidente(tipo, Nivel.advertencia)];
+      e.recibir(muestra(cpu: 10, ramPct: 40)); // ram y cpu suben de versión juntas
+      await t.pump();
+      expect(es(serie), isTrue, reason: '$tipo');
+      expect(g().linea, color, reason: '$tipo');
+      final estado = t.state(find.byType(Grafico).last);
+      if (anterior != null && tipo == TipoIncidente.cpu) expect(identical(estado, anterior), isFalse);
+      anterior = estado;
+    }
+    // temperatura: serie de temperatura
+    prov.lista = [incidente(TipoIncidente.temperatura, Nivel.advertencia)];
+    e.recibir(muestra(temp: 80));
+    await t.pump();
+    expect(es(h.temp), isTrue);
+    expect(g().datos2, isNull);
+  });
+
+  testWidgets('con varios incidentes la franja muestra el de mayor nivel', (t) async {
+    final prov = _Mut()..lista = [incidente(TipoIncidente.cpu, Nivel.advertencia), incidente(TipoIncidente.memoria, Nivel.critico), incidente(TipoIncidente.espacio, Nivel.info)];
+    final e = EstadoApp(proveedor: prov)..recibir(muestra());
+    await _montar(t, e);
+    expect(find.text(Tx.critico), findsOneWidget);
+    expect(find.textContaining('memoria'), findsOneWidget);
+    await t.tap(find.text(Tx.verDetalles));
+    expect(e.incidenteSeleccionado, 'memoria:');
+  });
+}

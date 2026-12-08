@@ -3,6 +3,9 @@ import 'dart:ui' show FontFeature;
 /// Cifras tabulares: los números no «bailan» al cambiar.
 const tabulares = [FontFeature.tabularFigures()];
 
+/// Unidades y separador de las cifras (formato, no prosa).
+const uPct = '%', uGrados = '°C', uVatios = 'W', sepPunto = ' · ';
+
 String f1(num v) => v.toStringAsFixed(1).replaceAll('.', ',');
 
 String gb(num bytes, {int dec = 1}) => '${(bytes / (1 << 30)).toStringAsFixed(dec).replaceAll('.', ',')} GB';

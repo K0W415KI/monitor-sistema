@@ -38,9 +38,7 @@ class Resumen extends StatelessWidget {
           if (m == null) return Center(child: Text(Tx.leyendo, style: TextStyle(fontSize: 12, color: context.p.t2)));
           final compacto = ModoMarco.de(context) == ModoMarco.compacto;
           final inc = _principal(estado.incidentes);
-          final sinHw = !m.hwOk || m.cpuTemp == null || m.potencia == null;
-          // Con mensaje de «sin datos» la tarjeta necesita lugar para el texto y el botón.
-          final alto = compacto ? 56.0 : (sinHw ? 116.0 : 96.0);
+          final alto = compacto ? 56.0 : 96.0;
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -80,7 +78,7 @@ class _Franja extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.p;
-    final aviso = '${inc.titulo} · ${inc.dato}';
+    final aviso = '${inc.titulo}$sepPunto${inc.dato}';
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
       decoration: BoxDecoration(color: p.s1, border: Border.all(color: p.bordeAviso), borderRadius: BorderRadius.circular(10)),
@@ -113,14 +111,14 @@ class _Tarjetas extends StatelessWidget {
     final hw = m.hwOk;
     final pot = h.pot.maximo(60);
     final tarjetas = [
-      _Kpi(etiqueta: Tx.cpu, serie: h.cpu, valor: m.cpu, numero: m.cpu.round().toString(), unidad: '%', nivel: nivelDe(Metrica.cpu, m.cpu), lo: 0, hi: 100, anim: anim, compacto: compacto),
-      _Kpi(etiqueta: Tx.memoria, serie: h.ram, valor: m.ramPct, numero: m.ramPct.round().toString(), unidad: '%', nivel: nivelDe(Metrica.memoria, m.ramPct), lo: 0, hi: 100, anim: anim, compacto: compacto),
+      _Kpi(etiqueta: Tx.cpu, serie: h.cpu, valor: m.cpu, numero: m.cpu.round().toString(), unidad: uPct, nivel: nivelDe(Metrica.cpu, m.cpu), lo: 0, hi: 100, anim: anim, compacto: compacto),
+      _Kpi(etiqueta: Tx.memoria, serie: h.ram, valor: m.ramPct, numero: m.ramPct.round().toString(), unidad: uPct, nivel: nivelDe(Metrica.memoria, m.ramPct), lo: 0, hi: 100, anim: anim, compacto: compacto),
       _Kpi(
           etiqueta: Tx.temperatura,
           serie: h.temp,
           valor: hw ? m.cpuTemp : null,
           numero: m.cpuTemp?.round().toString() ?? '',
-          unidad: '°C',
+          unidad: uGrados,
           nivel: m.cpuTemp == null ? null : nivelDe(Metrica.temperatura, m.cpuTemp!),
           lo: 30,
           hi: 100,
@@ -132,7 +130,7 @@ class _Tarjetas extends StatelessWidget {
           serie: h.pot,
           valor: hw ? m.potencia : null,
           numero: m.potencia == null ? '' : f1(m.potencia!),
-          unidad: 'W',
+          unidad: uVatios,
           lo: 0,
           hi: pot.isNaN ? 20 : (pot * 1.25).clamp(20, 400).toDouble(),
           anim: anim,
@@ -182,14 +180,14 @@ class _Kpi extends StatelessWidget {
     if (valor == null) {
       return Tarjeta(
         etiqueta: etiqueta,
-        padding: pad,
+        padding: compacto ? pad : const EdgeInsets.fromLTRB(12, 8, 12, 6),
         child: Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Flexible(child: Text(Tx.sinDatosHwinfo, maxLines: compacto ? 1 : 3, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 10.5, color: p.t2))),
+              Flexible(child: Text(Tx.sinDatosHwinfo, maxLines: compacto ? 1 : 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 10, color: p.t2))),
               // En modo compacto no hay lugar para el botón.
-              if (!compacto) ...[const SizedBox(height: 4), Boton(Tx.abrirHwinfo, onTap: onAbrirHwinfo)],
+              if (!compacto) ...[const SizedBox(height: 3), Boton(Tx.abrirHwinfo, onTap: onAbrirHwinfo)],
             ],
           ),
         ),
@@ -244,11 +242,18 @@ class _Ultimos15 extends StatelessWidget {
     final p = context.p;
     final h = estado.historial;
     // Serie del recurso del incidente en warn; la otra, en chart. Sin incidente, CPU y memoria.
+    // Los incidentes de disco (espacio, saludDisco) no tienen serie propia: muestran el gráfico por defecto, CPU y memoria.
     final (Serie principal, Color c1, Serie? segunda, Color? c2, double lo) = switch (inc?.tipo) {
       TipoIncidente.memoria || TipoIncidente.fuga => (h.ram, p.warn, h.cpu, p.chart, 0.0),
       TipoIncidente.cpu => (h.cpu, p.warn, h.ram, p.chart, 0.0),
       TipoIncidente.temperatura when !h.temp.vacia => (h.temp, p.warn, null, null, 30.0),
       _ => (h.ram, p.chart, h.cpu, p.t3, 0.0),
+    };
+    final id = switch (inc?.tipo) {
+      TipoIncidente.memoria || TipoIncidente.fuga => 'ram',
+      TipoIncidente.cpu => 'cpu',
+      TipoIncidente.temperatura when !h.temp.vacia => 'temp',
+      _ => 'defecto',
     };
     final v1 = principal.ventana(_n), v2 = segunda?.ventana(_n);
     return Tarjeta(
@@ -258,6 +263,8 @@ class _Ultimos15 extends StatelessWidget {
         child: principal.vacia
             ? const SizedBox.expand()
             : Grafico(
+                // Otra serie, otro caché: ram y cpu comparten versión y el trazado viejo se reutilizaría.
+                key: ValueKey(id),
                 datos: v1.$1,
                 total: v1.$2,
                 version: principal.version,
@@ -314,7 +321,7 @@ class _MayorConsumo extends StatelessWidget {
                         if (causa != null && nombre.toLowerCase() == causa)
                           Text.rich(
                             TextSpan(children: [
-                              TextSpan(text: '$valor · ', style: TextStyle(color: p.t2)),
+                              TextSpan(text: '$valor$sepPunto', style: TextStyle(color: p.t2)),
                               TextSpan(text: Tx.enAumento, style: TextStyle(color: p.warn)),
                             ]),
                             maxLines: 1,
