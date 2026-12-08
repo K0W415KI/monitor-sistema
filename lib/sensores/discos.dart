@@ -19,12 +19,19 @@ const _propDispositivo = 0, _propProtocolo = 50, _propTemperatura = 52;
 const saludCada = Duration(seconds: 30);
 const tempCada = Duration(seconds: 4);
 
+/// Una salud que falla durante este tiempo deja de mostrarse (dos períodos).
+const saludVigencia = Duration(seconds: 60);
+
+/// La asignación letra → disco se vuelve a resolver cada tanto (cambian con discos externos o volúmenes nuevos).
+const letrasCada = Duration(minutes: 10);
+
 class SaludNvme {
-  final double tempC;
+  /// Null si el controlador informa 0 K (sin dato).
+  final double? tempC;
   final int avisoCritico, reservaPct, reservaUmbral, usadoPct, horas, erroresMedio;
   final double leidoGB, escritoGB;
   const SaludNvme({
-    required this.tempC,
+    this.tempC,
     required this.avisoCritico,
     required this.reservaPct,
     required this.reservaUmbral,
@@ -47,7 +54,7 @@ SaludNvme parsearSaludNvme(Uint8List log512) {
   // Unidades de datos de 512 000 bytes; se usa la parte baja de 64 bits (suficiente para petabytes).
   double gb(int off) => b.getUint64(off, Endian.little) * 512000 / 1e9;
   return SaludNvme(
-    tempC: b.getUint16(1, Endian.little) - 273.15,
+    tempC: b.getUint16(1, Endian.little) == 0 ? null : b.getUint16(1, Endian.little) - 273.15,
     avisoCritico: b.getUint8(0),
     reservaPct: b.getUint8(3),
     reservaUmbral: b.getUint8(4),
@@ -100,7 +107,8 @@ RendimientoDisco? derivarRendimiento(ContadoresDisco a, ContadoresDisco b) {
   final dt = b.tConsulta - a.tConsulta;
   if (dt <= 0) return null;
   final seg = dt * 1e-7;
-  final ops = (b.lecturas - a.lecturas) + (b.escrituras - a.escrituras);
+  // ReadCount y WriteCount son de 32 bits: la resta se hace módulo 2^32.
+  final ops = ((b.lecturas - a.lecturas) & 0xFFFFFFFF) + ((b.escrituras - a.escrituras) & 0xFFFFFFFF);
   final tiempoOps = (b.tLectura - a.tLectura) + (b.tEscritura - a.tEscritura);
   final activo = (1 - (b.tOcioso - a.tOcioso) / dt) * 100;
   return RendimientoDisco(
@@ -129,7 +137,7 @@ class _EstadoDisco {
   String modelo = '';
   String bus = 'otro';
   SaludNvme? salud;
-  DateTime? saludEn;
+  DateTime? saludEn, saludOkEn;
   double? tempC;
   DateTime? tempEn;
   ContadoresDisco? previo;
@@ -141,11 +149,16 @@ class LectorDiscos {
   final List<String> Function() letras;
   final _letraDisco = <String, int>{};
   final _discos = <int, _EstadoDisco>{};
+  DateTime? _letrasEn;
 
   LectorDiscos({this.io = const DispositivosWin(), this.letras = unidadesFijas});
 
   /// Lee cada disco físico que tiene alguna letra fija. Un error en un dato lo deja en null y sigue con el resto.
   List<DiscoFisico> leer(DateTime ahora) {
+    if (_letrasEn == null || ahora.difference(_letrasEn!) >= letrasCada) {
+      _letraDisco.clear();
+      _letrasEn = ahora;
+    }
     final porDisco = <int, List<String>>{};
     for (final l in letras()) {
       final n = _letraDisco[l] ??= _numeroDe(l) ?? -1;
@@ -194,7 +207,13 @@ class LectorDiscos {
       if (e.modelo.isEmpty) _identificar(h, e);
       if (e.bus == 'nvme' && (e.saludEn == null || ahora.difference(e.saludEn!) >= saludCada)) {
         e.saludEn = ahora;
-        e.salud = _saludNvme(h) ?? e.salud;
+        final s = _saludNvme(h);
+        if (s != null) {
+          e.salud = s;
+          e.saludOkEn = ahora;
+        } else if (e.saludOkEn == null || ahora.difference(e.saludOkEn!) >= saludVigencia) {
+          e.salud = null;
+        }
       }
       if ((e.bus == 'nvme' || e.bus == 'sata') && (e.tempEn == null || ahora.difference(e.tempEn!) >= tempCada)) {
         e.tempEn = ahora;
@@ -256,7 +275,8 @@ class LectorDiscos {
       if (r == null || r.length < 28) return null;
       final b = ByteData.sublistView(r);
       if (b.getUint16(12, Endian.little) < 1) return null;
-      return b.getInt16(26, Endian.little).toDouble();
+      final t = b.getInt16(26, Endian.little);
+      return t == 0 ? null : t.toDouble(); // 0 °C se toma como «sin dato»
     } catch (_) {
       return null;
     }

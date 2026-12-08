@@ -47,9 +47,12 @@ Uint8List _u32(List<int> v) {
 class _FalsoIo implements Dispositivos {
   final int discos;
   final Set<int> fallaNvmeEn;
+  final llamadas = <int, int>{}; // propiedad -> veces consultada
+  final _ticks = <int, int>{};
   final Map<int, int> bus;
   final _rutas = <int, String>{};
   int _sig = 1;
+  int numeroConsultas = 0;
   _FalsoIo({required this.discos, required this.fallaNvmeEn, required this.bus});
 
   @override
@@ -62,6 +65,8 @@ class _FalsoIo implements Dispositivos {
   @override
   void cerrar(int h) => _rutas.remove(h);
 
+  int get abiertos => _rutas.length;
+
   // C: está en el disco 0 y D: en el 1.
   int _num(String ruta) => ruta.startsWith(r'\\.\PhysicalDrive') ? int.parse(ruta.substring(17)) : (ruta.endsWith('C:') ? 0 : 1);
 
@@ -70,11 +75,14 @@ class _FalsoIo implements Dispositivos {
     final n = _num(_rutas[h]!);
     switch (codigo) {
       case 0x2D1080:
+        numeroConsultas++;
         return _u32([0x07, n, 1]);
       case 0x70020:
-        return _bytesCont(0, 0, 0, 0, 10000000);
+        final t = _ticks[n] = (_ticks[n] ?? 0) + 1;
+        return _bytesCont(t * 1000, 0, 0, t, t * 10000000);
       case 0x2D1400:
         final id = ByteData.sublistView(entrada).getUint32(0, Endian.little);
+        llamadas[id] = (llamadas[id] ?? 0) + 1;
         if (id == 50) {
           if (fallaNvmeEn.contains(n)) return null;
           final r = Uint8List(48 + 512);
@@ -131,7 +139,8 @@ void main() {
   });
 
   test('disco detrás de VMD: la consulta NVMe falla y sólo ese dato queda null', () {
-    final l = LectorDiscos(io: _FalsoIo(discos: 2, fallaNvmeEn: {1}, bus: {0: 17, 1: 8}), letras: () => ['C', 'D']);
+    final io = _FalsoIo(discos: 2, fallaNvmeEn: {1}, bus: {0: 17, 1: 8});
+    final l = LectorDiscos(io: io, letras: () => ['C', 'D']);
     final d = l.leer(DateTime(2026, 12, 8));
     expect(d, hasLength(2));
     expect(d[0].salud, isNotNull);
@@ -141,6 +150,65 @@ void main() {
     expect(d[1].salud, isNull);
     expect(d[1].bus, 'raid');
     expect(d[1].letras, ['D']);
+    expect(io.abiertos, 0);
+  });
+
+  test('bus nvme con la consulta de protocolo fallando: sólo salud queda null, rend y temperatura siguen', () {
+    final io = _FalsoIo(discos: 1, fallaNvmeEn: {0}, bus: {0: 17});
+    final l = LectorDiscos(io: io, letras: () => ['C']);
+    l.leer(DateTime(2026, 12, 8, 10, 0, 0));
+    final d = l.leer(DateTime(2026, 12, 8, 10, 0, 5)).single;
+    expect(d.bus, 'nvme');
+    expect(d.salud, isNull);
+    expect(d.rend, isNotNull);
+    expect(d.tempC, 41);
+    expect(io.abiertos, 0);
+  });
+
+  test('cadencia: dos ticks dentro de 4 s no repiten las consultas 50 y 52', () {
+    final io = _FalsoIo(discos: 1, fallaNvmeEn: {}, bus: {0: 17});
+    final l = LectorDiscos(io: io, letras: () => ['C']);
+    final t0 = DateTime(2026, 12, 8, 10);
+    l.leer(t0);
+    l.leer(t0.add(const Duration(seconds: 2)));
+    expect(io.llamadas[50], 1);
+    expect(io.llamadas[52], 1);
+    l.leer(t0.add(const Duration(seconds: 5)));
+    expect(io.llamadas[50], 1);
+    expect(io.llamadas[52], 2);
+    l.leer(t0.add(const Duration(seconds: 31)));
+    expect(io.llamadas[50], 2);
+    expect(io.llamadas[0], 1, reason: 'el modelo se consulta una sola vez');
+  });
+
+  test('una salud que falla durante dos períodos deja de mostrarse', () {
+    final io = _FalsoIo(discos: 1, fallaNvmeEn: {}, bus: {0: 17});
+    final l = LectorDiscos(io: io, letras: () => ['C']);
+    final t0 = DateTime(2026, 12, 8, 10);
+    expect(l.leer(t0).single.salud, isNotNull);
+    io.fallaNvmeEn.add(0);
+    expect(l.leer(t0.add(const Duration(seconds: 31))).single.salud, isNotNull, reason: 'un período fallido aún usa el último valor');
+    expect(l.leer(t0.add(const Duration(seconds: 62))).single.salud, isNull);
+  });
+
+  test('la asignación letra → disco se vuelve a resolver cada 10 minutos', () {
+    final io = _FalsoIo(discos: 1, fallaNvmeEn: {}, bus: {0: 17});
+    final l = LectorDiscos(io: io, letras: () => ['C']);
+    final t0 = DateTime(2026, 12, 8, 10);
+    l.leer(t0);
+    l.leer(t0.add(const Duration(minutes: 5)));
+    expect(io.numeroConsultas, 1);
+    l.leer(t0.add(const Duration(minutes: 10)));
+    expect(io.numeroConsultas, 2);
+  });
+
+  test('contadores de 32 bits que dan la vuelta no producen operaciones negativas', () {
+    final r = derivarRendimiento(_cont(consulta: 0, lecturas: 0xFFFFFFF0), _cont(consulta: 1e7, lecturas: 5))!;
+    expect(r.iops, closeTo(21, 1e-9));
+  });
+
+  test('temperatura 0 K en el log NVMe es null', () {
+    expect(parsearSaludNvme(_log(tempK: 0)).tempC, isNull);
   });
 
   test('lector real: C: está en algún disco', () {
