@@ -3,13 +3,21 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:monitor_sistema/textos.dart';
 
+final voseo = RegExp(
+    r'(?<![\p{L}])(abrí|revisá|conectá|entrás|tenés|podés|querés|hacé|mirá|elegí|fijate)(?![\p{L}])',
+    unicode: true,
+    caseSensitive: false);
+
 void main() {
   test('sin voseo en textos.dart', () {
     final s = File('lib/textos.dart').readAsStringSync();
-    final voseo = RegExp(
-        r"\b(abrí|revisá|conectá|entrás|tenés|podés|querés|hacé|mirá|elegí|fijate)\b",
-        caseSensitive: false);
     expect(voseo.allMatches(s).map((m) => m.group(0)), isEmpty);
+  });
+
+  test('la guardia de voseo detecta palabras acentuadas', () {
+    expect(voseo.hasMatch('Abrí HWiNFO'), isTrue);
+    expect(voseo.hasMatch('cuando entrás'), isTrue);
+    expect(voseo.hasMatch('Abrir HWiNFO'), isFalse);
   });
 
   test('sin textos visibles fuera de textos.dart en lib/ui', () {

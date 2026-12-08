@@ -15,7 +15,7 @@ abstract final class Tx {
   static String sinLecturasDesde(String h) => 'Sin lecturas desde $h';
   static const escritorioRemoto = 'Escritorio remoto · sin animaciones';
   static const escritorioRemotoAyuda =
-      'Por Escritorio remoto Windows dibuja sin placa de video: las animaciones se apagan para no gastar CPU. Vuelven solas en una sesión local.';
+      'Por Escritorio remoto Windows dibuja sin tarjeta gráfica: las animaciones se apagan para no gastar CPU. Vuelven solas en una sesión local.';
   static const enVivo = 'En vivo · cada 2 s';
 
   // Niveles y confianza
@@ -44,6 +44,7 @@ abstract final class Tx {
   static const incidentes = 'Incidentes';
   static const procesos = 'Procesos';
   static const equipo = 'Equipo';
+  static const tarjetaGrafica = 'Tarjeta gráfica';
   static const causaProbable = 'Causa probable';
   static const acciones = 'Acciones';
   static const procesosInvolucrados = 'Procesos involucrados';
@@ -104,7 +105,7 @@ abstract final class Tx {
   static const cpuAlta = 'Uso de CPU alto';
   static const temperaturaAlta = 'Temperatura alta';
   static const frenoCpu = 'El procesador está frenando por temperatura';
-  static const frenoGpu = 'La placa de video está frenando por temperatura';
+  static const frenoGpu = 'La tarjeta gráfica está frenando por temperatura';
   static const potenciaRecortada = 'Potencia recortada';
   static String discoCasiLleno(String u) => 'Disco $u casi lleno';
   static String saludDisco(String d) =>
