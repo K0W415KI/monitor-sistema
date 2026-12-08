@@ -567,7 +567,7 @@ class _TableroState extends State<Tablero> with SingleTickerProviderStateMixin {
                   height: 54,
                   child: s.vacia
                       ? const SizedBox()
-                      : Grafico(datos: s.ventana(60).$1, total: 61, version: s.version, lo: lo, hi: hi, color: colorPor(s.ultimo, alto, crit, base), anim: _anim, ejes: false),
+                      : Grafico(datos: s.ventana(60).$1, total: 61, version: s.version, lo: lo, hi: hi, linea: colorPor(s.ultimo, alto, crit, base), grilla: T.linea, texto: T.tenue, critico: T.crit, anim: _anim, ejes: false),
                 ),
               ),
             ),
@@ -599,7 +599,10 @@ class _TableroState extends State<Tablero> with SingleTickerProviderStateMixin {
                   version: s.version * 4 + _vista,
                   lo: lo,
                   hi: hi,
-                  color: colorPor(s.ultimo, alto, crit, base),
+                  linea: colorPor(s.ultimo, alto, crit, base),
+                  grilla: T.linea,
+                  texto: T.tenue,
+                  critico: T.crit,
                   anim: _anim,
                   desliza: _desliza,
                   umbral: umbral,
@@ -700,7 +703,7 @@ class _TableroState extends State<Tablero> with SingleTickerProviderStateMixin {
               width: 104,
               height: 104,
               child: CustomPaint(
-                painter: Anillo(v / 100, col),
+                painter: Anillo(v / 100, col, T.pista),
                 child: Center(
                   child: Column(mainAxisSize: MainAxisSize.min, children: [
                     Text('${v.round()}%', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w600, fontFeatures: T.tab)),

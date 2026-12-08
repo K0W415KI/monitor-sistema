@@ -27,8 +27,12 @@ abstract final class Tx {
   static const media = 'media';
   static const baja = 'baja';
 
+  // Gráficos
+  static const ahora = 'ahora';
+
   // Resumen
   static const ultimos15 = 'Últimos 15 minutos';
+  static const hace15 = '−15 min';
   static const mayorConsumo = 'Mayor consumo';
   static const enAumento = 'en aumento';
   static const verDetalles = 'Ver detalles';

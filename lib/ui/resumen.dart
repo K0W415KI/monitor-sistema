@@ -1,0 +1,335 @@
+// Sección Resumen (spec §7.1): franja de estado, cuatro tarjetas, últimos 15 minutos y mayor consumo.
+import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../estado.dart';
+import '../formato.dart';
+import '../graficos.dart';
+import '../incidentes.dart';
+import '../modelo.dart';
+import '../paleta.dart';
+import '../reglas.dart';
+import '../textos.dart';
+import 'comunes.dart';
+import 'marco.dart';
+
+String _textoNivel(Nivel n) => switch (n) {
+      Nivel.info => Tx.info,
+      Nivel.advertencia => Tx.advertencia,
+      Nivel.critico => Tx.critico,
+    };
+
+class Resumen extends StatelessWidget {
+  const Resumen({super.key, required this.estado, required this.anim, this.onAbrirHwinfo});
+
+  final EstadoApp estado;
+
+  /// Animación de deslizamiento (Cuadros) que posee la app.
+  final ValueListenable<double> anim;
+
+  /// Pide al lector que abra HWiNFO (manda `'hwinfo'` por su SendPort).
+  final VoidCallback? onAbrirHwinfo;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: estado,
+        builder: (context, _) {
+          final m = estado.muestra;
+          if (m == null) return Center(child: Text(Tx.leyendo, style: TextStyle(fontSize: 12, color: context.p.t2)));
+          final compacto = ModoMarco.de(context) == ModoMarco.compacto;
+          final inc = _principal(estado.incidentes);
+          final sinHw = !m.hwOk || m.cpuTemp == null || m.potencia == null;
+          // Con mensaje de «sin datos» la tarjeta necesita lugar para el texto y el botón.
+          final alto = compacto ? 56.0 : (sinHw ? 116.0 : 96.0);
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (inc != null) ...[_Franja(inc: inc, estado: estado), const SizedBox(height: 10)],
+              SizedBox(height: alto, child: _Tarjetas(estado: estado, m: m, anim: anim, compacto: compacto, onAbrirHwinfo: onAbrirHwinfo)),
+              const SizedBox(height: 10),
+              Expanded(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(flex: 7, child: _Ultimos15(estado: estado, inc: inc, anim: anim)),
+                    const SizedBox(width: 10),
+                    Expanded(flex: 5, child: _MayorConsumo(m: m, inc: inc)),
+                  ],
+                ),
+              ),
+            ],
+          );
+        },
+      );
+}
+
+/// El incidente de mayor nivel (el primero si empatan).
+Incidente? _principal(List<Incidente> l) {
+  Incidente? r;
+  for (final i in l) {
+    if (r == null || i.nivel.index > r.nivel.index) r = i;
+  }
+  return r;
+}
+
+class _Franja extends StatelessWidget {
+  const _Franja({required this.inc, required this.estado});
+  final Incidente inc;
+  final EstadoApp estado;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    final aviso = '${inc.titulo} · ${inc.dato}';
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      decoration: BoxDecoration(color: p.s1, border: Border.all(color: p.bordeAviso), borderRadius: BorderRadius.circular(10)),
+      child: Row(
+        children: [
+          Pildora(_textoNivel(inc.nivel), nivel: inc.nivel),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(aviso, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: p.tx)),
+          ),
+          const SizedBox(width: 12),
+          Boton(Tx.verDetalles, tipo: TipoBoton.principal, onTap: () => estado.verIncidente(inc.id)),
+        ],
+      ),
+    );
+  }
+}
+
+class _Tarjetas extends StatelessWidget {
+  const _Tarjetas({required this.estado, required this.m, required this.anim, required this.compacto, this.onAbrirHwinfo});
+  final EstadoApp estado;
+  final Muestra m;
+  final ValueListenable<double> anim;
+  final bool compacto;
+  final VoidCallback? onAbrirHwinfo;
+
+  @override
+  Widget build(BuildContext context) {
+    final h = estado.historial;
+    final hw = m.hwOk;
+    final pot = h.pot.maximo(60);
+    final tarjetas = [
+      _Kpi(etiqueta: Tx.cpu, serie: h.cpu, valor: m.cpu, numero: m.cpu.round().toString(), unidad: '%', nivel: nivelDe(Metrica.cpu, m.cpu), lo: 0, hi: 100, anim: anim, compacto: compacto),
+      _Kpi(etiqueta: Tx.memoria, serie: h.ram, valor: m.ramPct, numero: m.ramPct.round().toString(), unidad: '%', nivel: nivelDe(Metrica.memoria, m.ramPct), lo: 0, hi: 100, anim: anim, compacto: compacto),
+      _Kpi(
+          etiqueta: Tx.temperatura,
+          serie: h.temp,
+          valor: hw ? m.cpuTemp : null,
+          numero: m.cpuTemp?.round().toString() ?? '',
+          unidad: '°C',
+          nivel: m.cpuTemp == null ? null : nivelDe(Metrica.temperatura, m.cpuTemp!),
+          lo: 30,
+          hi: 100,
+          anim: anim,
+          compacto: compacto,
+          onAbrirHwinfo: onAbrirHwinfo),
+      _Kpi(
+          etiqueta: Tx.potencia,
+          serie: h.pot,
+          valor: hw ? m.potencia : null,
+          numero: m.potencia == null ? '' : f1(m.potencia!),
+          unidad: 'W',
+          lo: 0,
+          hi: pot.isNaN ? 20 : (pot * 1.25).clamp(20, 400).toDouble(),
+          anim: anim,
+          compacto: compacto,
+          onAbrirHwinfo: onAbrirHwinfo),
+    ];
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var i = 0; i < tarjetas.length; i++) ...[
+          if (i > 0) const SizedBox(width: 10),
+          Expanded(child: tarjetas[i]),
+        ],
+      ],
+    );
+  }
+}
+
+class _Kpi extends StatelessWidget {
+  const _Kpi({
+    required this.etiqueta,
+    required this.serie,
+    required this.valor,
+    required this.numero,
+    required this.unidad,
+    this.nivel,
+    required this.lo,
+    required this.hi,
+    required this.anim,
+    required this.compacto,
+    this.onAbrirHwinfo,
+  });
+
+  final String etiqueta, numero, unidad;
+  final Serie serie;
+  final double? valor;
+  final Nivel? nivel;
+  final double lo, hi;
+  final ValueListenable<double> anim;
+  final bool compacto;
+  final VoidCallback? onAbrirHwinfo;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    final pad = compacto ? const EdgeInsets.fromLTRB(12, 5, 12, 3) : const EdgeInsets.fromLTRB(12, 10, 12, 10);
+    if (valor == null) {
+      return Tarjeta(
+        etiqueta: etiqueta,
+        padding: pad,
+        child: Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Flexible(child: Text(Tx.sinDatosHwinfo, maxLines: compacto ? 1 : 3, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 10.5, color: p.t2))),
+              // En modo compacto no hay lugar para el botón.
+              if (!compacto) ...[const SizedBox(height: 4), Boton(Tx.abrirHwinfo, onTap: onAbrirHwinfo)],
+            ],
+          ),
+        ),
+      );
+    }
+    final color = nivel == null ? null : p.warn;
+    return Tarjeta(
+      etiqueta: etiqueta,
+      padding: pad,
+      child: Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Valor(numero, unidad, tam: compacto ? 16 : 20, color: color),
+            if (!compacto)
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: serie.vacia
+                      ? const SizedBox.expand()
+                      : Grafico(
+                          datos: serie.ventana(60).$1,
+                          total: 61,
+                          version: serie.version,
+                          lo: lo,
+                          hi: hi,
+                          linea: color ?? p.chart,
+                          grilla: p.ln,
+                          texto: p.t3,
+                          anim: anim,
+                          ejes: false,
+                        ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Ultimos15 extends StatelessWidget {
+  const _Ultimos15({required this.estado, required this.inc, required this.anim});
+  final EstadoApp estado;
+  final Incidente? inc;
+  final ValueListenable<double> anim;
+
+  static const _n = 450; // 15 min a 2 s
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    final h = estado.historial;
+    // Serie del recurso del incidente en warn; la otra, en chart. Sin incidente, CPU y memoria.
+    final (Serie principal, Color c1, Serie? segunda, Color? c2, double lo) = switch (inc?.tipo) {
+      TipoIncidente.memoria || TipoIncidente.fuga => (h.ram, p.warn, h.cpu, p.chart, 0.0),
+      TipoIncidente.cpu => (h.cpu, p.warn, h.ram, p.chart, 0.0),
+      TipoIncidente.temperatura when !h.temp.vacia => (h.temp, p.warn, null, null, 30.0),
+      _ => (h.ram, p.chart, h.cpu, p.t3, 0.0),
+    };
+    final v1 = principal.ventana(_n), v2 = segunda?.ventana(_n);
+    return Tarjeta(
+      etiqueta: Tx.ultimos15,
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+      child: Expanded(
+        child: principal.vacia
+            ? const SizedBox.expand()
+            : Grafico(
+                datos: v1.$1,
+                total: v1.$2,
+                version: principal.version,
+                lo: lo,
+                hi: 100,
+                linea: c1,
+                datos2: v2?.$1,
+                linea2: c2,
+                grilla: p.ln,
+                texto: p.t3,
+                critico: p.crit,
+                anim: anim,
+                desliza: false,
+                izquierda: Tx.hace15,
+              ),
+      ),
+    );
+  }
+}
+
+class _MayorConsumo extends StatelessWidget {
+  const _MayorConsumo({required this.m, required this.inc});
+  final Muestra m;
+  final Incidente? inc;
+
+  static const _alto = 32.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    final porMemoria = inc?.tipo == TipoIncidente.memoria || inc?.tipo == TipoIncidente.fuga;
+    final filas = porMemoria
+        ? [for (final (n, _, b) in m.topMem.take(5)) (n, gb(b))]
+        : [for (final (n, _, v) in m.topCpu.take(5)) (n, pct(v))];
+    final causa = inc?.causa?.app.toLowerCase();
+    return Tarjeta(
+      etiqueta: Tx.mayorConsumo,
+      child: Expanded(
+        child: LayoutBuilder(builder: (context, caja) {
+          final caben = caja.maxHeight.isFinite ? (caja.maxHeight / _alto).floor() : filas.length;
+          final visibles = filas.take(caben < 0 ? 0 : caben).toList();
+          return ClipRect(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final (nombre, valor) in visibles)
+                  Container(
+                    height: _alto,
+                    decoration: BoxDecoration(border: Border(top: BorderSide(color: p.ln))),
+                    child: Row(
+                      children: [
+                        Expanded(child: Text(nombre, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: p.tx))),
+                        const SizedBox(width: 8),
+                        if (causa != null && nombre.toLowerCase() == causa)
+                          Text.rich(
+                            TextSpan(children: [
+                              TextSpan(text: '$valor · ', style: TextStyle(color: p.t2)),
+                              TextSpan(text: Tx.enAumento, style: TextStyle(color: p.warn)),
+                            ]),
+                            maxLines: 1,
+                            style: TextStyle(fontSize: 12, fontFeatures: tabulares),
+                          )
+                        else
+                          Text(valor, maxLines: 1, style: TextStyle(fontSize: 12, color: p.t2, fontFeatures: tabulares)),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          );
+        }),
+      ),
+    );
+  }
+}

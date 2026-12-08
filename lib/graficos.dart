@@ -6,7 +6,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
-import 'tema.dart';
+import 'textos.dart';
+import 'tema.dart' show Diag;
 
 /// Reenvía la animación a la mitad de cuadros (≈30 fps), siempre con el primero y el último.
 /// Entrega el valor ya suavizado (easeInOutCubic).
@@ -56,6 +57,8 @@ class _AnimadoState extends State<Animado> {
       );
 }
 
+const _fuente = 'Segoe UI Variable Text';
+
 class _Cache {
   int version = -1;
   Size size = Size.zero;
@@ -69,7 +72,7 @@ class _Cache {
   final textos = <String, TextPainter>{};
 
   TextPainter texto(String s, Color c) => textos.putIfAbsent('$s|${c.toARGB32()}', () {
-        return TextPainter(text: TextSpan(text: s, style: TextStyle(color: c, fontSize: 10, fontFamily: T.fuente)), textDirection: TextDirection.ltr)..layout();
+        return TextPainter(text: TextSpan(text: s, style: TextStyle(color: c, fontSize: 10, fontFamily: _fuente)), textDirection: TextDirection.ltr)..layout();
       });
 }
 
@@ -79,7 +82,14 @@ class Grafico extends StatefulWidget {
   final int total;
   final int version;
   final double lo, hi;
-  final Color color;
+  /// Color de la serie principal; [linea2] es el de la segunda serie opcional [datos2] (mismos lo/hi/total).
+  final Color linea;
+  final Color? linea2;
+  final List<double>? datos2;
+  /// Líneas de la grilla y rótulos de los ejes.
+  final Color grilla, texto;
+  /// Color del umbral punteado (se usa [critico], o [advertencia] si no hay).
+  final Color? advertencia, critico;
   final bool ejes, desliza;
   final ValueListenable<double> anim;
   final double? umbral;
@@ -92,8 +102,14 @@ class Grafico extends StatefulWidget {
     required this.version,
     required this.lo,
     required this.hi,
-    required this.color,
+    required this.linea,
+    required this.grilla,
+    required this.texto,
     required this.anim,
+    this.advertencia,
+    this.critico,
+    this.datos2,
+    this.linea2,
     this.ejes = true,
     this.desliza = true,
     this.umbral,
@@ -106,21 +122,22 @@ class Grafico extends StatefulWidget {
 }
 
 class _GraficoState extends State<Grafico> {
-  final _cache = _Cache();
-  late Color _desde = widget.color, _hasta = widget.color;
+  final _cache = _Cache(), _cache2 = _Cache();
+  late Color _desde = widget.linea, _hasta = widget.linea;
 
   @override
   void didUpdateWidget(Grafico old) {
     super.didUpdateWidget(old);
-    if (widget.color != _hasta) {
+    if (widget.linea != _hasta) {
       _desde = _cache.color ?? _hasta;
-      _hasta = widget.color;
+      _hasta = widget.linea;
     }
   }
 
   @override
   void dispose() {
     _cache.imagen?.dispose();
+    _cache2.imagen?.dispose();
     super.dispose();
   }
 
@@ -132,7 +149,9 @@ class _GraficoState extends State<Grafico> {
       child: Stack(fit: StackFit.expand, children: [
         // Ejes, guías y umbral: capa estática, no se repinta con la animación.
         if (widget.ejes) RepaintBoundary(child: CustomPaint(painter: _FondoPainter(widget, _cache))),
-        CustomPaint(painter: _CurvaPainter(widget, _desde, _hasta, _cache, dpr)),
+        if (widget.datos2 != null && widget.linea2 != null)
+          CustomPaint(painter: _CurvaPainter(widget, widget.datos2!, widget.linea2!, widget.linea2!, _cache2, dpr, principal: false)),
+        CustomPaint(painter: _CurvaPainter(widget, widget.datos, _desde, _hasta, _cache, dpr)),
       ]),
     );
   }
@@ -157,48 +176,51 @@ class _FondoPainter extends CustomPainter {
   final _Cache cache;
   _FondoPainter(this.g, this.cache);
 
-  static final _grid = Paint()
-    ..color = T.linea
-    ..strokeWidth = 1;
-
   @override
   void paint(Canvas canvas, Size size) {
+    final grid = Paint()
+      ..color = g.grilla
+      ..strokeWidth = 1;
     final (:left, :top, :w, :h) = _geo(g, size);
     for (final f in const [0.0, 0.25, 0.5, 0.75, 1.0]) {
       final yy = top + f * h;
       if (f == 0.25 || f == 0.75) {
-        _guion(canvas, left, left + w, yy, _grid, 2, 4);
+        _guion(canvas, left, left + w, yy, grid, 2, 4);
       } else {
-        canvas.drawLine(Offset(left, yy), Offset(left + w, yy), _grid);
+        canvas.drawLine(Offset(left, yy), Offset(left + w, yy), grid);
       }
     }
     for (final f in const [0.0, 0.5, 1.0]) {
-      final tp = cache.texto('${(g.hi - f * (g.hi - g.lo)).round()}', T.tenue);
+      final tp = cache.texto('${(g.hi - f * (g.hi - g.lo)).round()}', g.texto);
       tp.paint(canvas, Offset(left - 6 - tp.width, top + f * h - tp.height / 2));
     }
-    final a = cache.texto(g.izquierda ?? '', T.tenue), b = cache.texto('ahora', T.tenue);
+    final a = cache.texto(g.izquierda ?? '', g.texto), b = cache.texto(Tx.ahora, g.texto);
     a.paint(canvas, Offset(left, size.height - a.height));
     b.paint(canvas, Offset(left + w - b.width, size.height - b.height));
-    if (g.umbral != null) {
+    final cu = g.critico ?? g.advertencia;
+    if (g.umbral != null && cu != null) {
       final yy = _y(g, top, h, g.umbral!);
-      _guion(canvas, left, left + w, yy, Paint()..color = T.crit.withValues(alpha: 0.55), 4, 4);
-      cache.texto(g.umbralTxt ?? '', T.crit.withValues(alpha: 0.85)).paint(canvas, Offset(left + 4, yy - 14));
+      _guion(canvas, left, left + w, yy, Paint()..color = cu.withValues(alpha: 0.55), 4, 4);
+      cache.texto(g.umbralTxt ?? '', cu.withValues(alpha: 0.85)).paint(canvas, Offset(left + 4, yy - 14));
     }
   }
 
   @override
-  bool shouldRepaint(covariant _FondoPainter old) => old.g.lo != g.lo || old.g.hi != g.hi || old.g.umbral != g.umbral || old.g.izquierda != g.izquierda;
+  bool shouldRepaint(covariant _FondoPainter old) => old.g.lo != g.lo || old.g.hi != g.hi || old.g.umbral != g.umbral || old.g.izquierda != g.izquierda || old.g.grilla != g.grilla || old.g.texto != g.texto || old.g.critico != g.critico || old.g.advertencia != g.advertencia;
 }
 
 class _CurvaPainter extends CustomPainter {
   final Grafico g;
+  final List<double> datos;
   final Color desde, hasta;
   final _Cache cache;
   final double dpr;
-  _CurvaPainter(this.g, this.desde, this.hasta, this.cache, this.dpr) : super(repaint: g.desliza || desde != hasta ? g.anim : null);
+  /// La serie principal lleva relleno y marcador; la segunda sólo la línea.
+  final bool principal;
+  _CurvaPainter(this.g, this.datos, this.desde, this.hasta, this.cache, this.dpr, {this.principal = true}) : super(repaint: g.desliza || desde != hasta ? g.anim : null);
 
   void _preparar(Size size, double top, double w, double h) {
-    final d = g.datos;
+    final d = datos;
     if (cache.version == g.version && cache.size == size && cache.lo == g.lo && cache.hi == g.hi && cache.desliza == g.desliza) return;
     cache
       ..version = g.version
@@ -227,7 +249,7 @@ class _CurvaPainter extends CustomPainter {
   }
 
   void _curva(Canvas canvas, Color color) {
-    canvas.drawPath(cache.relleno, Paint()..shader = cache.shader);
+    if (principal) canvas.drawPath(cache.relleno, Paint()..shader = cache.shader);
     canvas.drawPath(
       cache.linea,
       Paint()
@@ -241,7 +263,7 @@ class _CurvaPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final d = g.datos;
+    final d = datos;
     if (d.length < 2) return;
     final (:left, :top, :w, :h) = _geo(g, size);
     _preparar(size, top, w, h);
@@ -276,7 +298,7 @@ class _CurvaPainter extends CustomPainter {
     }
     canvas.restore();
 
-    if (g.ejes) {
+    if (g.ejes && principal) {
       final n = d.length;
       final v = g.desliza && n > 1 ? d[n - 2] + (d[n - 1] - d[n - 2]) * t : d[n - 1];
       final p = Offset(left + w, _y(g, top, h, v));
@@ -287,19 +309,19 @@ class _CurvaPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _CurvaPainter old) =>
-      old.g.version != g.version || old.hasta != hasta || old.desde != desde || old.g.lo != g.lo || old.g.hi != g.hi || old.g.desliza != g.desliza || old.dpr != dpr;
+      old.g.version != g.version || old.datos != datos || old.hasta != hasta || old.desde != desde || old.g.lo != g.lo || old.g.hi != g.hi || old.g.desliza != g.desliza || old.dpr != dpr;
 }
 
 class Anillo extends CustomPainter {
   final double f;
-  final Color color;
-  Anillo(this.f, this.color);
+  final Color color, pista;
+  Anillo(this.f, this.color, this.pista);
 
   @override
   void paint(Canvas canvas, Size size) {
     final r = Rect.fromLTWH(6, 6, size.width - 12, size.height - 12);
     canvas.drawArc(r, 0, math.pi * 2, false, Paint()
-      ..color = T.pista
+      ..color = pista
       ..style = PaintingStyle.stroke
       ..strokeWidth = 9);
     if (f <= 0) return;
@@ -317,5 +339,5 @@ class Anillo extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant Anillo old) => old.f != f || old.color != color;
+  bool shouldRepaint(covariant Anillo old) => old.f != f || old.color != color || old.pista != pista;
 }

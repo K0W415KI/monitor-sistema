@@ -1,0 +1,109 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:monitor_sistema/estado.dart';
+import 'package:monitor_sistema/graficos.dart';
+import 'package:monitor_sistema/incidentes.dart';
+import 'package:monitor_sistema/paleta.dart';
+import 'package:monitor_sistema/reglas.dart';
+import 'package:monitor_sistema/simulacion.dart';
+import 'package:monitor_sistema/textos.dart';
+import 'package:monitor_sistema/ui/comunes.dart';
+import 'package:monitor_sistema/ui/marco.dart';
+import 'package:monitor_sistema/ui/resumen.dart';
+
+import '../ayudas.dart';
+
+const _gb = 1 << 30;
+
+EstadoApp _estado(ProveedorIncidentes prov, {int n = 5, double ramPct = 40, double? temp = 61, double? potencia = 9.4, List<List<Object>>? topMem}) {
+  final e = EstadoApp(proveedor: prov);
+  for (var i = 0; i < n; i++) {
+    e.recibir(muestra(ramPct: ramPct, temp: temp, potencia: potencia, hwOk: temp != null, topMem: topMem ?? const []));
+  }
+  return e;
+}
+
+Future<void> _montar(WidgetTester t, EstadoApp e, {Paleta p = Paleta.oscura, Size tam = const Size(1100, 720), bool compacto = false, VoidCallback? hw}) async {
+  t.view.physicalSize = tam;
+  t.view.devicePixelRatio = 1;
+  addTearDown(t.view.reset);
+  Widget w = Resumen(estado: e, anim: const AlwaysStoppedAnimation(1.0), onAbrirHwinfo: hw);
+  if (compacto) w = AlcanceModo(modo: ModoMarco.compacto, child: w);
+  await t.pumpWidget(envolver(w, p: p, tam: tam));
+}
+
+Valor _valor(WidgetTester t, String numero) => t.widget<Valor>(find.byWidgetPredicate((w) => w is Valor && w.numero == numero));
+
+void main() {
+  testWidgets('sin incidentes no hay franja', (t) async {
+    await _montar(t, _estado(ReglasDePiso()));
+    expect(find.text(Tx.verDetalles), findsNothing);
+    expect(find.text(Tx.ultimos15.toUpperCase()), findsOneWidget);
+    expect(find.text(Tx.mayorConsumo.toUpperCase()), findsOneWidget);
+  });
+
+  testWidgets('con ProveedorSimulado la franja muestra el aviso y Ver detalles lleva a Rendimiento', (t) async {
+    final e = _estado(ProveedorSimulado());
+    await _montar(t, e);
+    expect(find.text('Uso de memoria alto · Chrome aumentó 2,1 GB en 20 min'), findsOneWidget);
+    expect(find.text(Tx.advertencia), findsOneWidget);
+    await t.tap(find.text(Tx.verDetalles));
+    expect(e.seccion, Seccion.rendimiento);
+    expect(e.incidenteSeleccionado, 'memoria:');
+  });
+
+  testWidgets('sin HWiNFO la tarjeta de temperatura explica por qué y abre HWiNFO', (t) async {
+    var abierto = 0;
+    await _montar(t, _estado(ReglasDePiso(), temp: null, potencia: null), hw: () => abierto++);
+    expect(find.text(Tx.sinDatosHwinfo), findsNWidgets(2));
+    await t.tap(find.text(Tx.abrirHwinfo).first);
+    expect(abierto, 1);
+  });
+
+  testWidgets('con ramPct 86 el valor de memoria va en warn; CPU en tx', (t) async {
+    await _montar(t, _estado(ReglasDePiso(), ramPct: 86));
+    expect(_valor(t, '86').color, Paleta.oscura.warn);
+    expect(_valor(t, '18').color, isNull);
+  });
+
+  testWidgets('Mayor consumo usa topMem con memoria y marca la causa en aumento', (t) async {
+    final e = _estado(ProveedorSimulado(), ramPct: 86, topMem: [
+      ['Chrome', 12, (6.2 * _gb).round()],
+      ['Visual Studio Code', 9, (1.8 * _gb).round()],
+      ['Teams', 6, (1.1 * _gb).round()],
+    ]);
+    await _montar(t, e);
+    expect(find.text('Chrome'), findsOneWidget);
+    expect(find.text('Teams'), findsOneWidget);
+    expect(find.text('1,8 GB'), findsOneWidget);
+    final causa = t.widget<Text>(find.byWidgetPredicate((w) => w is Text && (w.textSpan?.toPlainText() ?? '') == '6,2 GB · ${Tx.enAumento}'));
+    final spans = (causa.textSpan! as TextSpan).children!.cast<TextSpan>();
+    expect(spans.last.text, Tx.enAumento);
+    expect(spans.last.style!.color, Paleta.oscura.warn);
+  });
+
+  for (final (nombre, p) in [('oscura', Paleta.oscura), ('clara', Paleta.clara)]) {
+    for (final tam in const [Size(800, 520), Size(1100, 720)]) {
+      testWidgets('sin desbordes: $nombre ${tam.width.toInt()}x${tam.height.toInt()}', (t) async {
+        final topMem = [for (var i = 0; i < 8; i++) ['App $i', 2, (i + 1) * _gb]];
+        await _montar(t, _estado(ProveedorSimulado(), ramPct: 86, topMem: topMem), p: p, tam: tam, compacto: tam.width < 960);
+        expect(t.takeException(), isNull);
+        await _montar(t, _estado(ReglasDePiso(), temp: null, potencia: null, topMem: topMem), p: p, tam: tam, compacto: tam.width < 960);
+        expect(t.takeException(), isNull);
+      });
+    }
+  }
+
+  testWidgets('modo compacto: sin minigráficos y tarjetas bajas', (t) async {
+    await _montar(t, _estado(ReglasDePiso()), tam: const Size(800, 520), compacto: true);
+    final alto = t.getSize(find.byType(Tarjeta).first).height;
+    expect(alto, lessThan(70));
+    expect(find.byType(Grafico), findsOneWidget); // sólo el de 15 minutos
+  });
+
+  testWidgets('modo normal: minigráfico en cada tarjeta con dato', (t) async {
+    await _montar(t, _estado(ReglasDePiso()));
+    expect(find.byType(Grafico), findsNWidgets(5));
+  });
+}
+

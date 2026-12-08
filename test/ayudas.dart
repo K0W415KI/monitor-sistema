@@ -47,6 +47,8 @@ Muestra muestra({
   bool freno = false,
   Map<String, Object?>? gpu,
   DateTime? hora,
+  List<List<Object>> topCpu = const [],
+  List<List<Object>> topMem = const [],
 }) {
   _t = hora ?? _t.add(const Duration(seconds: 2));
   const total = 16 * _gb;
@@ -58,8 +60,8 @@ Muestra muestra({
     'ram': [(total * ramPct / 100).round(), total],
     'com': [8 * _gb, 24 * _gb],
     'wsl': 0,
-    'topCpu': <List<Object>>[],
-    'topMem': <List<Object>>[],
+    'topCpu': topCpu,
+    'topMem': topMem,
     'energia': [enchufada, batPct, 3600],
     'discos': discos ?? [discoMap()],
     'hw': {
