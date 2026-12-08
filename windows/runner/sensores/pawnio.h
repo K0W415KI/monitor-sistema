@@ -43,9 +43,6 @@ class PawnIo {
   void* handle_ = nullptr;  // HANDLE; nullptr si está cerrado
 };
 
-// Lee un archivo completo. false si no existe o falla la lectura.
-bool LeerArchivo(const wchar_t* ruta, std::vector<uint8_t>* datos);
-
 }  // namespace sensores
 
 #endif  // RUNNER_SENSORES_PAWNIO_H_

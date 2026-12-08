@@ -54,24 +54,31 @@ add_executable(monitor_sensores WIN32
   "sensores/cpu_temp.cpp"
   "sensores/compartida.cpp"
   "sensores/tarea.cpp"
+  "sensores/verificacion.cpp"
   "sensores/monitor_sensores.exe.manifest"
 )
 apply_standard_settings(monitor_sensores)
 target_compile_options(monitor_sensores PRIVATE /utf-8)
 target_compile_definitions(monitor_sensores PRIVATE "NOMINMAX")
 target_link_libraries(monitor_sensores PRIVATE
-  "taskschd.lib" "ole32.lib" "oleaut32.lib" "advapi32.lib" "shell32.lib")
+  "taskschd.lib" "ole32.lib" "oleaut32.lib" "advapi32.lib" "shell32.lib"
+  "bcrypt.lib")
 # El nivel de ejecución (asInvoker) lo da el manifiesto propio.
 target_link_options(monitor_sensores PRIVATE "/MANIFESTUAC:NO")
 
-# Pruebas de las funciones puras del helper. Van a una carpeta propia para que
+# Pruebas de las funciones puras del helper, del SHA-256 de los módulos y del
+# control de dueño de los objetos con nombre. Van a una carpeta propia para que
 # no queden en el paquete (runner/<config>/ es la carpeta que se instala).
 add_executable(monitor_sensores_pruebas
   "sensores/pruebas.cpp"
   "sensores/cpu_temp.cpp"
+  "sensores/compartida.cpp"
+  "sensores/verificacion.cpp"
 )
 apply_standard_settings(monitor_sensores_pruebas)
 target_compile_options(monitor_sensores_pruebas PRIVATE /utf-8)
 target_compile_definitions(monitor_sensores_pruebas PRIVATE "NOMINMAX")
+target_link_libraries(monitor_sensores_pruebas PRIVATE
+  "advapi32.lib" "bcrypt.lib")
 set_target_properties(monitor_sensores_pruebas PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/pruebas")

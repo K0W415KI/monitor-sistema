@@ -151,6 +151,11 @@ long RegistrarTarea(const std::wstring& ejecutable,
   ajustes->put_StartWhenAvailable(VARIANT_FALSE);
   ajustes->put_RunOnlyIfNetworkAvailable(VARIANT_FALSE);
   ajustes->put_RunOnlyIfIdle(VARIANT_FALSE);
+  // Si el servicio se cae, el Programador lo reinicia hasta 3 veces, cada
+  // 1 minuto.
+  Bstr unMinuto(L"PT1M");
+  ajustes->put_RestartCount(3);
+  ajustes->put_RestartInterval(unMinuto);
   ComPtr<IIdleSettings> inactividad;
   if (SUCCEEDED(ajustes->get_IdleSettings(&inactividad))) {
     inactividad->put_StopOnIdleEnd(VARIANT_FALSE);

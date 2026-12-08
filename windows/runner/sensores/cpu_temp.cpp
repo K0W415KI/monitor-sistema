@@ -100,4 +100,8 @@ uint32_t MaxCcd(uint32_t familia, uint32_t modelo) {
   return e != nullptr ? e->maximo : 0;
 }
 
+bool TieneDts(uint32_t cpuid06Eax) { return (cpuid06Eax & 0x1u) != 0; }
+
+bool TienePtm(uint32_t cpuid06Eax) { return (cpuid06Eax & 0x40u) != 0; }
+
 }  // namespace sensores

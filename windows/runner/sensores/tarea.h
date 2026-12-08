@@ -13,7 +13,8 @@ constexpr wchar_t kNombreTarea[] = L"Sensores";
 
 // Registra (o reemplaza) la tarea: al iniciar sesión el usuario actual, con
 // los privilegios más altos, sin límite de tiempo, IgnoreNew, sin condiciones
-// de batería; ejecuta `ejecutable argumentos`. Devuelve el HRESULT.
+// de batería, con hasta 3 reinicios cada 1 minuto (RestartCount 3,
+// RestartInterval PT1M); ejecuta `ejecutable argumentos`. Devuelve el HRESULT.
 long RegistrarTarea(const std::wstring& ejecutable,
                     const std::wstring& argumentos);
 

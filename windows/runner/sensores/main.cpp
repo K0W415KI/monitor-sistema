@@ -7,9 +7,11 @@
 //   --servicio "<dir de la app>"  (lo arranca la tarea programada)
 //   --diagnostico                 (sin elevar; imprime el estado)
 //
-// Códigos de salida: 0 bien, 10 PawnIO no instalado, 11 faltan módulos,
-// 12 error de la tarea, 13 error al copiar, 14 sin elevación, 15 CPU no
-// soportada.
+// Códigos de salida: 0 bien, 2 uso incorrecto, 10 PawnIO no instalado,
+// 11 falta un módulo o su SHA-256 no coincide, 12 error de la tarea, 13 error
+// al copiar, 14 sin elevación, 15 CPU no soportada, 16 un objeto con nombre
+// del helper (mutex del servicio, evento de salida o sección) lo ocupa otro
+// dueño (no Administradores ni SYSTEM): el servicio no arranca.
 
 #include <windows.h>
 #include <intrin.h>
@@ -26,6 +28,7 @@
 #include "cpu_temp.h"
 #include "pawnio.h"
 #include "tarea.h"
+#include "verificacion.h"
 
 namespace {
 
@@ -39,14 +42,13 @@ enum Salida : int {
   kErrorCopia = 13,
   kSinElevacion = 14,
   kCpuNoSoportada = 15,
+  kObjetoAjeno = 16,
   kUso = 2,
 };
 
 constexpr wchar_t kClavePawnIo[] =
     L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\PawnIO";
 constexpr wchar_t kMutexApp[] = L"Local\\MonitorDelSistema";
-constexpr wchar_t kMutexServicio[] =
-    L"Local\\MonitorDelSistema.Sensores.Servicio";
 // Mutex del ecosistema para el par índice/dato de PCI (lo usan
 // LibreHardwareMonitor, FanControl y otros).
 constexpr wchar_t kMutexPci[] = L"Global\\Access_PCI";
@@ -57,7 +59,13 @@ constexpr wchar_t kModuloAmd[] = L"AMDFamily17.bin";
 
 constexpr DWORD kSondeoAppMs = 5000;
 constexpr DWORD kLecturaMs = 2000;
-constexpr ULONGLONG kReintentoInicioMs = 30000;
+// Reintento de Iniciar tras un error: 5 s, 10 s, 20 s, 40 s, 60 s, 60 s...
+constexpr ULONGLONG kReintentoMinMs = 5000;
+constexpr ULONGLONG kReintentoMaxMs = 60000;
+// Sondeos seguidos sin <dir> (ni monitor_sistema.exe ni la app abierta)
+// antes de quitarse solo.
+constexpr int kFaltasParaQuitar = 3;
+constexpr wchar_t kExeApp[] = L"monitor_sistema.exe";
 constexpr DWORD kEsperaPciMs = 50;
 constexpr DWORD kEsperaServicioMs = 10000;
 
@@ -199,17 +207,24 @@ std::wstring Carpeta(const std::wstring& ruta) {
   return barra == std::wstring::npos ? L"" : ruta.substr(0, barra);
 }
 
-// %ProgramFiles%\MonitorDelSistema (nunca %LOCALAPPDATA%: una tarea elevada
-// que corre un exe que el usuario puede reemplazar sería una escalada).
-std::wstring CarpetaBase() {
+// Carpeta de programas de 64 bits (FOLDERID_ProgramFiles), sin depender de
+// variables de entorno.
+std::wstring ProgramFiles() {
   PWSTR programas = nullptr;
   std::wstring resultado;
   if (SUCCEEDED(::SHGetKnownFolderPath(FOLDERID_ProgramFiles, 0, nullptr,
                                        &programas))) {
-    resultado = Unir(programas, L"MonitorDelSistema");
+    resultado = programas;
   }
   ::CoTaskMemFree(programas);
   return resultado;
+}
+
+// %ProgramFiles%\MonitorDelSistema (nunca %LOCALAPPDATA%: una tarea elevada
+// que corre un exe que el usuario puede reemplazar sería una escalada).
+std::wstring CarpetaBase() {
+  const std::wstring programas = ProgramFiles();
+  return programas.empty() ? L"" : Unir(programas, L"MonitorDelSistema");
 }
 
 std::wstring CarpetaInstalacion() {
@@ -226,11 +241,23 @@ bool AppAbierta() {
   return true;
 }
 
-bool ServicioCorriendo() {
-  HANDLE h = ::OpenMutexW(SYNCHRONIZE, FALSE, kMutexServicio);
-  if (h == nullptr) return false;
+enum class EstadoServicio { kNo, kSi, kAjeno };
+
+// Con READ_CONTROL (la DACL lo da a los usuarios interactivos) se puede mirar
+// el dueño también sin elevar.
+EstadoServicio ConsultarServicio() {
+  HANDLE h = ::OpenMutexW(READ_CONTROL, FALSE, kNombreMutexServicio);
+  if (h == nullptr) {
+    return ::GetLastError() == ERROR_FILE_NOT_FOUND ? EstadoServicio::kNo
+                                                    : EstadoServicio::kAjeno;
+  }
+  const bool propio = DuenoConfiable(h);
   ::CloseHandle(h);
-  return true;
+  return propio ? EstadoServicio::kSi : EstadoServicio::kAjeno;
+}
+
+bool ServicioCorriendo() {
+  return ConsultarServicio() == EstadoServicio::kSi;
 }
 
 // Pide al servicio que salga y espera (hasta 10 s) a que termine.
@@ -271,12 +298,15 @@ struct Cpu {
   uint32_t familia = 0;
   uint32_t modelo = 0;
   const wchar_t* modulo = nullptr;  // nullptr: no soportada
+  bool dts = false;  // Intel: CPUID.06H:EAX bit 0 (MSR 0x19C)
+  bool ptm = false;  // Intel: CPUID.06H:EAX bit 6 (MSR 0x1B1)
 };
 
 Cpu DetectarCpu() {
   Cpu cpu;
   int r[4] = {};
   __cpuid(r, 0);
+  const uint32_t hojaMaxima = static_cast<uint32_t>(r[0]);
   char vendedor[13] = {};
   memcpy(vendedor + 0, &r[1], 4);
   memcpy(vendedor + 4, &r[3], 4);
@@ -292,7 +322,13 @@ Cpu DetectarCpu() {
                    : modeloBase;
   if (strcmp(vendedor, "GenuineIntel") == 0) {
     cpu.fabricante = kFabricanteIntel;
-    cpu.modulo = kModuloIntel;
+    if (hojaMaxima >= 6) {
+      __cpuid(r, 6);
+      cpu.dts = TieneDts(static_cast<uint32_t>(r[0]));
+      cpu.ptm = TienePtm(static_cast<uint32_t>(r[0]));
+    }
+    // Sin sensor digital por núcleo ni de paquete no hay nada que leer.
+    if (cpu.dts || cpu.ptm) cpu.modulo = kModuloIntel;
   } else if (strcmp(vendedor, "AuthenticAMD") == 0) {
     cpu.fabricante = kFabricanteAmd;
     // AMDFamily17 acepta las familias 17h a 1Ah (main() del módulo).
@@ -361,23 +397,32 @@ class Lector {
  public:
   ~Lector() { Cerrar(); }
 
-  // Abre PawnIO y carga el módulo que está en `carpetaModulos`. Devuelve el
-  // estado (kEstadoBien si se puede leer).
+  // Abre PawnIO y carga el módulo que está en `carpetaModulos`, después de
+  // comprobar su SHA-256. Devuelve el estado (kEstadoBien si se puede leer);
+  // si falla, UltimoError() tiene el GetLastError del paso que falló.
   uint16_t Iniciar(const Cpu& cpu, const std::wstring& carpetaModulos) {
     Cerrar();
     cpu_ = cpu;
+    ultimoError_ = ERROR_SUCCESS;
+    ultimaBuena_ = Lectura();
     if (cpu.modulo == nullptr) return kEstadoCpuNoSoportada;
+    const std::wstring ruta = Unir(carpetaModulos, cpu.modulo);
     std::vector<uint8_t> modulo;
-    if (!LeerArchivo(Unir(carpetaModulos, cpu.modulo).c_str(), &modulo)) {
-      return kEstadoSinModulo;
+    if (LeerModuloVerificado(ruta, cpu.modulo, &modulo) != 0) {
+      ultimoError_ = ::GetLastError();
+      return ExisteArchivo(ruta) ? kEstadoModuloAlterado : kEstadoSinModulo;
     }
-    if (!io_.Abrir()) return kEstadoSinPawnIo;
+    if (!io_.Abrir()) {
+      ultimoError_ = ::GetLastError();
+      return kEstadoSinPawnIo;
+    }
     if (!io_.Cargar(modulo)) {
+      ultimoError_ = ::GetLastError();
       io_.Cerrar();
       return kEstadoErrorIoctl;
     }
     if (cpu.fabricante == kFabricanteIntel) {
-      nucleos_ = NucleosFisicos();
+      if (cpu.dts) nucleos_ = NucleosFisicos();
       uint64_t valor = 0;
       uint64_t msr = kMsrTjMax;
       tjMax_ = 100;  // valor por defecto de coretemp.c si el MSR no lo da
@@ -386,7 +431,7 @@ class Lector {
         tjMax_ = TjMax(valor);
       }
     } else {
-      mutexPci_ = ::CreateMutexW(nullptr, FALSE, kMutexPci);
+      AbrirMutexPci();
       baseCcd_ = BaseCcd(cpu.familia, cpu.modelo);
       maxCcd_ = MaxCcd(cpu.familia, cpu.modelo);
     }
@@ -397,7 +442,10 @@ class Lector {
     lectura->fabricante = cpu_.fabricante;
     lectura->estado = cpu_.fabricante == kFabricanteIntel ? LeerIntel(lectura)
                                                           : LeerAmd(lectura);
+    if (lectura->estado == kEstadoBien) ultimaBuena_ = *lectura;
   }
+
+  DWORD UltimoError() const { return ultimoError_; }
 
   void Cerrar() {
     io_.Cerrar();
@@ -409,6 +457,12 @@ class Lector {
   }
 
  private:
+  void AbrirMutexPci() {
+    if (mutexPci_ == nullptr) {
+      mutexPci_ = ::CreateMutexW(nullptr, FALSE, kMutexPci);
+    }
+  }
+
   bool LeerMsr(uint32_t msr, uint64_t* valor) {
     const uint64_t entrada = msr;
     return io_.Ejecutar("ioctl_read_msr", &entrada, 1, valor, 1);
@@ -427,44 +481,67 @@ class Lector {
     bool alguno = false;
     uint64_t valor = 0;
     // MSR 0x19C es por núcleo: el IOCTL corre en el hilo que llama, así que
-    // se fija la afinidad en un procesador lógico de cada núcleo.
+    // se fija la afinidad en un procesador lógico de cada núcleo. Si la
+    // afinidad falla, ese núcleo queda sin dato (no se corren los índices).
     GROUP_AFFINITY anterior{};
     bool cambiada = false;
     uint16_t n = 0;
     for (const GROUP_AFFINITY& nucleo : nucleos_) {
-      if (!::SetThreadGroupAffinity(::GetCurrentThread(), &nucleo,
-                                    cambiada ? nullptr : &anterior)) {
-        continue;
-      }
-      cambiada = true;
       int16_t grados = kSinDato;
-      if (LeerMsr(kMsrTermicoNucleo, &valor)) {
-        grados = DecodificarIntel(valor, tjMax_);
-        alguno = true;
+      if (::SetThreadGroupAffinity(::GetCurrentThread(), &nucleo,
+                                   cambiada ? nullptr : &anterior)) {
+        cambiada = true;
+        if (LeerMsr(kMsrTermicoNucleo, &valor)) {
+          grados = DecodificarIntel(valor, tjMax_);
+          alguno = true;
+        }
       }
       lectura->nucleosDc[n++] = grados;
     }
-    if (cambiada) ::SetThreadGroupAffinity(::GetCurrentThread(), &anterior, nullptr);
+    if (cambiada) {
+      ::SetThreadGroupAffinity(::GetCurrentThread(), &anterior, nullptr);
+    }
     lectura->n = n;
-    if (LeerMsr(kMsrTermicoPaquete, &valor)) {
+    if (cpu_.ptm && LeerMsr(kMsrTermicoPaquete, &valor)) {
       lectura->paqueteDc = DecodificarIntel(valor, tjMax_);
       alguno = true;
     }
+    if (!alguno) ultimoError_ = ::GetLastError();
     return alguno ? kEstadoBien : kEstadoErrorIoctl;
+  }
+
+  // PCI ocupado: se publican los valores de la última lectura buena con el
+  // estado kEstadoPciOcupado (la app los muestra como viejos).
+  uint16_t Viejos(Lectura* lectura) {
+    lectura->paqueteDc = ultimaBuena_.paqueteDc;
+    lectura->tjMaxDc = ultimaBuena_.tjMaxDc;
+    lectura->n = ultimaBuena_.n;
+    for (int i = 0; i < kMaxNucleos; ++i) {
+      lectura->nucleosDc[i] = ultimaBuena_.nucleosDc[i];
+    }
+    return kEstadoPciOcupado;
   }
 
   uint16_t LeerAmd(Lectura* lectura) {
     // El par índice/dato de SMN es global: se serializa con el mutex del
-    // ecosistema. Si otra herramienta lo retiene, se publica sin dato.
-    const DWORD espera = mutexPci_ != nullptr
-                             ? ::WaitForSingleObject(mutexPci_, kEsperaPciMs)
-                             : WAIT_OBJECT_0;
+    // ecosistema. Sin el mutex (no se pudo abrir o lo retiene otro programa
+    // más de 50 ms) no se lee.
+    AbrirMutexPci();
+    if (mutexPci_ == nullptr) {
+      ultimoError_ = ::GetLastError();
+      return Viejos(lectura);
+    }
+    const DWORD espera = ::WaitForSingleObject(mutexPci_, kEsperaPciMs);
     if (espera != WAIT_OBJECT_0 && espera != WAIT_ABANDONED) {
-      return kEstadoBien;
+      return Viejos(lectura);
     }
     uint32_t reg = 0;
     bool ok = LeerSmn(kSmnTctl, &reg);
-    if (ok) lectura->paqueteDc = DecodificarAmdTctl(reg);
+    if (ok) {
+      lectura->paqueteDc = DecodificarAmdTctl(reg);
+    } else {
+      ultimoError_ = ::GetLastError();
+    }
     uint16_t n = 0;
     for (uint32_t i = 0; ok && baseCcd_ != 0 && i < maxCcd_ &&
                          n < static_cast<uint16_t>(kMaxNucleos);
@@ -474,7 +551,7 @@ class Lector {
       if (grados != kSinDato) lectura->nucleosDc[n++] = grados;
     }
     lectura->n = n;
-    if (mutexPci_ != nullptr) ::ReleaseMutex(mutexPci_);
+    ::ReleaseMutex(mutexPci_);
     return ok ? kEstadoBien : kEstadoErrorIoctl;
   }
 
@@ -485,6 +562,8 @@ class Lector {
   HANDLE mutexPci_ = nullptr;
   uint32_t baseCcd_ = 0;
   uint32_t maxCcd_ = 0;
+  DWORD ultimoError_ = ERROR_SUCCESS;
+  Lectura ultimaBuena_;
 };
 
 // --- Modos -----------------------------------------------------------------
@@ -539,16 +618,17 @@ int Quitar(bool desdeServicio) {
   return codigo;
 }
 
-bool Copiar(const std::wstring& origen, const std::wstring& destino) {
-  if (_wcsicmp(origen.c_str(), destino.c_str()) == 0) return true;
-  // Si el servicio anterior tarda en soltar el exe, se reintenta un poco.
-  for (int intento = 0; intento < 20; ++intento) {
-    if (::CopyFileW(origen.c_str(), destino.c_str(), FALSE)) return true;
-    const DWORD error = ::GetLastError();
-    if (error != ERROR_SHARING_VIOLATION && error != ERROR_ACCESS_DENIED) break;
-    ::Sleep(250);
-  }
-  return false;
+// Busca `modulo` en las carpetas dadas (en orden), lee el primero que
+// encuentra y comprueba su SHA-256. 0 y los bytes en `datos` si coincide;
+// kFaltanModulos si no está o si el primero que aparece no coincide (no se
+// sigue buscando: un módulo alterado es motivo para no instalar).
+int ModuloVerificado(const wchar_t* modulo,
+                     const std::vector<std::wstring>& carpetas,
+                     std::vector<uint8_t>* datos, std::wstring* ruta) {
+  *ruta = BuscarModulo(modulo, carpetas);
+  if (ruta->empty()) return kFaltanModulos;
+  return LeerModuloVerificado(*ruta, modulo, datos) == 0 ? kBien
+                                                         : kFaltanModulos;
 }
 
 int Instalar(const std::wstring& dirAppCrudo) {
@@ -575,14 +655,29 @@ int Instalar(const std::wstring& dirAppCrudo) {
   // PawnIO no los trae (la wiki de PawnIO.Modules dice que cada programa
   // embebe el suyo); igual se mira su carpeta por si una versión futura los
   // incluye.
-  wchar_t programas[MAX_PATH] = {};
-  ::ExpandEnvironmentStringsW(L"%ProgramFiles%\\PawnIO", programas, MAX_PATH);
+  const std::wstring programas = ProgramFiles();
   const std::vector<std::wstring> carpetas = {
-      Unir(dirApp, kCarpetaModulos), carpetaPawnIo, programas};
-  const std::wstring modulo = BuscarModulo(cpu.modulo, carpetas);
-  if (modulo.empty()) {
-    Imprimir(std::wstring(L"Falta el módulo ") + cpu.modulo + L".");
+      Unir(dirApp, kCarpetaModulos), carpetaPawnIo,
+      programas.empty() ? L"" : Unir(programas, L"PawnIO")};
+  // Se leen a memoria y se comprueba el SHA-256; lo que se copia son estos
+  // mismos bytes (nunca se vuelve a abrir el origen por ruta).
+  std::vector<uint8_t> bytesModulo;
+  std::wstring rutaModulo;
+  if (ModuloVerificado(cpu.modulo, carpetas, &bytesModulo, &rutaModulo) !=
+      kBien) {
+    Imprimir(rutaModulo.empty()
+                 ? std::wstring(L"Falta el módulo ") + cpu.modulo + L"."
+                 : L"El módulo " + rutaModulo +
+                       L" no es el esperado (SHA-256 distinto).");
     return kFaltanModulos;
+  }
+  // El exe propio, desde la imagen en ejecución: abierto sólo con
+  // FILE_SHARE_READ (sin FILE_SHARE_WRITE ni FILE_SHARE_DELETE), así nadie
+  // lo cambia mientras se lee.
+  std::vector<uint8_t> bytesExe;
+  if (!LeerArchivo(RutaExe().c_str(), &bytesExe)) {
+    Imprimir(L"No se pudo leer el helper.");
+    return kErrorCopia;
   }
 
   DetenerServicio();
@@ -592,16 +687,22 @@ int Instalar(const std::wstring& dirAppCrudo) {
   ::CreateDirectoryW(CarpetaBase().c_str(), nullptr);
   ::CreateDirectoryW(destino.c_str(), nullptr);
   const std::wstring exeDestino = Unir(destino, kNombreExe);
-  bool copiado = ExisteDirectorio(destino) && Copiar(RutaExe(), exeDestino) &&
-                 Copiar(modulo, Unir(destino, cpu.modulo));
-  // El otro módulo también, si está: así el mismo helper sirve si se cambia
-  // el procesador (no es obligatorio).
-  const wchar_t* otro = cpu.modulo == kModuloIntel ? kModuloAmd : kModuloIntel;
-  const std::wstring otroOrigen = BuscarModulo(otro, carpetas);
-  if (copiado && !otroOrigen.empty()) Copiar(otroOrigen, Unir(destino, otro));
+  const bool copiado =
+      ExisteDirectorio(destino) && EscribirArchivo(exeDestino, bytesExe) &&
+      EscribirArchivo(Unir(destino, cpu.modulo), bytesModulo);
   if (!copiado) {
     Imprimir(L"No se pudo copiar el helper a " + destino + L".");
     return kErrorCopia;
+  }
+  // El otro módulo también, si está y su hash coincide: así el mismo helper
+  // sirve si se cambia el procesador (no es obligatorio).
+  const wchar_t* otro = cpu.modulo == kModuloIntel ? kModuloAmd : kModuloIntel;
+  std::vector<uint8_t> bytesOtro;
+  std::wstring rutaOtro;
+  if (ModuloVerificado(otro, carpetas, &bytesOtro, &rutaOtro) == kBien) {
+    EscribirArchivo(Unir(destino, otro), bytesOtro);
+  } else {
+    ::DeleteFileW(Unir(destino, otro).c_str());
   }
 
   Com com;
@@ -617,27 +718,48 @@ int Instalar(const std::wstring& dirAppCrudo) {
   return kBien;
 }
 
+// La app ya no está: <dir> no existe, tampoco <dir>\monitor_sistema.exe y la
+// app no está abierta.
+bool AppDesinstalada(const std::wstring& dirApp) {
+  return !ExisteDirectorio(dirApp) && !ExisteArchivo(Unir(dirApp, kExeApp)) &&
+         !AppAbierta();
+}
+
+ULONGLONG SiguienteEspera(ULONGLONG espera) {
+  return espera * 2 > kReintentoMaxMs ? kReintentoMaxMs : espera * 2;
+}
+
 int Servicio(const std::wstring& dirAppCrudo) {
   if (!Elevado()) return kSinElevacion;
-  HANDLE unico = ::CreateMutexW(nullptr, FALSE, kMutexServicio);
-  if (unico == nullptr || ::GetLastError() == ERROR_ALREADY_EXISTS) {
+  // Una sola instancia. Los objetos con nombre se crean con dueño
+  // Administradores; si otro proceso ocupó el nombre antes, no se arranca.
+  void* unico = nullptr;
+  const Creacion cUnico =
+      CrearObjetoProtegido(TipoObjeto::kMutex, kNombreMutexServicio, &unico);
+  if (cUnico == Creacion::kAjeno) return kObjetoAjeno;
+  if (cUnico != Creacion::kNuevo) {
     if (unico != nullptr) ::CloseHandle(unico);
-    return kBien;
+    return kBien;  // ya hay otra instancia (o no se pudo crear el mutex)
   }
-  HANDLE salir = ::CreateEventW(nullptr, TRUE, FALSE, kNombreEventoSalir);
+  void* salir = nullptr;
+  const Creacion cSalir =
+      CrearObjetoProtegido(TipoObjeto::kEvento, kNombreEventoSalir, &salir);
   if (salir == nullptr) {
     ::CloseHandle(unico);
-    return kBien;
+    return cSalir == Creacion::kAjeno ? kObjetoAjeno : kBien;
   }
   const std::wstring dirApp = SinBarraFinal(dirAppCrudo);
   const std::wstring carpetaModulos = Carpeta(RutaExe());
   const Cpu cpu = DetectarCpu();
   int codigo = kBien;
   bool terminar = false;
+  int faltas = 0;
 
   while (!terminar) {
-    if (!ExisteDirectorio(dirApp)) {
-      // La app se desinstaló: el helper se quita solo.
+    // Una ausencia pasajera de <dir> (unidad desmontada, actualización) no
+    // basta: hacen falta kFaltasParaQuitar sondeos seguidos.
+    faltas = AppDesinstalada(dirApp) ? faltas + 1 : 0;
+    if (faltas >= kFaltasParaQuitar) {
       ::CloseHandle(salir);
       ::CloseHandle(unico);
       return Quitar(true);
@@ -648,23 +770,39 @@ int Servicio(const std::wstring& dirAppCrudo) {
     }
 
     Publicador publicador;
-    if (!publicador.Crear()) {
+    const Creacion cSeccion = publicador.Crear();
+    if (cSeccion == Creacion::kAjeno) {
+      codigo = kObjetoAjeno;
+      break;
+    }
+    if (cSeccion == Creacion::kError) {
       terminar = ::WaitForSingleObject(salir, kSondeoAppMs) == WAIT_OBJECT_0;
       continue;
     }
     Lector lector;
     uint16_t estado = lector.Iniciar(cpu, carpetaModulos);
     ULONGLONG ultimoInicio = ::GetTickCount64();
+    ULONGLONG espera = kReintentoMinMs;
     while (!terminar && AppAbierta()) {
-      if (estado != kEstadoBien &&
-          ::GetTickCount64() - ultimoInicio >= kReintentoInicioMs) {
+      if (estado != kEstadoBien && estado != kEstadoPciOcupado &&
+          ::GetTickCount64() - ultimoInicio >= espera) {
+        // Reintento con espera creciente (p. ej., tras recargar el driver).
         estado = lector.Iniciar(cpu, carpetaModulos);
         ultimoInicio = ::GetTickCount64();
+        espera = SiguienteEspera(espera);
       }
       Lectura lectura;
       lectura.fabricante = cpu.fabricante;
-      if (estado == kEstadoBien) {
+      if (estado == kEstadoBien || estado == kEstadoPciOcupado) {
         lector.Leer(&lectura);
+        // Un error de lectura pasa al estado local, así se reintenta Iniciar.
+        if (lectura.estado == kEstadoErrorIoctl) {
+          estado = kEstadoErrorIoctl;
+          ultimoInicio = ::GetTickCount64();
+        } else {
+          estado = lectura.estado;
+          if (estado == kEstadoBien) espera = kReintentoMinMs;
+        }
       } else {
         lectura.estado = estado;
       }
@@ -713,8 +851,11 @@ int Diagnostico() {
     Imprimir(std::wstring(L"Tarea programada: ") +
              (ExisteTarea() ? L"registrada" : L"no registrada"));
   }
+  const EstadoServicio servicio = ConsultarServicio();
   Imprimir(std::wstring(L"Servicio en ejecución: ") +
-           (ServicioCorriendo() ? L"sí" : L"no"));
+           (servicio == EstadoServicio::kSi   ? L"sí"
+            : servicio == EstadoServicio::kNo ? L"no"
+                                              : L"nombre ocupado por otro dueño"));
   Imprimir(std::wstring(L"App abierta: ") + (AppAbierta() ? L"sí" : L"no"));
 
   // Lectura directa (sirve para saber si \Device\PawnIO se abre sin
@@ -734,7 +875,7 @@ int Diagnostico() {
     } else {
       Imprimir(L"Lectura directa: no disponible (estado " +
                std::to_wstring(estado) + L", error " +
-               std::to_wstring(::GetLastError()) + L")");
+               std::to_wstring(lector.UltimoError()) + L")");
     }
   }
 

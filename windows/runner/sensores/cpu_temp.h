@@ -23,6 +23,12 @@ constexpr uint32_t kMsrTjMax = 0x1A2;           // MSR_TEMPERATURE_TARGET
 // Registros AMD Zen (SMN).
 constexpr uint32_t kSmnTctl = 0x59800;  // ZEN_REPORTED_TEMP_CTRL_BASE
 
+// CPUID.06H:EAX (gestión térmica y de energía de Intel). Bit 0: sensor
+// digital por núcleo (DTS, MSR 0x19C). Bit 6: gestión térmica del paquete
+// (PTM, MSR 0x1B1). Si el bit está en 0, el MSR no existe y no se lee.
+bool TieneDts(uint32_t cpuid06Eax);
+bool TienePtm(uint32_t cpuid06Eax);
+
 // TjMax: bits 23:16 de MSR 0x1A2, en °C.
 uint8_t TjMax(uint64_t msr1A2);
 

@@ -86,24 +86,4 @@ void PawnIo::Cerrar() {
   }
 }
 
-bool LeerArchivo(const wchar_t* ruta, std::vector<uint8_t>* datos) {
-  datos->clear();
-  HANDLE h = ::CreateFileW(ruta, GENERIC_READ, FILE_SHARE_READ, nullptr,
-                           OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-  if (h == INVALID_HANDLE_VALUE) return false;
-  LARGE_INTEGER tam{};
-  bool ok = ::GetFileSizeEx(h, &tam) != FALSE && tam.QuadPart > 0 &&
-            tam.QuadPart < 16 * 1024 * 1024;  // los módulos pesan ~10 KB
-  if (ok) {
-    datos->resize(static_cast<size_t>(tam.QuadPart));
-    DWORD leidos = 0;
-    ok = ::ReadFile(h, datos->data(), static_cast<DWORD>(datos->size()),
-                    &leidos, nullptr) != FALSE &&
-         leidos == datos->size();
-  }
-  ::CloseHandle(h);
-  if (!ok) datos->clear();
-  return ok;
-}
-
 }  // namespace sensores
