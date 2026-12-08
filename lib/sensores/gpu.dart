@@ -91,16 +91,17 @@ Pointer<NativeFunction<T>> _vt<T extends Function>(Pointer<Void> obj, int indice
 
 int _liberar(Pointer<Void> obj) => _vt<Uint32 Function(Pointer<Void>)>(obj, 2).asFunction<int Function(Pointer<Void>)>()(obj);
 
-class _Adaptador {
+/// Adaptador listado por DXGI (sin los de software ni remotos).
+class AdaptadorDxgi {
   final String nombre;
   final int dedicadaMB, compartidaMB, luidAlto, luidBajo;
   int hKmt = 0; // 0 sin abrir; -1 falló
-  _Adaptador(this.nombre, this.dedicadaMB, this.compartidaMB, this.luidAlto, this.luidBajo);
+  AdaptadorDxgi(this.nombre, this.dedicadaMB, this.compartidaMB, this.luidAlto, this.luidBajo);
   bool get integrada => dedicadaMB < 256;
 }
 
-List<_Adaptador> _enumerar() {
-  final salida = <_Adaptador>[];
+List<AdaptadorDxgi> _enumerarDxgi() {
+  final salida = <AdaptadorDxgi>[];
   final iid = calloc<Uint8>(16); // IID_IDXGIFactory1 {770aae78-f26f-4dba-a829-253c83d1b387}
   final fabrica = calloc<Pointer<Void>>();
   final desc = calloc<Uint8>(_tamDesc1);
@@ -112,6 +113,7 @@ List<_Adaptador> _enumerar() {
     }
     if (_crearFabrica(iid, fabrica) != 0) return salida;
     final f = fabrica.value;
+    try {
     final enumAdapters = _vt<Int32 Function(Pointer<Void>, Uint32, Pointer<Pointer<Void>>)>(f, 12).asFunction<int Function(Pointer<Void>, int, Pointer<Pointer<Void>>)>();
     for (var i = 0; i < 32; i++) {
       if (enumAdapters(f, i, ad) != 0) break; // DXGI_ERROR_NOT_FOUND
@@ -123,12 +125,14 @@ List<_Adaptador> _enumerar() {
         final r = parsearDxgiDesc1(bytesDesc);
         if (r.software) continue;
         final alto = ByteData.sublistView(bytesDesc).getInt32(_offLuid + 4, Endian.little);
-        salida.add(_Adaptador(r.nombre, r.dedicadaMB, r.compartidaMB, alto, r.luidBajo));
+        salida.add(AdaptadorDxgi(r.nombre, r.dedicadaMB, r.compartidaMB, alto, r.luidBajo));
       } finally {
         _liberar(a);
       }
     }
-    _liberar(f);
+    } finally {
+      _liberar(f);
+    }
   } finally {
     calloc.free(iid);
     calloc.free(fabrica);
@@ -151,29 +155,84 @@ final _abrirLuid = _gdi32.lookupFunction<Int32 Function(Pointer<Uint8>), int Fun
 final _consultar = _gdi32.lookupFunction<Int32 Function(Pointer<Uint8>), int Function(Pointer<Uint8>)>('D3DKMTQueryAdapterInfo');
 final _cerrarKmt = _gdi32.lookupFunction<Int32 Function(Pointer<Uint32>), int Function(Pointer<Uint32>)>('D3DKMTCloseAdapter');
 
+/// Cargas por LUID bajo en una sola pasada sobre las instancias de `GPU Engine`.
+Map<int, double> _cargasPorLuid(Map<String, double> motores) {
+  final porMotor = <int, Map<String, double>>{};
+  for (final e in motores.entries) {
+    final m = _reMotor.firstMatch(e.key);
+    if (m == null) continue;
+    final luid = int.parse(m.group(2)!, radix: 16);
+    final clave = '${m.group(3)}_${m.group(4)}_${m.group(5)}';
+    final d = porMotor.putIfAbsent(luid, () => {});
+    d[clave] = (d[clave] ?? 0) + e.value;
+  }
+  return {
+    for (final e in porMotor.entries) e.key: e.value.values.fold<double>(0, (a, b) => a > b ? a : b).clamp(0, 100).toDouble(),
+  };
+}
+
+int? _luidDeAdaptadorPdh(String instancia) {
+  final m = RegExp(r'luid_0x[0-9a-fA-F]+_0x([0-9a-fA-F]+)_phys', caseSensitive: false).firstMatch(instancia);
+  return m == null ? null : int.parse(m.group(1)!, radix: 16);
+}
+
 class LectorGpu {
   final FuentePdh _pdh;
-  List<_Adaptador>? _adaptadores;
+  final List<AdaptadorDxgi> Function() _enumerar;
+  final DateTime Function() _ahora;
+  List<AdaptadorDxgi> _adaptadores = const [];
+  DateTime? _ultimaEnumeracion;
   final _cargas = <int, double>{};
+  final _conDatos = <int>{}; // LUID bajos con alguna instancia PDH (motor, memoria dedicada o compartida)
+  bool _cerrado = false;
   final Pointer<Uint8> _open = calloc<Uint8>(_tamOpen);
   final Pointer<Uint8> _query = calloc<Uint8>(_tamQuery);
   final Pointer<Uint8> _nodo = calloc<Uint8>(_tamNodePerf);
   final Pointer<Uint8> _adap = calloc<Uint8>(_tamAdapterPerf);
   final Pointer<Uint32> _cierre = calloc<Uint32>();
 
-  LectorGpu(this._pdh);
+  /// `enumerar` y `ahora` sólo se reemplazan en pruebas.
+  LectorGpu(this._pdh, {List<AdaptadorDxgi> Function()? enumerar, DateTime Function()? ahora})
+      : _enumerar = enumerar ?? _enumerarDxgi,
+        _ahora = ahora ?? DateTime.now;
 
   /// Lee todos los adaptadores. El llamador recolecta el PDH antes (se comparte con el resto de los sensores).
   /// Con `completo: false` no relee `GPU Engine` y reutiliza la última carga.
   List<GpuLeida> leer({bool completo = true}) {
-    final lista = _adaptadores ??= _enumerar();
-    final motores = completo ? _pdh.instancias(RutasGpu.motores) : const <String, double>{};
+    if (_cerrado) return const [];
+    final ahora = _ahora();
+    // Una enumeración vacía o fallida no se guarda para siempre: se reintenta; la buena se renueva cada 10 minutos.
+    if (_adaptadores.isEmpty || ahora.difference(_ultimaEnumeracion!).inMinutes >= 10) {
+      _cerrarHandles();
+      _adaptadores = _enumerar();
+      _ultimaEnumeracion = ahora;
+    }
     final dedicada = _pdh.instancias(RutasGpu.dedicada);
     final compartida = _pdh.instancias(RutasGpu.compartida);
+    if (completo) {
+      final motores = _pdh.instancias(RutasGpu.motores);
+      final porLuid = _cargasPorLuid(motores);
+      _cargas
+        ..clear()
+        ..addAll(porLuid);
+      _conDatos.addAll(porLuid.keys);
+    }
+    for (final k in [...dedicada.keys, ...compartida.keys]) {
+      final l = _luidDeAdaptadorPdh(k);
+      if (l != null) _conDatos.add(l);
+    }
     const mb = 1024 * 1024;
+    // Adaptador espejo: sin ninguna instancia PDH para su LUID y con el nombre de otro que sí las tiene.
+    final espejos = <AdaptadorDxgi>{
+      for (final a in _adaptadores)
+        if (_conDatos.isNotEmpty &&
+            !_conDatos.contains(a.luidBajo) &&
+            _adaptadores.any((o) => !identical(o, a) && o.nombre == a.nombre && _conDatos.contains(o.luidBajo)))
+          a,
+    };
     final salida = <GpuLeida>[];
-    for (final a in lista) {
-      if (completo) _cargas[a.luidBajo] = cargaPorAdaptador(motores, a.luidBajo);
+    for (final a in _adaptadores) {
+      if (espejos.contains(a)) continue;
       final sufijo = '_0x${a.luidBajo.toRadixString(16).padLeft(8, '0')}_phys_0'.toLowerCase();
       double? buscar(Map<String, double> m) {
         for (final e in m.entries) {
@@ -196,12 +255,9 @@ class LectorGpu {
         ventiladorRpm: km.rpm,
       ));
     }
-    // Un mismo nombre puede salir dos veces por DXGI (p. ej. un adaptador espejo sin contadores): se conserva el que tiene datos.
-    salida.removeWhere((g) => g.memUsadaMB == null && salida.any((o) => o != g && o.nombre == g.nombre && o.memUsadaMB != null));
     return salida;
   }
-
-  ({double? mhz, double? tempC, double? rpm}) _perfKmt(_Adaptador a) {
+  ({double? mhz, double? tempC, double? rpm}) _perfKmt(AdaptadorDxgi a) {
     const vacio = (mhz: null, tempC: null, rpm: null);
     if (a.hKmt == -1) return vacio;
     if (a.hKmt == 0) {
@@ -237,20 +293,23 @@ class LectorGpu {
     return _consultar(_query) == 0;
   }
 
-  void cerrar() {
-    for (final a in _adaptadores ?? const <_Adaptador>[]) {
+  void _cerrarHandles() {
+    for (final a in _adaptadores) {
       if (a.hKmt > 0) {
         _cierre.value = a.hKmt;
         _cerrarKmt(_cierre);
-        a.hKmt = 0;
       }
+      a.hKmt = 0;
     }
+  }
+
+  void cerrar() {
+    if (_cerrado) return;
+    _cerrado = true;
+    _cerrarHandles();
     for (final p in [_open, _query, _nodo, _adap, _cierre]) {
       calloc.free(p);
     }
   }
 }
-
-
-
 
