@@ -114,6 +114,10 @@ Win32Window::~Win32Window() {
   Destroy();
 }
 
+void Win32Window::SetShowMaximized(bool maximized) {
+  show_maximized_ = maximized;
+}
+
 const wchar_t* Win32Window::ClassName() {
   return kWindowClassName;
 }

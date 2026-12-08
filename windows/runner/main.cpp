@@ -30,7 +30,12 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   // terminar (el actualizador espera a que salga antes de relanzarla).
   HANDLE instancia = ::CreateMutexW(nullptr, TRUE, L"Local\\MonitorDelSistema");
   if (::GetLastError() == ERROR_ALREADY_EXISTS) {
+    // La otra puede estar arrancando todavía (mutex creado, ventana no).
     HWND otra = ::FindWindowW(Win32Window::ClassName(), nullptr);
+    for (int i = 0; otra == nullptr && i < 10; ++i) {
+      ::Sleep(100);
+      otra = ::FindWindowW(Win32Window::ClassName(), nullptr);
+    }
     if (otra != nullptr) {
       DWORD proceso = 0;
       ::GetWindowThreadProcessId(otra, &proceso);

@@ -101,6 +101,23 @@ void main() {
     expect(await v.pantallaCompleta(), isFalse);
   });
 
+  test('globo devuelve true sólo si C++ lo mostró', () async {
+    final v = VentanaNativa();
+    expect(await v.globo(titulo: 'x', cuerpo: ''), isTrue);
+    respuesta = (_) => throw PlatformException(code: 'error');
+    expect(await v.globo(titulo: 'x', cuerpo: ''), isFalse);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_canal, null);
+    expect(await v.globo(titulo: 'x', cuerpo: ''), isFalse);
+  });
+
+  test('si el globo no se pudo mostrar no se recuerda el aviso', () async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_canal, null);
+    final almacen = AlmacenMemoria();
+    await avisarPrimerCierre(VentanaNativa(), almacen);
+    expect(leerAvisoCerrar(almacen), isFalse);
+    expect(almacen.leer('AvisoCerrar'), isNull);
+  });
+
   test('el globo de «sigue funcionando» sale una sola vez por instalación', () async {
     final v = VentanaNativa();
     final almacen = AlmacenMemoria();

@@ -12,19 +12,6 @@
 // rendering and input handling
 class Win32Window {
  public:
-  struct Point {
-    unsigned int x;
-    unsigned int y;
-    Point(unsigned int x, unsigned int y) : x(x), y(y) {}
-  };
-
-  struct Size {
-    unsigned int width;
-    unsigned int height;
-    Size(unsigned int width, unsigned int height)
-        : width(width), height(height) {}
-  };
-
   Win32Window();
   virtual ~Win32Window();
 
@@ -35,6 +22,9 @@ class Win32Window {
 
   // Muestra la ventana (maximizada si así quedó guardada).
   bool Show();
+
+  // La primera vez que se muestre, hacerlo maximizada (posición guardada).
+  void SetShowMaximized(bool maximized);
 
   // Nombre de la clase de ventana: la usa la segunda instancia para encontrar
   // la primera con FindWindowW.
@@ -72,12 +62,6 @@ class Win32Window {
   // Called when Destroy is called.
   virtual void OnDestroy();
 
-  // La primera vez que se muestre, hacerlo maximizada (posición guardada).
-  bool show_maximized_ = false;
-
- private:
-  bool shown_once_ = false;
-
  private:
   friend class WindowClassRegistrar;
 
@@ -104,6 +88,10 @@ class Win32Window {
 
   // window handle for hosted content.
   HWND child_content_ = nullptr;
+
+  // Mostrar maximizada la primera vez; ya se mostró al menos una vez.
+  bool show_maximized_ = false;
+  bool shown_once_ = false;
 };
 
 #endif  // RUNNER_WIN32_WINDOW_H_

@@ -6,7 +6,8 @@
 # Antes: flutter.bat build windows --debug
 #
 # Lanza el exe con USERPROFILE en una carpeta vacía (así nunca abre HWiNFO ni pide UAC) y con
-# MONITOR_SIMULAR=1. Respalda y restaura HKCU\Software\MonitorDelSistema\{Ventana, AvisoCerrar}.
+# MONITOR_SIMULAR=1. Respalda y restaura HKCU\Software\MonitorDelSistema\{Ventana, AvisoCerrar}; si la
+# clave no existía, la borra al terminar.
 # Al terminar mata todos los procesos que lanzó.
 param(
   [string]$Exe = (Join-Path $PSScriptRoot '..\build\windows\x64\runner\Debug\monitor_sistema.exe')
@@ -86,6 +87,7 @@ function RectGuardado {
 if ((Nuestros).Count -gt 0) { throw "Ya hay un monitor_sistema de $Exe corriendo; cerralo antes." }
 
 # Respaldo de los valores que la prueba toca.
+$claveExistia = Test-Path $clave
 $respaldo = @{}
 foreach ($v in 'Ventana', 'AvisoCerrar') {
   $respaldo[$v] = (Get-ItemProperty $clave -Name $v -ErrorAction SilentlyContinue).$v
@@ -111,20 +113,22 @@ try {
   $centroOk = [math]::Abs(($r.Left + $r.Right) / 2 - ($mi.rcWork.Left + $mi.rcWork.Right) / 2) -le 2 -and [math]::Abs(($r.Top + $r.Bottom) / 2 - ($mi.rcWork.Top + $mi.rcWork.Bottom) / 2) -le 2
   Anotar 'tamaño inicial' ($okVisible -and ($r.Right - $r.Left) -eq $esperaW -and ($r.Bottom - $r.Top) -eq $esperaH -and $centroOk) "dpi=$dpi area=${areaW}x${areaH} rect=$(TextoRect $r) esperado=${esperaW}x${esperaH} centrada=$centroOk"
 
-  # 1. Cerrar con la X (WM_CLOSE) -> oculta, el proceso sigue, Dart recibe «cerrada» y guarda AvisoCerrar.
+  # 1. Cerrar con la X (WM_CLOSE) -> oculta, el proceso sigue y Dart recibe «cerrada». El globo todavía no
+  # está implementado (tarea 15), así que AvisoCerrar NO debe guardarse.
   [void][W.U]::PostMessageW($h, $WM_CLOSE, 0, 0)
   $oculta = Esperar { -not [W.U]::IsWindowVisible($h) } 5000
   Start-Sleep -Seconds 2
   $vivo = -not $p1.HasExited
-  $avisoOk = Esperar { (Get-ItemProperty $clave -Name AvisoCerrar -ErrorAction SilentlyContinue).AvisoCerrar -eq '1' } 5000
+  $cerradaOk = Esperar { (LeerLog) -match 'oculta \(cerrada\)' } 5000
+  $avisoGuardado = $null -ne (Get-ItemProperty $clave -Name AvisoCerrar -ErrorAction SilentlyContinue).AvisoCerrar
   $posOcultar = RectGuardado
   Anotar 'cerrar oculta' ($oculta -and $vivo) "oculta=$oculta vivo=$vivo"
-  Anotar 'aviso «cerrada» una vez' $avisoOk "AvisoCerrar=1: $avisoOk; log: $((LeerLog) -match 'oculta \(cerrada\)')"
+  Anotar 'Dart recibe «cerrada»; sin globo no guarda AvisoCerrar' ($cerradaOk -and -not $avisoGuardado) "cerrada=$cerradaOk AvisoCerrar guardado=$avisoGuardado"
   Anotar 'guarda al ocultar' ($null -ne $posOcultar) "$(if ($posOcultar) { TextoRect $posOcultar })"
   $cpu1 = $p1.TotalProcessorTime; Start-Sleep -Seconds 10; $p1.Refresh(); $cpu2 = $p1.TotalProcessorTime
   Anotar 'CPU oculta (10 s)' $true ("{0:N0} ms de CPU en 10 s ({1:N2} %)" -f ($cpu2 - $cpu1).TotalMilliseconds, (($cpu2 - $cpu1).TotalMilliseconds / 10000 / [Environment]::ProcessorCount * 100))
 
-  # 1b. Un segundo WM_CLOSE vuelve a avisar a Dart (para bajar la lectura), pero el globo ya salió.
+  # 1b. Un segundo WM_CLOSE vuelve a avisar a Dart (para bajar la lectura).
   # Antes, minimizar: se anota si el motor avisa onHide (ciclo de vida) o no.
   [void][W.U]::PostMessageW($h, $msgMostrar, 0, 0)
   [void](Esperar { [W.U]::IsWindowVisible($h) } 5000)
@@ -140,7 +144,7 @@ try {
   Start-Sleep -Milliseconds 800
   $cerradas = ([regex]::Matches((LeerLog), 'oculta \(cerrada\)')).Count
   $aviso = (Get-ItemProperty $clave -Name AvisoCerrar -ErrorAction SilentlyContinue).AvisoCerrar
-  Anotar '«cerrada» en cada cierre' ($cerradas -eq 2 -and $aviso -eq '1') "veces=$cerradas AvisoCerrar=$aviso"
+  Anotar '«cerrada» en cada cierre' ($cerradas -eq 2 -and $null -eq $aviso) "veces=$cerradas AvisoCerrar=$aviso"
 
   # 2. Segunda instancia -> sale enseguida y la primera vuelve a mostrarse.
   $sw = [Diagnostics.Stopwatch]::StartNew()
@@ -201,6 +205,10 @@ finally {
   foreach ($v in 'Ventana', 'AvisoCerrar') {
     if ($null -eq $respaldo[$v]) { if (Test-Path $clave) { Remove-ItemProperty $clave -Name $v -ErrorAction SilentlyContinue } }
     else { New-ItemProperty $clave -Name $v -Value $respaldo[$v] -PropertyType $(if ($v -eq 'Ventana') { 'Binary' } else { 'String' }) -Force | Out-Null }
+  }
+  # La creó la app durante la prueba: se borra si quedó vacía (si tiene otros valores, se deja).
+  if (-not $claveExistia -and (Test-Path $clave) -and (Get-Item $clave).ValueCount -eq 0 -and (Get-Item $clave).SubKeyCount -eq 0) {
+    Remove-Item $clave
   }
   Write-Host "`nLog de la ventana (Dart):"; Write-Host (LeerLog)
   Remove-Item $perfil -Recurse -Force -ErrorAction SilentlyContinue

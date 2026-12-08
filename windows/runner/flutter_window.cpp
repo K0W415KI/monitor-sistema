@@ -112,10 +112,9 @@ bool FlutterWindow::CrearEnPosicion(const std::wstring& title,
   }
   if (guardada) {
     // Si quedó minimizada se restaura normal; si estaba maximizada, maximizada.
-    show_maximized_ =
-        posicion.showCmd == SW_SHOWMAXIMIZED ||
-        (posicion.showCmd == SW_SHOWMINIMIZED &&
-         (posicion.flags & WPF_RESTORETOMAXIMIZED) != 0);
+    SetShowMaximized(posicion.showCmd == SW_SHOWMAXIMIZED ||
+                     (posicion.showCmd == SW_SHOWMINIMIZED &&
+                      (posicion.flags & WPF_RESTORETOMAXIMIZED) != 0));
     posicion.showCmd = SW_HIDE;
     posicion.flags = 0;
     ::SetWindowPlacement(GetHandle(), &posicion);
@@ -211,6 +210,13 @@ void FlutterWindow::Ocultar() {
   if (ventana == nullptr) return;
   GuardarPosicion();
   ::ShowWindow(ventana, SW_HIDE);
+  // Cada vez y por cualquier camino (X, canal, bandeja): el motor no avisa
+  // onHide al ocultar con SW_HIDE, así que Dart se entera por acá para bajar
+  // la lectura a 10 s. El globo de «sigue funcionando» sale una sola vez
+  // (preferencia AvisoCerrar).
+  if (canal_) {
+    canal_->InvokeMethod("cerrada", nullptr);
+  }
 }
 
 void FlutterWindow::Salir() {
@@ -241,12 +247,6 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     case WM_CLOSE:
       if (!saliendo_) {
         Ocultar();
-        // Cada vez: el motor no avisa onHide al ocultar con SW_HIDE, así que
-        // Dart se entera por acá para bajar la lectura a 10 s. El globo de
-        // «sigue funcionando» sale una sola vez (preferencia AvisoCerrar).
-        if (canal_) {
-          canal_->InvokeMethod("cerrada", nullptr);
-        }
         return 0;
       }
       break;

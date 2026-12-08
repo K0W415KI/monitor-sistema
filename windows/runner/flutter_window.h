@@ -47,6 +47,7 @@ class FlutterWindow : public Win32Window {
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> canal_;
 
   void Mostrar();
+  // Único lugar que oculta: guarda la posición y avisa «cerrada» a Dart.
   void Ocultar();
   void Salir();
   void GuardarPosicion();

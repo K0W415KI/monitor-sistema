@@ -12,7 +12,8 @@ sealed class EventoVentana {
   const EventoVentana();
 }
 
-/// La ventana se ocultó por cerrarla con la X (cada vez: el motor no avisa onHide con SW_HIDE).
+/// La ventana se ocultó (con la X, por [VentanaNativa.ocultar] o desde la bandeja). Llega cada vez:
+/// el motor no avisa onHide al ocultar con SW_HIDE.
 final class Cerrada extends EventoVentana {
   const Cerrada();
 }
@@ -84,15 +85,25 @@ class VentanaNativa {
   Future<void> notificar({required String id, required String titulo, required String cuerpo, List<Map<String, String>> botones = const []}) =>
       _llamar('notificar', {'id': id, 'titulo': titulo, 'cuerpo': cuerpo, 'botones': botones});
 
-  Future<void> globo({required String titulo, required String cuerpo}) => _llamar('globo', {'titulo': titulo, 'cuerpo': cuerpo});
+  /// Devuelve true sólo si el runner mostró el globo (false si no está implementado o falló).
+  Future<bool> globo({required String titulo, required String cuerpo}) async {
+    try {
+      await _canal.invokeMethod<Object?>('globo', {'titulo': titulo, 'cuerpo': cuerpo});
+      return true;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
 
   /// Hay una app en pantalla completa (o una presentación): no conviene molestar.
   Future<bool> pantallaCompleta() async => await _llamar('pantallaCompleta') == true;
 }
 
 /// La primera vez que se cierra la ventana en esta instalación avisa que la app sigue junto al reloj.
+/// Sólo se recuerda si el globo se mostró de verdad; si no, se vuelve a intentar en el próximo cierre.
 Future<void> avisarPrimerCierre(VentanaNativa ventana, [AlmacenPref? almacen]) async {
   if (leerAvisoCerrar(almacen)) return;
-  guardarAvisoCerrar(true, almacen);
-  await ventana.globo(titulo: Tx.sigueFuncionando, cuerpo: '');
+  if (await ventana.globo(titulo: Tx.sigueFuncionando, cuerpo: '')) guardarAvisoCerrar(true, almacen);
 }
