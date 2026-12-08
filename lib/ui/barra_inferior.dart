@@ -46,8 +46,8 @@ class BarraInferior extends StatelessWidget {
                   destino: () => estado.ir(Seccion.rendimiento)));
             }
             final d = discoDeSistema(m);
-            if (d != null) {
-              final letra = d.letras.contains('C') || d.letras.isEmpty ? 'C' : d.letras.first;
+            if (d != null && d.letras.isNotEmpty) {
+              final letra = d.letras.contains('C') ? 'C' : d.letras.first;
               items.add(_Dato(
                   etiqueta: '$letra:',
                   valor: Tx.libres(gb(d.libre)),
@@ -78,15 +78,17 @@ class BarraInferior extends StatelessWidget {
                   Expanded(
                     child: Align(
                       alignment: Alignment.centerLeft,
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerLeft,
-                        child: Row(children: [
-                          for (var i = 0; i < items.length; i++) ...[
-                            if (i > 0) separador,
-                            items[i],
-                          ],
-                        ]),
+                      child: ClipRect(
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          physics: const NeverScrollableScrollPhysics(),
+                          child: Row(children: [
+                            for (var i = 0; i < items.length; i++) ...[
+                              if (i > 0) separador,
+                              items[i],
+                            ],
+                          ]),
+                        ),
                       ),
                     ),
                   ),

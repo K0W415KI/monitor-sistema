@@ -96,4 +96,20 @@ void main() {
     await t.tap(find.textContaining('°C'));
     expect(e.seccion, Seccion.rendimiento);
   });
+
+  testWidgets('en 400 px recorta ítems sin desbordar, con hora visible y texto de 10 px', (t) async {
+    final e = estadoCon(muestra());
+    await t.pumpWidget(envolver(BarraInferior(estado: e), tam: const Size(400, 100)));
+    expect(t.takeException(), isNull);
+    final h = find.text(hora(e.ultimaLectura!));
+    expect(h, findsOneWidget);
+    expect(t.getTopRight(h).dx, lessThanOrEqualTo(400));
+    expect(DefaultTextStyle.of(t.element(find.textContaining(Tx.cpu))).style.fontSize, 10);
+  });
+
+  testWidgets('disco sin letras no se muestra', (t) async {
+    final e = estadoCon(muestra(discos: [discoMap(letras: const [])]));
+    await t.pumpWidget(envolver(BarraInferior(estado: e)));
+    expect(find.textContaining(Tx.libres('')), findsNothing);
+  });
 }

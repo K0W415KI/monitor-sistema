@@ -1,7 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:monitor_sistema/estado.dart';
+import 'package:monitor_sistema/iconos.dart';
 import 'package:monitor_sistema/incidentes.dart';
+import 'package:monitor_sistema/modelo.dart';
+import 'package:monitor_sistema/ui/comunes.dart';
 import 'package:monitor_sistema/paleta.dart';
 import 'package:monitor_sistema/simulacion.dart';
 import 'package:monitor_sistema/textos.dart';
@@ -19,7 +22,118 @@ Widget _app(Widget w, Paleta p) => MaterialApp(
       home: Scaffold(body: w),
     );
 
+class _Fijo implements ProveedorIncidentes {
+  _Fijo(this.lista);
+  final List<Incidente> lista;
+  @override
+  List<Incidente> actualizar(Muestra m) => lista;
+  @override
+  List<Proyeccion> get proyecciones => const [];
+  @override
+  (int, int)? get aprendiendo => null;
+}
+
+Finder _conAncho(double w) => find.byWidgetPredicate(
+    (x) => x is Container && x.decoration is BoxDecoration && x.constraints?.maxWidth == w && x.constraints?.minWidth == w);
+
+Finder _punto(double d) => find.byWidgetPredicate((x) =>
+    x is Container &&
+    x.decoration is BoxDecoration &&
+    (x.decoration as BoxDecoration).shape == BoxShape.circle &&
+    x.constraints?.maxWidth == d);
+
+Color _colorPunto(WidgetTester t, Finder f) =>
+    ((t.widget<Container>(f.first)).decoration as BoxDecoration).color!;
+
+void _ventana(WidgetTester t, Size s) {
+  t.view.physicalSize = s;
+  t.view.devicePixelRatio = 1;
+  addTearDown(t.view.resetPhysicalSize);
+  addTearDown(t.view.resetDevicePixelRatio);
+}
+
 void main() {
+  testWidgets('encabezado de 30 px y menú de 150 px en modo normal', (t) async {
+    _ventana(t, const Size(1200, 800));
+    final e = EstadoApp(proveedor: _Fijo(const []));
+    e.recibir(muestra());
+    await t.pumpWidget(_app(Marco(estado: e, equipo: 'PC', secciones: _placeholders()), Paleta.oscura));
+    final enc = find.byWidgetPredicate((x) => x is Container && x.constraints?.maxHeight == 30 && x.constraints?.minHeight == 30);
+    expect(t.getSize(enc).height, 30);
+    expect(t.getSize(_conAncho(150)).width, 150);
+  });
+
+  testWidgets('modo compacto: columna del menú de 56 px', (t) async {
+    _ventana(t, const Size(800, 520));
+    final e = EstadoApp(proveedor: _Fijo(const []));
+    e.recibir(muestra());
+    await t.pumpWidget(_app(Marco(estado: e, equipo: 'PC', secciones: _placeholders()), Paleta.oscura));
+    expect(t.getSize(_conAncho(56)).width, 56);
+  });
+
+  testWidgets('ítem activo: fondo s2, filete de 2 px en ac e ícono relleno en ac', (t) async {
+    _ventana(t, const Size(1200, 800));
+    final e = EstadoApp(proveedor: _Fijo(const []));
+    e.recibir(muestra());
+    await t.pumpWidget(_app(Marco(estado: e, equipo: 'PC', secciones: _placeholders()), Paleta.oscura));
+    final fondo = find.byWidgetPredicate((x) =>
+        x is Container && x.decoration is BoxDecoration && (x.decoration as BoxDecoration).color == Paleta.oscura.s2);
+    expect(fondo, findsOneWidget);
+    final filete = find.byWidgetPredicate((x) => x is ColoredBox && x.color == Paleta.oscura.ac);
+    expect(filete, findsOneWidget);
+    expect(t.getSize(filete).width, 2);
+    final activos = t.widgetList<Icono>(find.byType(Icono)).where((i) => i.activo).toList();
+    expect(activos.length, 1);
+    expect(activos.single.icono, Ic.resumen);
+    expect(activos.single.color, Paleta.oscura.ac);
+  });
+
+  for (final (nivel, esperado) in [(Nivel.critico, Paleta.oscura.crit), (Nivel.advertencia, Paleta.oscura.warn)]) {
+    testWidgets('insignia en ${nivel.name} usa su color', (t) async {
+      _ventana(t, const Size(1200, 800));
+      final e = EstadoApp(proveedor: _Fijo([incidente(TipoIncidente.memoria, nivel)]));
+      e.recibir(muestra());
+      await t.pumpWidget(_app(Marco(estado: e, equipo: 'PC', secciones: _placeholders()), Paleta.oscura));
+      final pil = t.widget<Pildora>(find.byType(Pildora));
+      expect(pil.nivel, nivel);
+      expect(t.widget<Text>(find.text('1')).style!.color, esperado);
+    });
+  }
+
+  testWidgets('Ajustes es el último ítem, abajo del espacio flexible', (t) async {
+    _ventana(t, const Size(1200, 800));
+    final e = EstadoApp(proveedor: _Fijo(const []));
+    e.recibir(muestra());
+    await t.pumpWidget(_app(Marco(estado: e, equipo: 'PC', secciones: _placeholders()), Paleta.oscura));
+    final y = t.getTopLeft(find.text(Tx.ajustes)).dy;
+    for (final n in [Tx.resumen, Tx.rendimiento, Tx.disco, Tx.historial]) {
+      expect(y, greaterThan(t.getTopLeft(find.text(n)).dy + 200), reason: n);
+    }
+  });
+
+  testWidgets('puntos del encabezado y de la barra pasan a t3 si está atrasada', (t) async {
+    _ventana(t, const Size(1200, 800));
+    var ahora = DateTime(2026, 12, 8, 8, 42, 16);
+    final e = EstadoApp(proveedor: _Fijo(const []), reloj: () => ahora);
+    e.recibir(muestra());
+    await t.pumpWidget(_app(Marco(estado: e, equipo: 'PC', secciones: _placeholders()), Paleta.oscura));
+    expect(_colorPunto(t, _punto(6)), Paleta.oscura.ok);
+    expect(_colorPunto(t, _punto(5)), Paleta.oscura.ok);
+    ahora = ahora.add(const Duration(seconds: 30));
+    e.ir(Seccion.disco);
+    await t.pump();
+    expect(_colorPunto(t, _punto(6)), Paleta.oscura.t3);
+    expect(_colorPunto(t, _punto(5)), Paleta.oscura.t3);
+  });
+
+  testWidgets('la barra tiene un separador entre ítems', (t) async {
+    _ventana(t, const Size(1200, 800));
+    final e = EstadoApp(proveedor: _Fijo(const []));
+    e.recibir(muestra()); // CPU, RAM, temperatura, disco y batería
+    await t.pumpWidget(_app(Marco(estado: e, equipo: 'PC', secciones: _placeholders()), Paleta.oscura));
+    expect(_punto(2), findsNWidgets(4));
+  });
+
   test('modos', () {
     expect(modoPara(const Size(1200, 720)), ModoMarco.normal);
     expect(modoPara(const Size(1000, 720)), ModoMarco.iconos);
@@ -81,7 +195,7 @@ void main() {
     expect(find.text(Tx.rendimiento), findsNothing);
     expect(find.text('1'), findsNothing);
     expect(find.byTooltip(Tx.rendimiento), findsOneWidget);
-    expect(t.getSize(find.byTooltip(Tx.resumen)).width, 39);
+    expect(t.getSize(_conAncho(56)).width, 56);
     await t.tap(find.byTooltip(Tx.disco));
     await t.pump();
     expect(e.seccion, Seccion.disco);
