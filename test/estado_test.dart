@@ -34,6 +34,25 @@ void main() {
     expect(e.incidentes.map((i) => i.id), ['memoria:']);
   });
 
+  test('nuevos emite y los incidentes vivos avanzan durante la pausa', () async {
+    final e = EstadoApp(proveedor: ReglasDePiso())..recibir(muestra());
+    final vistos = <String>[];
+    e.nuevos.listen((i) => vistos.add(i.id));
+    e.alternarPausa();
+    expect(e.incidentesVivos, isEmpty);
+    expect(e.nivelVivo, isNull);
+    for (var i = 0; i < ReglasDePiso.muestrasParaAbrir; i++) {
+      e.recibir(muestra(ramPct: 95));
+    }
+    await Future<void>.delayed(Duration.zero);
+    expect(vistos, ['memoria:']);
+    expect(e.incidentes, isEmpty);
+    expect(e.insignia(Seccion.rendimiento), 0);
+    expect(e.incidentesVivos.map((i) => i.id), ['memoria:']);
+    expect(e.nivelVivo, Nivel.critico);
+    expect(() => e.incidentesVivos.add(e.incidentesVivos.first), throwsUnsupportedError);
+  });
+
   test('atrasada tras 10 s sin lectura', () {
     var ahora = DateTime(2026, 12, 8, 9);
     final e = EstadoApp(proveedor: ProveedorSimulado(), reloj: () => ahora);

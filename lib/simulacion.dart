@@ -33,9 +33,9 @@ class ProveedorSimulado implements ProveedorIncidentes {
     dato: Tx.aumentoDe('Chrome', gb(2.1 * (1 << 30)), Tx.enMinutos(20)),
     confianza: Confianza.alta,
     causa: Causa('Chrome', 12, gb(6.2 * (1 << 30)), [
-      (Tx.aumento, '+${gb(2.1 * (1 << 30))} en ${Tx.enMinutos(20)}'),
+      (Tx.aumento, Tx.aumentoEn(gb(2.1 * (1 << 30)), Tx.enMinutos(20))),
       (Tx.parteDelAumento, pct(58)),
-      (Tx.sinApp('Chrome'), '≈ ${pct(66)}'),
+      (Tx.sinApp('Chrome'), Tx.aproximado(pct(66))),
       (Tx.empezo, Tx.antesQueElResto('30 s')),
     ]),
     involucrados: [

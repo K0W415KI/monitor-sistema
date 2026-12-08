@@ -7,12 +7,11 @@ import 'modelo.dart';
 
 /// Estado único que leen todas las pantallas.
 class EstadoApp extends ChangeNotifier {
-  EstadoApp({required ProveedorIncidentes proveedor, DateTime Function() reloj = DateTime.now})
-      : _proveedor = proveedor,
-        _reloj = reloj;
+  EstadoApp({required this.proveedor, this.reloj = DateTime.now});
 
-  final ProveedorIncidentes _proveedor;
-  final DateTime Function() _reloj;
+  /// Fuente de incidentes y reloj inyectable (para pruebas).
+  final ProveedorIncidentes proveedor;
+  final DateTime Function() reloj;
   final _nuevos = StreamController<Incidente>.broadcast();
 
   final historial = Historial();
@@ -23,11 +22,20 @@ class EstadoApp extends ChangeNotifier {
   Seccion _seccion = Seccion.resumen;
   String? _incidenteSeleccionado;
   bool _pausado = false, _oculto = false;
+  Muestra? _ultimaMuestra;
+  List<Incidente> _ultimosIncidentes = const [];
 
   Muestra? get muestra => _muestra;
   List<Incidente> get incidentes => _incidentes;
-  List<Proyeccion> get proyecciones => _proveedor.proyecciones;
-  (int, int)? get aprendiendo => _proveedor.aprendiendo;
+  /// Último estado real del proveedor, aunque la ventana esté en pausa (bandeja y notificaciones).
+  List<Incidente> get incidentesVivos => _ultimosIncidentes;
+
+  /// Mayor nivel entre [incidentesVivos]; null si no hay ninguno.
+  Nivel? get nivelVivo => _ultimosIncidentes.isEmpty ? null : _ultimosIncidentes.map((i) => i.nivel).reduce((a, b) => a.index >= b.index ? a : b);
+
+  // proyecciones y aprendiendo se leen siempre en vivo, también en pausa.
+  List<Proyeccion> get proyecciones => proveedor.proyecciones;
+  (int, int)? get aprendiendo => proveedor.aprendiendo;
   DateTime? get ultimaLectura => _ultimaLectura;
   Seccion get seccion => _seccion;
   String? get incidenteSeleccionado => _incidenteSeleccionado;
@@ -41,7 +49,7 @@ class EstadoApp extends ChangeNotifier {
     notifyListeners();
   }
 
-  bool get atrasada => _ultimaLectura != null && _reloj().difference(_ultimaLectura!) > const Duration(seconds: 10);
+  bool get atrasada => _ultimaLectura != null && reloj().difference(_ultimaLectura!) > const Duration(seconds: 10);
 
   int insignia(Seccion s) => _incidentes.where((i) => seccionDe(i.tipo) == s).length;
 
@@ -69,14 +77,11 @@ class EstadoApp extends ChangeNotifier {
     notifyListeners();
   }
 
-  Muestra? _ultimaMuestra;
-  List<Incidente> _ultimosIncidentes = const [];
-
   void recibir(Muestra m) {
     historial.agregar(m);
-    _ultimaLectura = _reloj();
+    _ultimaLectura = reloj();
     // La detección corre siempre, aunque la ventana esté oculta o en pausa.
-    final lista = List<Incidente>.unmodifiable(_proveedor.actualizar(m));
+    final lista = List<Incidente>.unmodifiable(proveedor.actualizar(m));
     final antes = _abiertos;
     _abiertos = {for (final i in lista) i.id};
     for (final i in lista) {

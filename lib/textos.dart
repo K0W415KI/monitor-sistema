@@ -61,6 +61,8 @@ abstract final class Tx {
   static String sostenido(String pct) => '$pct sostenido';
   static String quedanLibres(String gb) => 'Quedan $gb libres';
   static String aumentoDe(String app, String g, String d) => '$app aumentó $g en $d';
+  static String aproximado(String v) => '≈ $v';
+  static String aumentoEn(String g, String d) => '+$g en $d';
   static String enMinutos(int n) => '$n min';
 
   // Explicación de la causa
