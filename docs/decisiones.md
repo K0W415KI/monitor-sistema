@@ -2,6 +2,20 @@
 
 Cada entrada: fecha, decisión, motivo. Las más nuevas arriba.
 
+## 2026-12-08 — Diseño visual
+
+Detalle completo en el [documento de diseño](superpowers/specs/2026-12-08-interfaz-v2-design.md).
+
+1. **Menú lateral con nombres** (estructura A, entre tres opciones maquetadas).
+2. **Barra inferior de sólo texto, 18 px**, integrada a la ventana; color sólo en lo anómalo.
+   *Motivo:* tiene que estar siempre, sin robar atención ni espacio.
+3. **Íconos Material Symbols Rounded**, sumando el archivo de la fuente como asset.
+4. **Textos en español neutro, sin voseo ni modismos**, todos en un solo archivo.
+   *Motivo:* la app la pueden usar personas de cualquier país; el archivo único permite sumar inglés.
+5. **Paleta «Grafito y amarillo»**, con tema oscuro y claro que sigue al de Windows.
+   *Motivo:* el dueño la usa de día y de noche, de pasada, y quiere una herramienta técnica con grises neutros y color
+   sólo cuando algo pide atención. Las advertencias van en naranja para no confundirse con el amarillo principal.
+
 ## 2026-12-08 — Rumbo de la versión 2
 
 1. **La app detecta y recomienda; el usuario decide.** Nunca cierra, pausa ni limpia nada por su cuenta.

@@ -14,13 +14,15 @@ Diseñar desde ya la ventana entera pensando en todas las tandas, aunque se cons
 
 | # | Tarea | Estado |
 |---|---|---|
-| 0.1 | Estructura de la ventana: sin scroll, redimensionable, tamaño mínimo, navegación entre secciones (Resumen, Rendimiento, Disco, Historial, Ajustes). | ⬜ |
-| 0.2 | Barra inferior de estadísticas siempre visible (~32 px): CPU, RAM, temperatura, disco, batería; valor + mini curva; color sólo fuera de lo normal. [10](investigacion/10-almacenamiento-y-visualizacion.md) | ⬜ |
-| 0.3 | Pantalla de incidente: culpables, explicación con confianza, acciones por riesgo (aunque las acciones lleguen en la tanda 2). [09](investigacion/09-ranking-atribucion-aprendizaje.md) | ⬜ |
-| 0.4 | Proyecciones con incertidumbre (banda p10–p90, quantile dotplot). [07](investigacion/07-proyeccion.md) | ⬜ |
-| 0.5 | Pantalla de disco: mapa del espacio, categorías limpiables, vista previa antes de borrar. [03](investigacion/03-disco.md) | ⬜ |
-| 0.6 | Notificación de Windows y menú de la bandeja. [04](investigacion/04-bandeja-y-notificaciones.md) | ⬜ |
-| 0.7 | Documento de diseño en `docs/superpowers/specs/` aprobado por el dueño. | ⬜ |
+| 0.1 | Estructura de la ventana: sin scroll, redimensionable, tamaño mínimo, menú lateral con nombres (Resumen, Rendimiento, Disco, Historial, Ajustes). Íconos Material Symbols Rounded. | ✅ |
+| 0.2 | Barra inferior de estadísticas siempre visible: 18 px, sólo texto, CPU, RAM, temperatura, disco, batería; color sólo fuera de lo normal. [10](investigacion/10-almacenamiento-y-visualizacion.md) | ✅ |
+| 0.3 | Pantalla de incidente: culpables, explicación con confianza, acciones por riesgo (aunque las acciones lleguen en la tanda 2). [09](investigacion/09-ranking-atribucion-aprendizaje.md) | ✅ |
+| 0.4 | Proyecciones con incertidumbre (banda p10–p90, quantile dotplot). [07](investigacion/07-proyeccion.md) | ✅ |
+| 0.5 | Pantalla de disco: mapa del espacio, categorías limpiables, vista previa antes de borrar. [03](investigacion/03-disco.md) | ✅ |
+| 0.6 | Notificación de Windows y menú de la bandeja (descritos en el documento, sin maqueta: controles nativos). [04](investigacion/04-bandeja-y-notificaciones.md) | ✅ |
+| 0.7 | [Documento de diseño](superpowers/specs/2026-12-08-interfaz-v2-design.md) aprobado por el dueño. | 🟨 |
+| 0.8 | Paleta «Grafito y amarillo» con tema oscuro y claro; el tema sigue al de Windows. | ✅ |
+| 0.9 | Regla de textos: español neutro, sin voseo, avisos «qué pasa · dato concreto». | ✅ |
 
 ## Tanda 1 · Inteligencia
 
@@ -31,7 +33,10 @@ la ventana y seguir vigilando con la app minimizada.
 
 | # | Tarea | Estado |
 |---|---|---|
-| 1.1 | Nuevo layout sin scroll según el diseño 0.1 / 0.2. | ⬜ |
+| 1.1 | Nuevo layout sin scroll según el [documento de diseño](superpowers/specs/2026-12-08-interfaz-v2-design.md): estructura, barra inferior, Resumen, Historial, Ajustes. | ⬜ |
+| 1.1b | Tokens de la paleta en los dos temas (reemplazan la clase `T` de `tema.dart`) y cambio de tema en vivo siguiendo a Windows. | ⬜ |
+| 1.1c | Fuente Material Symbols Rounded como asset, con subconjunto de glifos. | ⬜ |
+| 1.1d | Todos los textos en un solo archivo, reescritos en español neutro (migrar el voseo de la v1). | ⬜ |
 | 1.2 | Cerrar = ocultar en la bandeja; menú Abrir / Salir; reaparece si Explorer se reinicia. | ⬜ |
 | 1.3 | Instancia única (mutex + traer la ventana existente al frente). | ⬜ |
 | 1.4 | Tamaño mínimo (`WM_GETMINMAXINFO` con DPI) y tamaño inicial ajustado a la pantalla. | ⬜ |

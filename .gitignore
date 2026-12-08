@@ -52,3 +52,6 @@ app.*.map.json
 /releases/
 *.iml
 
+
+# Maquetas del brainstorming (locales)
+.superpowers/
