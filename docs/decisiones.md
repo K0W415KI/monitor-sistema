@@ -2,6 +2,16 @@
 
 Cada entrada: fecha, decisión, motivo. Las más nuevas arriba.
 
+## 2026-12-08 — Sensores
+
+1. **Dejar de depender de HWiNFO.** Todo lo que Windows da sin administrador se lee directo (ver
+   [investigación 11](investigacion/11-sin-hwinfo.md)); HWiNFO queda opcional y la app no lo abre sola.
+   *Motivo:* pide administrador en cada arranque, es una dependencia externa y la mayoría de sus datos tienen fuente
+   nativa.
+2. **Los grados del procesador quedan pendientes de decisión** entre PawnIO opcional y un driver propio (tarea 4.10).
+   *Motivo:* ninguna API de usuario los da; las dos vías piden administrador y la del driver propio depende de la firma
+   de Microsoft, cuyo futuro para proyectos individuales no está claro.
+
 ## 2026-12-08 — Diseño visual
 
 Detalle completo en el [documento de diseño](superpowers/specs/2026-12-08-interfaz-v2-design.md).

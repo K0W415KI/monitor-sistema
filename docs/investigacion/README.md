@@ -1,7 +1,8 @@
 # Investigación
 
-Diez investigaciones hechas el 2026-12-08 antes de diseñar la versión 2. Las cinco primeras exploran qué se puede hacer
-en Windows; las cinco siguientes buscan respaldo científico para la capa de inteligencia.
+Once investigaciones hechas el 2026-12-08. Las diez primeras, antes de diseñar la versión 2: las cinco primeras exploran
+qué se puede hacer en Windows; las cinco siguientes buscan respaldo científico para la capa de inteligencia. La 11 evalúa
+cómo leer los sensores sin HWiNFO.
 
 | # | Tema | Para qué tanda |
 |---|---|---|
@@ -15,6 +16,7 @@ en Windows; las cinco siguientes buscan respaldo científico para la capa de int
 | 08 | [Paginación, gestión de memoria y planificación](08-paginacion-y-planificacion.md) | Inteligencia |
 | 09 | [Ranking, atribución, causa raíz y aprendizaje](09-ranking-atribucion-aprendizaje.md) | Inteligencia |
 | 10 | [Almacenamiento de series y visualización](10-almacenamiento-y-visualizacion.md) | Inteligencia + Interfaz |
+| 11 | [Dejar de depender de HWiNFO](11-sin-hwinfo.md) | Sensores |
 
 ## Cómo leer las citas
 

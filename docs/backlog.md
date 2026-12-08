@@ -46,6 +46,18 @@ Plan: [2026-12-08-interfaz-y-bandeja](superpowers/plans/2026-12-08-interfaz-y-ba
 | 1.6 | Salida limpia en todos los caminos (actualización, apagado) sin ícono fantasma. | ✅ |
 | 1.7 | Medir el consumo con la ventana oculta (meta ≈ 0 % CPU). Medido el 2026-12-08 con `tool/medir_oculta.ps1` (release, 5 min tras 60 s de calentamiento, 12 núcleos lógicos), con la lectura cada 2 s también oculta (spec §9): CPU medio 0,043 % del total (1,55 s de CPU en 300 s), memoria privada 181 MB, working set 175 MB. Sin datos de HWiNFO en esta medición (perfil de usuario vacío). | ✅ |
 
+### 1.S · Sensores sin HWiNFO
+
+Va antes de las capas de inteligencia, porque son las que consumen estos datos. Detalle en la
+[investigación 11](investigacion/11-sin-hwinfo.md).
+
+| # | Tarea | Investigación | Estado |
+|---|---|---|---|
+| 1.S1 | **Lectura nativa sin administrador:** potencia del procesador (Energy Meter / EMI), frecuencia efectiva y «% Performance Limit» (con `PdhAddEnglishCounterW` por el idioma), GPU (carga, memoria y frecuencia por D3DKMT y contadores; temperatura y ventilador si el adaptador los da), batería (`IOCTL_BATTERY_*`), salud NVMe (registro de salud con el disco abierto con acceso 0) y actividad de disco. | [11](investigacion/11-sin-hwinfo.md) | ⬜ |
+| 1.S2 | **Presión térmica sin grados:** indicador a partir de «% Performance Limit», potencia y zonas ACPI o WMI del fabricante cuando existan; reemplaza el «freno» de HWiNFO. | [11](investigacion/11-sin-hwinfo.md) | ⬜ |
+| 1.S3 | **HWiNFO pasa a opcional:** la app deja de abrirlo sola (no más avisos de UAC); si el usuario lo tiene abierto, se usa sólo para los grados del procesador. Textos e interfaz para «sin temperatura del procesador». | [11](investigacion/11-sin-hwinfo.md) | ⬜ |
+| 1.S4 | **Verificar en otros equipos:** Energy Meter en Ryzen, temperatura de GPU dedicada (NVIDIA/AMD), NVMe detrás de VMD, temperatura de discos SATA. | [11](investigacion/11-sin-hwinfo.md) | ⬜ |
+
 ### 1.B · Capas de inteligencia (1 a 6)
 
 **Hecho cuando:** la app guarda historial, detecta sobrecargas de CPU, memoria y calor con pocas falsas alarmas por día,
@@ -101,3 +113,4 @@ nombra culpables con explicación y confianza, y muestra proyecciones con rango;
 | 4.7 | Modo avanzado con ETW (fallos duros e I/O finos). | [05](investigacion/05-ideas-de-papers.md) |
 | 4.8 | Perfiles de comportamiento por app con clustering diario. | [09](investigacion/09-ranking-atribucion-aprendizaje.md) |
 | 4.9 | Half-Space Trees / Spectral Residual sobre las series del sistema; Matrix Profile offline. | [06](investigacion/06-estadistica-streaming.md) |
+| 4.10 | **Grados del procesador sin HWiNFO** — opción A: PawnIO opcional si el usuario ya lo instaló (helper elevado); opción B: driver propio en C (WDM, un IOCTL de sólo lectura, firmado vía Partner Center). Decisión pendiente del dueño; B espera que Microsoft aclare si la firma por attestation sigue valiendo. | [11](investigacion/11-sin-hwinfo.md) |
