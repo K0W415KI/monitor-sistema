@@ -42,3 +42,36 @@ target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
 # Run the Flutter tool portions of the build. This must not be removed.
 add_dependencies(${BINARY_NAME} flutter_assemble)
+
+# === Helper de sensores (PawnIO) ===
+# monitor_sensores.exe lee los grados del procesador con PawnIO (si el usuario
+# lo instaló) y los publica en memoria compartida. Subsistema WIN32: la tarea
+# programada lo arranca sin abrir una consola; --diagnostico escribe en la
+# consola de quien lo lanzó o en la salida redirigida.
+add_executable(monitor_sensores WIN32
+  "sensores/main.cpp"
+  "sensores/pawnio.cpp"
+  "sensores/cpu_temp.cpp"
+  "sensores/compartida.cpp"
+  "sensores/tarea.cpp"
+  "sensores/monitor_sensores.exe.manifest"
+)
+apply_standard_settings(monitor_sensores)
+target_compile_options(monitor_sensores PRIVATE /utf-8)
+target_compile_definitions(monitor_sensores PRIVATE "NOMINMAX")
+target_link_libraries(monitor_sensores PRIVATE
+  "taskschd.lib" "ole32.lib" "oleaut32.lib" "advapi32.lib" "shell32.lib")
+# El nivel de ejecución (asInvoker) lo da el manifiesto propio.
+target_link_options(monitor_sensores PRIVATE "/MANIFESTUAC:NO")
+
+# Pruebas de las funciones puras del helper. Van a una carpeta propia para que
+# no queden en el paquete (runner/<config>/ es la carpeta que se instala).
+add_executable(monitor_sensores_pruebas
+  "sensores/pruebas.cpp"
+  "sensores/cpu_temp.cpp"
+)
+apply_standard_settings(monitor_sensores_pruebas)
+target_compile_options(monitor_sensores_pruebas PRIVATE /utf-8)
+target_compile_definitions(monitor_sensores_pruebas PRIVATE "NOMINMAX")
+set_target_properties(monitor_sensores_pruebas PROPERTIES
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/pruebas")
