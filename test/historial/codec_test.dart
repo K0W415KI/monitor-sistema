@@ -73,5 +73,84 @@ void main() {
         valores: b.valores,
         apps: [for (final _ in b.tiemposMs) const <List<num>>[]]));
     expect(z.length / (1800 * 20), lessThan(2));
+    final d = decodificarBloque(z);
+    expect(d.valores, _cuantizado(b));
+    expect(d.tiemposMs, b.tiemposMs);
+  });
+
+  test('NaN, infinitos y campos no finitos no lanzan: son huecos', () {
+    final b = BloqueCrudo(
+      tiemposMs: [1000, 2000, 3000, 4000],
+      columnas: [Columna('t', 0.1)],
+      valores: [
+        [20.0, double.nan, double.infinity, double.negativeInfinity]
+      ],
+      apps: [
+        [],
+        [<num>[1, double.nan, 5, 0, 0]],
+        [<num>[1, 1, double.infinity, 0, 0]],
+        [],
+      ],
+    );
+    final d = decodificarBloque(codificarBloque(b));
+    expect(d.valores.single, [closeTo(20, 1e-9), null, null, null]);
+    expect(d.apps[1].single, [1, 0, 5, 0, 0]);
+    expect(d.apps[2].single[2], 0);
+  });
+
+  test('escala no válida lanza ArgumentError', () {
+    for (final e in [0.0, -1.0, double.nan, double.infinity]) {
+      expect(() => Columna('x', e), throwsArgumentError);
+    }
+  });
+
+  test('extremos de int64 y deltas negativos grandes', () {
+    for (final v in [0, 1 << 62, -(1 << 62), 9223372036854775807, -9223372036854775808]) {
+      final b = BytesBuilder();
+      escribirVarint(b, zigzag(v));
+      expect(deszigzag(leerVarint(b.toBytes(), 0).$1), v);
+    }
+    final bl = BloqueCrudo(
+      tiemposMs: [1 << 62, -(1 << 62), 5, 9223372036854775807],
+      columnas: [Columna('x', 1)],
+      valores: [
+        [8e15, -8e15, 0, 1e300]
+      ],
+      apps: [[], [], [], []],
+    );
+    final d = decodificarBloque(codificarBloque(bl));
+    expect(d.tiemposMs, bl.tiemposMs);
+    expect(d.valores.single, [8e15, -8e15, 0, null]);
+  });
+
+  test('columna toda nula y bloque vacío', () {
+    final b = BloqueCrudo(
+      tiemposMs: [1, 2, 3],
+      columnas: [Columna('n', 1)],
+      valores: [
+        [null, null, null]
+      ],
+      apps: [[], [], []],
+    );
+    expect(decodificarBloque(codificarBloque(b)).valores.single, [null, null, null]);
+    final v = decodificarBloque(codificarBloque(const BloqueCrudo(
+        tiemposMs: [], columnas: [], valores: [], apps: [])));
+    expect(v.tiemposMs, isEmpty);
+    expect(v.apps, isEmpty);
+  });
+
+  test('memoria de apps en páginas de 4 KB y como diferencia entre ticks', () {
+    final b = BloqueCrudo(
+      tiemposMs: [1, 2],
+      columnas: [],
+      valores: [],
+      apps: [
+        [<num>[7, 12.3, 100.0, 0.25, 10.5]],
+        [<num>[7, 12.3, 100.01, 0.25, 10.5]],
+      ],
+    );
+    final d = decodificarBloque(codificarBloque(b));
+    expect(d.apps[0].single, [7, 12.3, 100.0, 0.25, 10.5]);
+    expect(d.apps[1].single[2], closeTo(100.01, 4 / 1024 / 2 + 1e-9));
   });
 }

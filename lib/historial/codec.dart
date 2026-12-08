@@ -53,7 +53,11 @@ int crc32(List<int> bytes) {
 }
 
 class Columna {
-  const Columna(this.nombre, this.escala);
+  Columna(this.nombre, this.escala) {
+    if (!(escala > 0) || !escala.isFinite) {
+      throw ArgumentError.value(escala, 'escala', 'debe ser finita y > 0');
+    }
+  }
   final String nombre;
 
   /// Valor guardado = (v / escala).round().
@@ -78,7 +82,23 @@ class BloqueCrudo {
   final List<List<List<num>>> apps;
 }
 
-const double _escalaApps = 100;
+/// Divisores de cuantización de las apps (valor guardado = (v * divisor).round()):
+/// CPU 0,1 %, memoria en páginas de 4 KB (256 por MB), duros 0,01 /s, E/S 0,1 KB/s.
+const List<int> _divApps = [10, 256, 100, 10];
+
+/// Cuantiza [v] con [escala]; null si no es representable (NaN, infinito o fuera de rango).
+int? _cuantizar(double? v, double escala) {
+  if (v == null || !v.isFinite) return null;
+  final d = v / escala;
+  if (!d.isFinite || d.abs() > 9e15) return null;
+  return d.round();
+}
+
+int _campoApp(num v, int div) {
+  final x = v.toDouble() * div;
+  if (!x.isFinite || x.abs() > 9e15) return 0;
+  return x.round();
+}
 
 Uint8List codificarBloque(BloqueCrudo b) {
   final n = b.tiemposMs.length;
@@ -110,27 +130,37 @@ Uint8List codificarBloque(BloqueCrudo b) {
   for (var c = 0; c < b.columnas.length; c++) {
     final col = b.valores[c];
     final mapa = Uint8List((n + 7) >> 3);
+    final qs = <int?>[
+      for (var i = 0; i < n; i++) _cuantizar(col[i], b.columnas[c].escala)
+    ];
     for (var i = 0; i < n; i++) {
-      if (col[i] != null) mapa[i >> 3] |= 1 << (i & 7);
+      if (qs[i] != null) mapa[i >> 3] |= 1 << (i & 7);
     }
     o.add(mapa);
     var ant = 0;
-    for (var i = 0; i < n; i++) {
-      final v = col[i];
-      if (v == null) continue;
-      final q = (v / b.columnas[c].escala).round();
+    for (final q in qs) {
+      if (q == null) continue;
       escribirVarint(o, zigzag(q - ant));
       ant = q;
     }
   }
-  // Apps, cuantizadas a centésimas.
+  // Apps: cuantización propia por campo; la memoria va como diferencia
+  // respecto de la última vez que apareció la misma app.
+  final memAnt = <int, int>{};
   for (var i = 0; i < n; i++) {
     final filas = b.apps[i];
     escribirVarint(o, filas.length);
     for (final f in filas) {
-      escribirVarint(o, f[0].toInt());
-      for (var k = 1; k < 5; k++) {
-        escribirVarint(o, zigzag((f[k] * _escalaApps).round()));
+      final id = f[0].toInt();
+      escribirVarint(o, zigzag(id));
+      for (var k = 0; k < 4; k++) {
+        var q = _campoApp(f[k + 1], _divApps[k]);
+        if (k == 1) {
+          final a = memAnt[id] ?? 0;
+          memAnt[id] = q;
+          q -= a;
+        }
+        escribirVarint(o, zigzag(q));
       }
     }
   }
@@ -156,7 +186,11 @@ BloqueCrudo decodificarBloque(Uint8List z) {
     final escala =
         ByteData.sublistView(d, p, p + 8).getFloat64(0, Endian.little);
     p += 8;
-    columnas.add(Columna(nombre, escala));
+    try {
+      columnas.add(Columna(nombre, escala));
+    } on ArgumentError {
+      throw const FormatException('escala inválida en el bloque');
+    }
   }
   final tiempos = <int>[];
   var prev = 0, prevDelta = 0;
@@ -184,13 +218,20 @@ BloqueCrudo decodificarBloque(Uint8List z) {
     valores.add(col);
   }
   final apps = <List<List<num>>>[];
+  final memAntD = <int, int>{};
   for (var i = 0; i < n; i++) {
     final nf = rv();
     final filas = <List<num>>[];
     for (var f = 0; f < nf; f++) {
-      final fila = <num>[rv()];
-      for (var k = 1; k < 5; k++) {
-        fila.add(deszigzag(rv()) / _escalaApps);
+      final id = deszigzag(rv());
+      final fila = <num>[id];
+      for (var k = 0; k < 4; k++) {
+        var q = deszigzag(rv());
+        if (k == 1) {
+          q += memAntD[id] ?? 0;
+          memAntD[id] = q;
+        }
+        fila.add(q / _divApps[k]);
       }
       filas.add(fila);
     }
