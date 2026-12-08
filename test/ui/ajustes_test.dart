@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:isolate';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -24,13 +25,13 @@ class _Nada implements ProveedorIncidentes {
 }
 
 Widget _pantalla(ValueNotifier<TemaElegido> tema, AlmacenMemoria app, AlmacenMemoria run,
-    {Paleta p = Paleta.oscura, Size tam = const Size(1100, 720), EstadoAct act = const EstadoAct('inactivo'), ModoMarco modo = ModoMarco.normal}) {
+    {Paleta p = Paleta.oscura, Size tam = const Size(926, 648), EstadoAct act = const EstadoAct('inactivo'), ModoMarco modo = ModoMarco.normal}) {
   final puerto = ReceivePort();
   return envolver(
     SizedBox(
       width: tam.width,
       height: tam.height,
-      child: AlcanceModo(
+      child: Align(alignment: Alignment.topLeft, child: AlcanceModo(
         modo: modo,
         child: AjustesPantalla(
           estado: EstadoApp(proveedor: _Nada()),
@@ -40,17 +41,23 @@ Widget _pantalla(ValueNotifier<TemaElegido> tema, AlmacenMemoria app, AlmacenMem
           almacen: app,
           almacenRun: run,
         ),
-      ),
+      )),
     ),
     p: p,
     tam: tam,
   );
 }
 
+Future<void> _superficie(WidgetTester t) async {
+  await t.binding.setSurfaceSize(const Size(1100, 800));
+  addTearDown(() => t.binding.setSurfaceSize(null));
+}
+
 void main() {
   testWidgets('tocar «Claro» cambia el tema y lo guarda', (t) async {
     final tema = ValueNotifier(TemaElegido.sistema);
     final app = AlmacenMemoria();
+    await _superficie(t);
     await t.pumpWidget(_pantalla(tema, app, AlmacenMemoria()));
     await t.tap(find.text(Tx.temaClaro));
     await t.pump();
@@ -60,6 +67,7 @@ void main() {
 
   testWidgets('el interruptor de avisos guarda y el nivel mínimo cambia', (t) async {
     final app = AlmacenMemoria();
+    await _superficie(t);
     await t.pumpWidget(_pantalla(ValueNotifier(TemaElegido.sistema), app, AlmacenMemoria()));
     await t.tap(find.text(Tx.critico));
     await t.pump();
@@ -68,6 +76,7 @@ void main() {
 
   testWidgets('abrir al iniciar escribe la clave Run en el almacén', (t) async {
     final run = AlmacenMemoria();
+    await _superficie(t);
     await t.pumpWidget(_pantalla(ValueNotifier(TemaElegido.sistema), AlmacenMemoria(), run));
     expect(leerInicio(run).activo, isFalse);
     await t.tap(find.byType(Switch).first);
@@ -76,20 +85,28 @@ void main() {
   });
 
   testWidgets('con la actualización lista se ofrece reiniciar', (t) async {
+    await _superficie(t);
     await t.pumpWidget(_pantalla(ValueNotifier(TemaElegido.sistema), AlmacenMemoria(), AlmacenMemoria(), act: const EstadoAct('lista', version: '2.0.0')));
     expect(find.text(Tx.reiniciar), findsOneWidget);
     expect(find.text(Tx.actLista('2.0.0')), findsOneWidget);
   });
 
   for (final (p, nombre) in [(Paleta.oscura, 'oscura'), (Paleta.clara, 'clara')]) {
-    for (final (tam, modo) in [(const Size(800, 520), ModoMarco.compacto), (const Size(1100, 720), ModoMarco.normal), (const Size(900, 600), ModoMarco.compacto)]) {
-      testWidgets('no desborda a ${tam.width.toInt()}x${tam.height.toInt()} ($nombre)', (t) async {
-        await t.binding.setSurfaceSize(tam);
+    for (final (tam, modo) in [(const Size(720, 448), ModoMarco.compacto), (const Size(926, 648), ModoMarco.normal)]) {
+      testWidgets('cabe sin scroll en ${tam.width.toInt()}x${tam.height.toInt()} ($nombre)', (t) async {
+        await t.binding.setSurfaceSize(const Size(1100, 800));
         addTearDown(() => t.binding.setSurfaceSize(null));
         await t.pumpWidget(_pantalla(ValueNotifier(TemaElegido.sistema), AlmacenMemoria(), AlmacenMemoria(), p: p, tam: tam, modo: modo));
         expect(t.takeException(), isNull);
-        expect(find.text(Tx.acercaDe.toUpperCase()), findsWidgets);
+        expect(find.byType(Scrollable), findsNothing);
+        expect(t.getSize(find.byType(AjustesPantalla)).height, lessThanOrEqualTo(tam.height));
       });
     }
   }
+
+  test('la clave Run lleva «"<exe>" --minimizada»', () {
+    final run = AlmacenMemoria();
+    guardarInicio(const Inicio(true, true), run);
+    expect(run.leer('Monitor del sistema'), '"${Platform.resolvedExecutable}" --minimizada');
+  });
 }

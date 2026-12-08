@@ -16,8 +16,8 @@ import 'marco.dart';
 
 const _versionCompilada = String.fromEnvironment('VERSION', defaultValue: 'desarrollo');
 
-/// Ancho desde el cual las tarjetas se reparten en dos columnas.
-const _anchoDosColumnas = 900.0;
+/// Ancho útil desde el cual las tarjetas se reparten en dos columnas.
+const _anchoDosColumnas = 700.0;
 
 class AjustesPantalla extends StatefulWidget {
   const AjustesPantalla({
@@ -73,7 +73,7 @@ class _AjustesEstado extends State<AjustesPantalla> {
 
   void _cambiarTema(TemaElegido t) {
     final ok = guardarTema(t, widget.almacen);
-    widget.tema.value = t;
+    widget.tema.value = t; // el tema se aplica en vivo aunque falle el guardado
     if (!ok) setState(() => _error = true);
   }
 
@@ -155,36 +155,33 @@ class _AjustesEstado extends State<AjustesPantalla> {
       final act = _Actualizaciones(
           act: widget.act, control: widget.controlAct, auto: _auto, onAuto: _cambiarAuto, compacto: compacto);
 
-      // Una columna: Actualizaciones y Acerca de comparten tarjeta para ganar altura.
+      // Actualizaciones y Acerca de comparten tarjeta (en una columna, y en modo compacto) para ganar altura.
+      final fusionada = Tarjeta(
+        etiqueta: Tx.actualizaciones,
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          act,
+          Divider(color: p.ln, height: 8),
+          _Etiqueta(Tx.acercaDe),
+          acerca,
+        ]),
+      );
       final columnas = dos
           ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Expanded(child: _Pila([apariencia, inicio, avisos])),
               const SizedBox(width: 12),
-              Expanded(child: _Pila([Tarjeta(etiqueta: Tx.actualizaciones, child: act), Tarjeta(etiqueta: Tx.acercaDe, child: acerca)])),
+              Expanded(
+                  child: _Pila(compacto
+                      ? [fusionada]
+                      : [Tarjeta(etiqueta: Tx.actualizaciones, child: act), Tarjeta(etiqueta: Tx.acercaDe, child: acerca)])),
             ])
-          : _Pila([
-              apariencia,
-              inicio,
-              avisos,
-              Tarjeta(
-                etiqueta: Tx.actualizaciones,
-                child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  act,
-                  Divider(color: p.ln, height: 12),
-                  _Etiqueta(Tx.acercaDe),
-                  acerca,
-                ]),
-              ),
-            ]);
+          : _Pila([apariencia, inicio, avisos, fusionada]);
 
-      return SingleChildScrollView(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          columnas,
-          const SizedBox(height: 8),
-          Text(_error ? Tx.ajusteNoGuardado : '${Tx.ajustesNota} ${Tx.hwinfoAdmin}',
-              style: TextStyle(fontSize: 11, color: _error ? p.crit : p.t3)),
-        ]),
-      );
+      return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        columnas,
+        const SizedBox(height: 8),
+        Text(_error ? Tx.ajusteNoGuardado : '${Tx.ajustesNota} ${Tx.hwinfoAdmin}',
+            maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: _error ? p.crit : p.t3)),
+      ]);
     });
   }
 }
@@ -231,7 +228,7 @@ class _Fila extends StatelessWidget {
       child: IgnorePointer(
         ignoring: !habilitada,
         child: Padding(
-          padding: EdgeInsets.symmetric(vertical: compacto ? 3 : 6),
+          padding: EdgeInsets.symmetric(vertical: compacto ? 2 : 6),
           child: Row(children: [
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -327,7 +324,7 @@ class _Actualizaciones extends StatelessWidget {
         final ocupado = e.fase == 'buscando' || e.fase == 'descargando' || e.fase == 'aplicando';
         return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Padding(
-            padding: EdgeInsets.symmetric(vertical: compacto ? 3 : 6),
+            padding: EdgeInsets.symmetric(vertical: compacto ? 2 : 6),
             child: Row(children: [
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
