@@ -54,6 +54,9 @@ class FlutterWindow : public Win32Window {
   // Único lugar que oculta: guarda la posición y avisa «cerrada» a Dart.
   void Ocultar();
   void Salir();
+  // Avisa a Dart el clic en un aviso ('notificacion' con id y botón; botón
+  // vacío = cuerpo). Sólo desde el hilo de la ventana.
+  void ClicNotificacion(const std::wstring& id, const std::wstring& boton);
   void GuardarPosicion();
 
   // Arrancó con --minimizada: no mostrar al dibujar el primer cuadro.

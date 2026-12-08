@@ -1,7 +1,8 @@
 #requires -Version 7
 # Prueba automática del ícono de la bandeja (tarea 15): alta al arrancar, tooltip y nivel desde Dart, globo del primer
-# cierre, clic en el ícono, «Pausar avisos», TaskbarCreated (Explorer reiniciado) y NIM_DELETE en cada salida
-# (menú «Salir», fin de sesión y salida por el canal, que es la que usa el actualizador).
+# cierre (el de «sigue funcionando», sin id; los globos de incidentes los prueba probar_avisos.ps1), clic en el ícono,
+# «Pausar avisos», TaskbarCreated (Explorer reiniciado) y NIM_DELETE en cada salida (menú «Salir», fin de sesión y
+# salida por el canal, que es la que usa el actualizador).
 #
 # Uso: pwsh -File tool/probar_bandeja.ps1 [-Exe ruta\monitor_sistema.exe]
 # Antes: flutter.bat build windows --debug
@@ -121,7 +122,7 @@ try {
   [void](Esperar { $h = Ventana; $h -ne [IntPtr]::Zero -and [W.B]::IsWindowVisible($h) } 30000)
   $h = Ventana
   [void][W.B]::PostMessageW($h, $WM_CLOSE, 0, 0)
-  $globo = Esperar { (LeerLog $logB) -match 'globo ok' } 8000
+  $globo = Esperar { (LeerLog $logB) -match 'globo ok(?! id=)' } 8000
   $aviso = Esperar { (Get-ItemProperty $clave -Name AvisoCerrar -ErrorAction SilentlyContinue).AvisoCerrar -eq '1' } 5000
   Anotar 'cerrar: sigue vivo, globo y AvisoCerrar' ((-not $p1.HasExited) -and -not [W.B]::IsWindowVisible($h) -and $globo -and $aviso) "vivo=$(-not $p1.HasExited) globo=$globo AvisoCerrar=$aviso"
 
@@ -135,7 +136,7 @@ try {
   [void][W.B]::PostMessageW($h, $WM_CLOSE, 0, 0)
   [void](Esperar { -not [W.B]::IsWindowVisible($h) } 5000)
   Start-Sleep -Milliseconds 1500
-  Anotar 'el globo sale una sola vez' ((Veces 'globo ok') -eq 1) "globos=$(Veces 'globo ok')"
+  Anotar 'el globo sale una sola vez' ((Veces 'globo ok(?! id=)') -eq 1) "globos=$(Veces 'globo ok(?! id=)')"
 
   # 5. «Pausar avisos 1 h» del menú -> Dart recibe pausarAvisos.
   [void][W.B]::PostMessageW($h, $WM_COMMAND, $CMD_PAUSAR, 0)

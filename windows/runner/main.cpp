@@ -1,8 +1,10 @@
 #include <flutter/dart_project.h>
 #include <flutter/flutter_view_controller.h>
 #include <windows.h>
+#include <shobjidl.h>
 
 #include "flutter_window.h"
+#include "notificaciones.h"
 #include "utils.h"
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
@@ -46,8 +48,15 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   }
   (void)instancia;
 
+  // El mismo AUMID que Velopack pone en los accesos directos: los toasts y la
+  // barra de tareas quedan a nombre de la app instalada. Antes de crear
+  // cualquier ventana.
+  ::SetCurrentProcessExplicitAppUserModelID(notificaciones::kAumid);
+
   // Initialize COM, so that it is available for use in the library and/or
-  // plugins.
+  // plugins. Apartamento de un solo hilo: es el mismo que pide C++/WinRT
+  // (RoInitialize(RO_INIT_SINGLETHREADED)) para los toasts, así que no hace
+  // falta winrt::init_apartment.
   ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
   flutter::DartProject project(L"data");

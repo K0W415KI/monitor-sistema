@@ -84,14 +84,16 @@ class VentanaNativa {
   Future<void> textosBandeja({required String abrir, required String pausar, required String salir}) =>
       _llamar('textosBandeja', {'abrir': abrir, 'pausar': pausar, 'salir': salir});
 
-  /// [botones]: mapas `{id, texto}`.
-  Future<void> notificar({required String id, required String titulo, required String cuerpo, List<Map<String, String>> botones = const []}) =>
-      _llamar('notificar', {'id': id, 'titulo': titulo, 'cuerpo': cuerpo, 'botones': botones});
+  /// Notificación de Windows (toast). [botones]: mapas `{id, texto}`. Devuelve false si Windows no la va a mostrar
+  /// (sin el acceso directo con el AUMID, como en desarrollo, o avisos de la app apagados): usar [globo].
+  Future<bool> notificar({required String id, required String titulo, required String cuerpo, List<Map<String, String>> botones = const []}) async =>
+      await _llamar('notificar', {'id': id, 'titulo': titulo, 'cuerpo': cuerpo, 'botones': botones}) == true;
 
-  /// Devuelve true sólo si el runner mostró el globo (false si no está implementado o falló).
-  Future<bool> globo({required String titulo, required String cuerpo}) async {
+  /// Devuelve true sólo si el runner mostró el globo (false si no está implementado o falló). Con [id], el clic en el
+  /// globo llega como [ClicNotificacion] de ese incidente; sin id, abre la ventana.
+  Future<bool> globo({required String titulo, required String cuerpo, String id = ''}) async {
     try {
-      await _canal.invokeMethod<Object?>('globo', {'titulo': titulo, 'cuerpo': cuerpo});
+      await _canal.invokeMethod<Object?>('globo', {'titulo': titulo, 'cuerpo': cuerpo, if (id.isNotEmpty) 'id': id});
       return true;
     } on MissingPluginException {
       return false;

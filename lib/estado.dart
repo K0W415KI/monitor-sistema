@@ -41,11 +41,16 @@ class EstadoApp extends ChangeNotifier {
   String? get incidenteSeleccionado => _incidenteSeleccionado;
   bool get pausado => _pausado;
   bool get oculto => _oculto;
+
+  /// La ventana tiene el foco (AppLifecycleState.resumed); al ocultarla pasa a false. Los avisos salen si está oculta
+  /// o sin foco. No notifica: ninguna pantalla depende del foco.
+  bool enfocada = true;
   Stream<Incidente> get nuevos => _nuevos.stream;
 
   set oculto(bool v) {
     if (_oculto == v) return;
     _oculto = v;
+    if (v) enfocada = false;
     notifyListeners();
   }
 

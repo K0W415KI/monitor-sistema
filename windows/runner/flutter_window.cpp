@@ -4,9 +4,14 @@
 #include <flutter_windows.h>
 
 #include <algorithm>
+#include <memory>
 #include <optional>
+#include <utility>
+#include <vector>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "notificaciones.h"
+#include "utils.h"
 
 namespace {
 
@@ -19,6 +24,10 @@ constexpr wchar_t kValorVentana[] = L"Ventana";
 // WM_APP + 1 es el del ícono de la bandeja (Bandeja::kMensaje).
 constexpr UINT kMsgSalir = WM_APP + 10;
 static_assert(kMsgSalir != Bandeja::kMensaje);
+static_assert(kMsgSalir != notificaciones::kMsgToast &&
+              kMsgSalir != notificaciones::kMsgToastFin &&
+              Bandeja::kMensaje != notificaciones::kMsgToast &&
+              Bandeja::kMensaje != notificaciones::kMsgToastFin);
 
 // Tamaños lógicos (a 96 ppp).
 constexpr int kAnchoInicial = 1100, kAltoInicial = 720;
@@ -44,6 +53,24 @@ std::wstring Texto(const flutter::EncodableValue* argumentos,
   if (it == mapa->end()) return {};
   const auto* texto = std::get_if<std::string>(&it->second);
   return texto != nullptr ? Utf16(*texto) : std::wstring();
+}
+
+// Botones de «notificar»: lista de mapas {id, texto}.
+std::vector<std::pair<std::wstring, std::wstring>> Botones(
+    const flutter::EncodableValue* argumentos) {
+  std::vector<std::pair<std::wstring, std::wstring>> r;
+  const auto* mapa = std::get_if<flutter::EncodableMap>(argumentos);
+  if (mapa == nullptr) return r;
+  const auto it = mapa->find(flutter::EncodableValue("botones"));
+  if (it == mapa->end()) return r;
+  const auto* lista = std::get_if<flutter::EncodableList>(&it->second);
+  if (lista == nullptr) return r;
+  for (const auto& boton : *lista) {
+    const std::wstring id = Texto(&boton, "id");
+    const std::wstring texto = Texto(&boton, "texto");
+    if (!id.empty() && !texto.empty()) r.emplace_back(id, texto);
+  }
+  return r;
 }
 
 RECT AreaDeTrabajo(HMONITOR monitor) {
@@ -195,13 +222,23 @@ bool FlutterWindow::OnCreate() {
         } else if (metodo == "globo") {
           // Dart sólo recuerda el aviso si el globo salió (error = no salió).
           if (bandeja_.Globo(Texto(llamada.arguments(), "titulo"),
-                             Texto(llamada.arguments(), "cuerpo"))) {
+                             Texto(llamada.arguments(), "cuerpo"),
+                             Texto(llamada.arguments(), "id"))) {
             resultado->Success(flutter::EncodableValue(true));
           } else {
             resultado->Error("globo", "Shell_NotifyIcon no mostró el globo");
           }
+        } else if (metodo == "notificar") {
+          // false: Windows no lo va a mostrar y Dart usa el globo.
+          resultado->Success(flutter::EncodableValue(notificaciones::Notificar(
+              GetHandle(), Texto(llamada.arguments(), "id"),
+              Texto(llamada.arguments(), "titulo"),
+              Texto(llamada.arguments(), "cuerpo"),
+              Botones(llamada.arguments()))));
+        } else if (metodo == "pantallaCompleta") {
+          resultado->Success(
+              flutter::EncodableValue(notificaciones::PantallaCompleta()));
         } else {
-          // notificar, pantallaCompleta: tarea 16.
           resultado->NotImplemented();
         }
       });
@@ -213,7 +250,11 @@ bool FlutterWindow::OnCreate() {
                   [this]() {
                     if (canal_) canal_->InvokeMethod("pausarAvisos", nullptr);
                   },
-                  [this]() { ::PostMessageW(GetHandle(), kMsgSalir, 0, 0); }});
+                  [this]() { ::PostMessageW(GetHandle(), kMsgSalir, 0, 0); },
+                  [this](const std::wstring& id) { ClicNotificacion(id, L""); }});
+
+  // Diagnóstico (sólo depuración): MONITOR_CLIC_NOTIFICACION=id.
+  notificaciones::SimularClicSiCorresponde(GetHandle(), 10000);
 
   // La segunda instancia puede tener otro nivel de integridad.
   ::ChangeWindowMessageFilterEx(GetHandle(), MensajeMostrar(), MSGFLT_ALLOW,
@@ -237,6 +278,7 @@ bool FlutterWindow::OnCreate() {
 void FlutterWindow::OnDestroy() {
   // Red de seguridad: toda salida ya pasó por Salir(), que lo saca antes.
   bandeja_.Eliminar();
+  notificaciones::OlvidarTodos();
   canal_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
@@ -270,6 +312,19 @@ void FlutterWindow::Ocultar() {
   if (canal_) {
     canal_->InvokeMethod("cerrada", nullptr);
   }
+}
+
+void FlutterWindow::ClicNotificacion(const std::wstring& id,
+                                     const std::wstring& boton) {
+  if (!canal_) return;
+  canal_->InvokeMethod(
+      "notificacion",
+      std::make_unique<flutter::EncodableValue>(flutter::EncodableMap{
+          {flutter::EncodableValue("id"),
+           flutter::EncodableValue(Utf8FromUtf16(id.c_str()))},
+          {flutter::EncodableValue("boton"),
+           flutter::EncodableValue(Utf8FromUtf16(boton.c_str()))},
+      }));
 }
 
 void FlutterWindow::Salir() {
@@ -314,6 +369,23 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     case kMsgSalir:
       Salir();
       return 0;
+    case notificaciones::kMsgToast: {
+      // Clic en un toast: llega desde el hilo de WinRT con los argumentos en
+      // el heap. Acá, en el hilo de la ventana, ya se puede usar el canal.
+      std::unique_ptr<std::wstring> argumentos(
+          reinterpret_cast<std::wstring*>(lparam));
+      if (argumentos) {
+        const auto a = notificaciones::LeerArgumentos(*argumentos);
+        notificaciones::Olvidar(a.id);
+        ClicNotificacion(a.id, a.boton);
+      }
+      return 0;
+    }
+    case notificaciones::kMsgToastFin: {
+      std::unique_ptr<std::wstring> id(reinterpret_cast<std::wstring*>(lparam));
+      if (id) notificaciones::Olvidar(*id);
+      return 0;
+    }
     case WM_GETMINMAXINFO: {
       auto info = reinterpret_cast<MINMAXINFO*>(lparam);
       const SIZE minimo =

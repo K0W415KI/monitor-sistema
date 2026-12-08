@@ -35,6 +35,9 @@ class Bandeja {
     std::function<void()> abrir;
     std::function<void()> pausar;
     std::function<void()> salir;
+    // Clic en un globo que se mostró con id (aviso de un incidente, cuando el
+    // toast no está disponible). Sin id, el clic en el globo es «Abrir».
+    std::function<void(const std::wstring&)> clic_globo;
   };
 
   Bandeja() = default;
@@ -50,8 +53,9 @@ class Bandeja {
   void Textos(const std::wstring& abrir, const std::wstring& pausar,
               const std::wstring& salir);
   // Globo NIF_INFO sin sonido y respetando el modo silencioso. Devuelve true
-  // sólo si Shell_NotifyIcon lo aceptó.
-  bool Globo(const std::wstring& titulo, const std::wstring& cuerpo);
+  // sólo si Shell_NotifyIcon lo aceptó. |id|: incidente al que lleva el clic.
+  bool Globo(const std::wstring& titulo, const std::wstring& cuerpo,
+             const std::wstring& id = L"");
   // NIM_DELETE. Se puede llamar varias veces.
   void Eliminar();
   // Mensajes de la ventana que le tocan a la bandeja. Devuelve true si lo
@@ -82,6 +86,9 @@ class Bandeja {
   ULONGLONG ultimo_reintento_ = 0;
   std::wstring tooltip_ = L"Monitor del sistema";
   int nivel_ = kSinPunto;
+  // Id del último globo (vacío si no era de un incidente). Sólo se ve el
+  // último, así que no hace falta borrarlo cuando se va.
+  std::wstring id_globo_;
   std::wstring abrir_ = L"Abrir";
   std::wstring pausar_ = L"Pausar avisos 1 h";
   std::wstring salir_ = L"Salir";

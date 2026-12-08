@@ -82,6 +82,23 @@ void main() {
     expect(llamadas[5].arguments, {'titulo': 'Hola', 'cuerpo': 'Chau'});
   });
 
+  test('notificar devuelve true sólo si C++ mostró el toast', () async {
+    final v = VentanaNativa();
+    respuesta = (_) => true;
+    expect(await v.notificar(id: 'a', titulo: 't', cuerpo: 'c'), isTrue);
+    respuesta = (_) => false;
+    expect(await v.notificar(id: 'a', titulo: 't', cuerpo: 'c'), isFalse);
+    respuesta = (_) => throw PlatformException(code: 'error');
+    expect(await v.notificar(id: 'a', titulo: 't', cuerpo: 'c'), isFalse);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_canal, null);
+    expect(await v.notificar(id: 'a', titulo: 't', cuerpo: 'c'), isFalse);
+  });
+
+  test('globo de un incidente manda el id', () async {
+    await VentanaNativa().globo(titulo: 'Uso de memoria alto', cuerpo: 'dato', id: 'memoria:');
+    expect(llamadas.single.arguments, {'titulo': 'Uso de memoria alto', 'cuerpo': 'dato', 'id': 'memoria:'});
+  });
+
   test('pantallaCompleta devuelve lo que contesta C++', () async {
     respuesta = (_) => true;
     expect(await VentanaNativa().pantallaCompleta(), isTrue);

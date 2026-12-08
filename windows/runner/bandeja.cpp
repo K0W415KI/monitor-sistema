@@ -275,7 +275,8 @@ void Bandeja::Textos(const std::wstring& abrir, const std::wstring& pausar,
   if (!salir.empty()) salir_ = salir;
 }
 
-bool Bandeja::Globo(const std::wstring& titulo, const std::wstring& cuerpo) {
+bool Bandeja::Globo(const std::wstring& titulo, const std::wstring& cuerpo,
+                    const std::wstring& id) {
   if (!agregado_) return false;
   NOTIFYICONDATAW d = Datos(NIF_INFO);
   // Con szInfo vacío Windows borra el globo en vez de mostrarlo: si no hay
@@ -288,7 +289,9 @@ bool Bandeja::Globo(const std::wstring& titulo, const std::wstring& cuerpo) {
   }
   d.dwInfoFlags = NIIF_NOSOUND | NIIF_RESPECT_QUIET_TIME;
   const bool ok = ::Shell_NotifyIconW(NIM_MODIFY, &d) != FALSE;
-  Anotar(std::wstring(L"globo ") + (ok ? L"ok" : L"falla"));
+  if (ok) id_globo_ = id;
+  Anotar(std::wstring(L"globo ") + (ok ? L"ok" : L"falla") +
+         (id.empty() ? L"" : L" id=" + id));
   return ok;
 }
 
@@ -321,9 +324,16 @@ bool Bandeja::Manejar(UINT mensaje, WPARAM wparam, LPARAM lparam) {
       // NOTIFYICON_VERSION_4: LOWORD(lparam) es el evento; wparam trae las
       // coordenadas del ancla.
       switch (LOWORD(lparam)) {
+        case NIN_BALLOONUSERCLICK:
+          if (!id_globo_.empty() && acciones_.clic_globo) {
+            Anotar(L"clic en el globo id=" + id_globo_);
+            acciones_.clic_globo(id_globo_);
+            return true;
+          }
+          Ejecutar(kCmdAbrir);
+          return true;
         case NIN_SELECT:
         case NIN_KEYSELECT:
-        case NIN_BALLOONUSERCLICK:
           Ejecutar(kCmdAbrir);
           return true;
         case WM_CONTEXTMENU:

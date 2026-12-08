@@ -8,6 +8,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'actualizador.dart';
+import 'avisos.dart';
 import 'diagnostico.dart';
 import 'estado.dart';
 import 'formato.dart';
@@ -132,6 +133,7 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
 
   late final VentanaNativa _ventana = widget.ventana ?? VentanaNativa();
   late final _bandeja = SincroBandeja(_ventana);
+  late final Avisos _avisos;
   Timer? _salirDiag;
 
   EstadoApp get _estado => widget.estado;
@@ -142,9 +144,18 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
     if (ruta != null) File(ruta).writeAsStringSync('${DateTime.now().toIso8601String()} $que\n', mode: FileMode.append);
   }
 
+  /// Diagnóstico: con MONITOR_LOG_AVISOS=ruta anota cada decisión de los avisos (el runner anota ahí los toasts).
+  static void _anotarAviso(String que) {
+    final ruta = Platform.environment['MONITOR_LOG_AVISOS'];
+    if (ruta != null) File(ruta).writeAsStringSync('${DateTime.now().toIso8601String()} [avisos] $que\n', mode: FileMode.append);
+  }
+
   /// Oculta: leer cada 10 s y no dibujar. Visible: cada 2 s.
   void _visible(bool visible, String motivo) {
     _estado.oculto = !visible;
+    // Ocultar le saca el foco (EstadoApp). Al volver se toma el estado actual del ciclo de vida: si el motor no ve
+    // cambio (seguía en resumed), onStateChange no llega.
+    if (visible) _estado.enfocada = WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
     widget.control.send(visible ? 2000 : 10000);
     _anotar('${visible ? 'visible' : 'oculta'} ($motivo)');
   }
@@ -154,6 +165,8 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
     super.initState();
     final seccion = _seccionDeEntorno();
     if (seccion != null) _estado.ir(seccion);
+    // Antes de la primera muestra, para no perder los incidentes que ya están abiertos al arrancar.
+    _avisos = Avisos(_estado, _ventana, leerAvisos, anotar: _anotarAviso);
     _suscripciones.add(widget.datos.listen((mapa) {
       final m = Muestra.desde(mapa);
       _estado.recibir(m);
@@ -198,6 +211,8 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
     _ciclo = AppLifecycleListener(
       onHide: () => _visible(false, 'ciclo'),
       onShow: () => _visible(true, 'ciclo'),
+      // Sin foco (otra ventana adelante) también se avisa.
+      onStateChange: (s) => _estado.enfocada = s == AppLifecycleState.resumed,
     );
     // Con --minimizada la ventana nunca se mostró: el motor no avisa onHide, así que se arranca oculta.
     if (widget.minimizada) _visible(false, 'minimizada');
@@ -210,9 +225,9 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
         case Mostrada():
           _visible(true, 'mostrada');
         case PausarAvisos():
-          _anotar('pausar avisos'); // la pausa de los avisos llega con la tarea 16
+          _anotar('pausar avisos'); // la pausa la maneja Avisos
         case ClicNotificacion():
-          break; // tarea 16
+          break; // lo maneja Avisos
       }
     }));
     // Diagnóstico: con MONITOR_SALIR_A_LOS=segundos sale por el runner, como «Salir» del menú.
@@ -223,6 +238,7 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
   @override
   void dispose() {
     _ciclo.dispose();
+    _avisos.dispose();
     _primeraBusqueda?.cancel();
     _buscarAct?.cancel();
     _salirDiag?.cancel();
