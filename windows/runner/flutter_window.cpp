@@ -177,6 +177,7 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
 
+  ventana_ = GetHandle();
   RECT frame = GetClientArea();
 
   // The size here must match the window dimensions to avoid unnecessary surface
@@ -279,6 +280,15 @@ void FlutterWindow::OnDestroy() {
   // Red de seguridad: toda salida ya pasó por Salir(), que lo saca antes.
   bandeja_.Eliminar();
   notificaciones::OlvidarTodos();
+  // Clics o descartes de toasts que quedaron en la cola: liberar sus textos.
+  // GetHandle() ya es nullptr acá (WM_DESTROY): se usa el guardado en OnCreate.
+  MSG pendiente;
+  while (ventana_ != nullptr &&
+         ::PeekMessageW(&pendiente, ventana_, notificaciones::kMsgToast,
+                        notificaciones::kMsgToastFin, PM_REMOVE)) {
+    delete reinterpret_cast<std::wstring*>(pendiente.lParam);
+  }
+  ventana_ = nullptr;
   canal_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;

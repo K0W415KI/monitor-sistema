@@ -62,6 +62,10 @@ class FlutterWindow : public Win32Window {
   // Arrancó con --minimizada: no mostrar al dibujar el primer cuadro.
   bool minimizada_ = false;
 
+  // Handle de la ventana, también durante OnDestroy (cuando GetHandle() ya es
+  // nullptr), para vaciar los mensajes de toasts pendientes.
+  HWND ventana_ = nullptr;
+
   // La salida es de verdad (no ocultar).
   bool saliendo_ = false;
 };

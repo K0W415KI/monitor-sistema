@@ -71,13 +71,17 @@ class Avisos {
     // Se reserva el lugar antes de esperar: otro incidente del mismo tipo en la misma muestra no vuelve a avisar.
     final antes = _ultimo[i.tipo];
     _ultimo[i.tipo] = _reloj();
-    if (p.noMolestarPantallaCompleta && await _pantallaCompleta()) {
-      // No se mostró: no cuenta para los 5 min.
+    // Si al final no se mostró nada, no cuenta para los 5 min.
+    void devolverLugar() {
       if (antes == null) {
         _ultimo.remove(i.tipo);
       } else {
         _ultimo[i.tipo] = antes;
       }
+    }
+
+    if (p.noMolestarPantallaCompleta && await _pantallaCompleta()) {
+      devolverLugar();
       _anotar('no avisa ${i.id}: pantalla completa');
       return;
     }
@@ -89,6 +93,7 @@ class Avisos {
       return;
     }
     final globo = await _ventana.globo(titulo: i.titulo, cuerpo: i.dato, id: i.id);
+    if (!globo) devolverLugar();
     _anotar('aviso ${i.id}: ${globo ? 'globo' : 'globo falló'}');
   }
 
@@ -98,6 +103,9 @@ class Avisos {
         // El cuerpo o «Ver detalles»: abrir la ventana en el incidente (si sigue abierto).
         _anotar('clic $id boton=${boton.isEmpty ? '(cuerpo)' : boton}');
         _ventana.mostrar();
+        // Tocar el aviso es una acción explícita: si la vista estaba en pausa se reanuda, para que el incidente
+        // (que pudo nacer durante la pausa) esté en la lista y se pueda abrir.
+        if (_estado.pausado) _estado.alternarPausa();
         _estado.verIncidente(id);
         _anotar('sección ${_estado.seccion.name} incidente ${_estado.incidenteSeleccionado ?? '-'}');
       case PausarAvisos():

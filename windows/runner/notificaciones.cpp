@@ -8,8 +8,8 @@
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.UI.Notifications.h>
 
+#include <algorithm>
 #include <cwchar>
-#include <map>
 #include <optional>
 #include <thread>
 
@@ -29,12 +29,19 @@ using winrt::Windows::UI::Notifications::ToastFailedEventArgs;
 using winrt::Windows::UI::Notifications::ToastNotification;
 using winrt::Windows::UI::Notifications::ToastNotificationManager;
 
-// Toasts mostrados, por id. Si el objeto se libera, el evento Activated no
-// llega: se guardan hasta que se usan, se descartan o se reemplazan. Sólo se
-// tocan desde el hilo de la ventana.
-std::map<std::wstring, ToastNotification>& Guardados() {
-  static std::map<std::wstring, ToastNotification> guardados;
+// Toasts mostrados (id, toast), del más viejo al más nuevo. Si el objeto se
+// libera, el evento Activated no llega: se guardan hasta que se usan, se
+// descartan o se reemplazan. Sólo se tocan desde el hilo de la ventana.
+std::vector<std::pair<std::wstring, ToastNotification>>& Guardados() {
+  static std::vector<std::pair<std::wstring, ToastNotification>> guardados;
   return guardados;
+}
+
+void Quitar(const std::wstring& id) {
+  auto& guardados = Guardados();
+  guardados.erase(std::remove_if(guardados.begin(), guardados.end(),
+                                 [&](const auto& g) { return g.first == id; }),
+                  guardados.end());
 }
 // Tope por si Windows nunca avisa (el toast quedó en el centro de actividades).
 constexpr size_t kMaxGuardados = 32;
@@ -43,6 +50,9 @@ constexpr size_t kMaxGuardados = 32;
 constexpr PROPERTYKEY kClaveAumid = {
     {0x9F4C2855, 0x9F79, 0x4B39, {0xA8, 0xD0, 0xE1, 0xD4, 0x2D, 0xE1, 0xD5, 0xF3}},
     5};
+
+// Nombre del acceso directo que crea Velopack (el título de la app).
+constexpr wchar_t kNombreAccesoDirecto[] = L"Monitor del sistema.lnk";
 
 // El acceso directo .lnk de |ruta| tiene el AUMID de la app.
 bool TieneAumid(const std::wstring& ruta) {
@@ -115,6 +125,24 @@ bool HayAccesoDirecto() {
     return false;
   }
 #endif
+  // Primero donde lo deja el instalador de Velopack (menú Inicio del usuario,
+  // con el nombre de la app); si no está, se recorre el menú Inicio.
+  {
+    PWSTR ruta = nullptr;
+    if (SUCCEEDED(::SHGetKnownFolderPath(FOLDERID_Programs, 0, nullptr, &ruta))) {
+      const std::wstring conocido =
+          std::wstring(ruta) + L"\\" + kNombreAccesoDirecto;
+      if (::GetFileAttributesW(conocido.c_str()) != INVALID_FILE_ATTRIBUTES &&
+          TieneAumid(conocido)) {
+        hay = true;
+      }
+    }
+    ::CoTaskMemFree(ruta);
+    if (hay) {
+      Anotar(L"acceso directo con el AUMID: sí (el de Velopack)");
+      return true;
+    }
+  }
   bool encontrado = false;
   std::wstring donde;
   for (const KNOWNFOLDERID& id : {FOLDERID_Programs, FOLDERID_CommonPrograms}) {
@@ -367,11 +395,11 @@ bool Notificar(HWND ventana, const std::wstring& id, const std::wstring& titulo,
 
     notificador.Show(toast);
 
+    // El reemplazado sale; si se pasa del tope, sale el más viejo.
+    Quitar(id);
     auto& guardados = Guardados();
-    if (guardados.size() >= kMaxGuardados && guardados.count(id) == 0) {
-      guardados.erase(guardados.begin());
-    }
-    guardados.insert_or_assign(id, toast);
+    if (guardados.size() >= kMaxGuardados) guardados.erase(guardados.begin());
+    guardados.emplace_back(id, toast);
     Anotar(L"notificar " + id + L" ok");
     return true;
   } catch (const winrt::hresult_error& e) {
@@ -390,7 +418,7 @@ bool PantallaCompleta() {
          estado == QUNS_PRESENTATION_MODE;
 }
 
-void Olvidar(const std::wstring& id) { Guardados().erase(id); }
+void Olvidar(const std::wstring& id) { Quitar(id); }
 
 void OlvidarTodos() { Guardados().clear(); }
 

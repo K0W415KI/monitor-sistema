@@ -29,6 +29,7 @@ class _Ventana extends VentanaNativa {
   final globos = <Map<String, Object?>>[];
   var mostradas = 0;
   var toastDisponible = true;
+  var globoDisponible = true;
   final _ev = StreamController<EventoVentana>.broadcast();
 
   @override
@@ -44,7 +45,7 @@ class _Ventana extends VentanaNativa {
   @override
   Future<bool> globo({required String titulo, required String cuerpo, String id = ''}) async {
     globos.add({'id': id, 'titulo': titulo, 'cuerpo': cuerpo});
-    return true;
+    return globoDisponible;
   }
 
   @override
@@ -223,6 +224,18 @@ void main() {
     ]);
   });
 
+  test('si no salió ni el toast ni el globo, no gasta los 5 min', () async {
+    estado.oculto = true;
+    ventana.toastDisponible = false;
+    ventana.globoDisponible = false;
+    await abrir([_inc(TipoIncidente.memoria, Nivel.advertencia)]);
+    ventana.globoDisponible = true;
+    await abrir([]);
+    await abrir([_inc(TipoIncidente.memoria, Nivel.advertencia)]);
+    expect(ventana.globos, hasLength(2));
+    expect(ventana.globos.last['id'], 'memoria:');
+  });
+
   test('las preferencias se leen en cada aviso', () async {
     estado.oculto = true;
     prefs = const PrefAvisos(activos: false);
@@ -247,6 +260,20 @@ void main() {
     await _vaciar();
     expect(ventana.mostradas, 2);
     expect(estado.seccion, Seccion.disco);
+  });
+
+  test('el clic con la vista en pausa la reanuda y abre el incidente', () async {
+    estado.oculto = true;
+    await abrir([]);
+    estado.alternarPausa();
+    await abrir([_inc(TipoIncidente.espacio, Nivel.advertencia, unidad: 'C')]);
+    expect(ventana.notificados, hasLength(1));
+    ventana.emitir(const ClicNotificacion('espacio:C', Avisos.botonVer));
+    await _vaciar();
+    expect(estado.pausado, isFalse);
+    expect(ventana.mostradas, 1);
+    expect(estado.seccion, Seccion.disco);
+    expect(estado.incidenteSeleccionado, 'espacio:C');
   });
 
   test('el clic de un incidente que ya se cerró sólo abre la ventana', () async {
