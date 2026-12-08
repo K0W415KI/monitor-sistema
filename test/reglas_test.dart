@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:monitor_sistema/formato.dart';
 import 'package:monitor_sistema/incidentes.dart';
+import 'package:monitor_sistema/paleta.dart';
 import 'package:monitor_sistema/reglas.dart';
 import 'package:monitor_sistema/textos.dart';
 
@@ -185,8 +186,39 @@ void main() {
     expect(nivelBarra(Metrica.cpu, 95, [incidente(TipoIncidente.memoria, Nivel.critico)]), Nivel.advertencia);
   });
 
+  test('la barra de espacio es por unidad', () {
+    final c = incidente(TipoIncidente.espacio, Nivel.critico, unidad: 'C');
+    expect(nivelBarra(Metrica.espacio, 96, [c], unidad: 'C'), Nivel.critico);
+    expect(nivelBarra(Metrica.espacio, 96, [c], unidad: 'D'), Nivel.advertencia);
+  });
+
+  test('la barra no es roja con valor calmo aunque haya incidente abierto', () {
+    final i = incidente(TipoIncidente.memoria, Nivel.critico);
+    expect(nivelBarra(Metrica.memoria, 80, [i]), Nivel.advertencia);
+    expect(nivelBarra(Metrica.memoria, 50, [i]), isNull);
+  });
+
+  test('sin sensor de temperatura el incidente sostenido se cierra', () {
+    final r = ReglasDePiso();
+    var out = <Incidente>[];
+    for (var k = 0; k < 15; k++) {
+      out = r.actualizar(muestra(temp: 92));
+    }
+    expect(out, hasLength(1));
+    for (var k = 0; k < 29; k++) {
+      out = r.actualizar(muestra(temp: null));
+    }
+    expect(out, hasLength(1));
+    expect(r.actualizar(muestra(temp: null)), isEmpty);
+  });
+
   test('seccionDe y colorDeNivel', () {
     expect(seccionDe(TipoIncidente.cpu), Seccion.rendimiento);
     expect(seccionDe(TipoIncidente.espacio), Seccion.disco);
+    const p = Paleta.oscura;
+    expect(colorDeNivel(p, null), p.t2);
+    expect(colorDeNivel(p, Nivel.info), p.t2);
+    expect(colorDeNivel(p, Nivel.advertencia), p.warn);
+    expect(colorDeNivel(p, Nivel.critico), p.crit);
   });
 }

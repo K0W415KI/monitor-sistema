@@ -22,15 +22,17 @@ Nivel? nivelDe(Metrica m, double v) {
 }
 
 /// Un valor rojo en la barra siempre tiene un incidente crítico detrás (spec §8).
-Nivel? nivelBarra(Metrica m, double v, List<Incidente> abiertos) {
+Nivel? nivelBarra(Metrica m, double v, List<Incidente> abiertos, {String? unidad}) {
   final tipo = switch (m) {
     Metrica.cpu => TipoIncidente.cpu,
     Metrica.memoria => TipoIncidente.memoria,
     Metrica.temperatura => TipoIncidente.temperatura,
     Metrica.espacio => TipoIncidente.espacio,
   };
-  if (abiertos.any((i) => i.tipo == tipo && i.nivel == Nivel.critico)) return Nivel.critico;
-  return nivelDe(m, v) == null ? null : Nivel.advertencia;
+  final n = nivelDe(m, v);
+  final hay = abiertos.any((i) => i.tipo == tipo && i.nivel == Nivel.critico && (m != Metrica.espacio || i.unidad == unidad));
+  if (hay && n == Nivel.critico) return Nivel.critico;
+  return n == null ? null : Nivel.advertencia;
 }
 
 /// Seguimiento de una métrica: serie propia, racha crítica y racha de calma.
@@ -42,6 +44,22 @@ class _Seguimiento {
   bool abierto = false;
   DateTime? desde;
   _Seguimiento(this.metrica);
+
+  /// Muestra sin dato (sensor ausente): cuenta como calma para poder cerrar.
+  void agregarCalma() {
+    criticas = 0;
+    inicioRacha = null;
+    calmas++;
+    _cerrarSiCorresponde();
+  }
+
+  void _cerrarSiCorresponde() {
+    if (abierto && calmas >= ReglasDePiso.muestrasParaCerrar) {
+      abierto = false;
+      desde = null;
+      calmas = 0;
+    }
+  }
 
   void agregar(double v, DateTime t) {
     _serie.add(v);
@@ -59,11 +77,7 @@ class _Seguimiento {
       criticas = 0;
       inicioRacha = null;
       calmas = n == null ? calmas + 1 : 0;
-      if (abierto && calmas >= ReglasDePiso.muestrasParaCerrar) {
-        abierto = false;
-        desde = null;
-        calmas = 0;
-      }
+      _cerrarSiCorresponde();
     }
   }
 
@@ -95,7 +109,11 @@ class ReglasDePiso implements ProveedorIncidentes {
 
     _cpu.agregar(m.cpu, t);
     _memoria.agregar(m.ramPct, t);
-    if (m.cpuTemp != null) _temperatura.agregar(m.cpuTemp!, t);
+    if (m.cpuTemp != null) {
+      _temperatura.agregar(m.cpuTemp!, t);
+    } else {
+      _temperatura.agregarCalma();
+    }
 
     // Potencia recortada es info; la CPU sostenida (crítica) tiene prioridad sobre ella.
     if (_cpu.abierto) {
