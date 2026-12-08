@@ -125,6 +125,10 @@ void main() {
     final inc = Incidente(id: 'cpu:', tipo: TipoIncidente.cpu, nivel: Nivel.advertencia, desde: DateTime(2026, 12, 8, 8), titulo: 'cpu alta', dato: '', cargaRepartida: true);
     await _montar(t, _estado(_Fijo([inc])));
     expect(find.text(Tx.cargaRepartida), findsOneWidget);
+    await _montar(t, _estado(_Fijo([Incidente(id: 'cpu:', tipo: TipoIncidente.cpu, nivel: Nivel.advertencia, desde: DateTime(2026, 12, 8, 8), titulo: 'cpu alta', dato: '', cargaRepartida: true)]), topCpu: [['Zoom', 2, 33.0]]));
+    expect(find.text(Tx.cargaRepartida), findsOneWidget);
+    expect(find.text('Zoom'), findsOneWidget); // los mayores consumos, sin nombrarlos como causa
+    expect(find.text(Tx.mayorConsumo.toUpperCase()), findsNothing);
     final inc2 = Incidente(id: 'cpu:', tipo: TipoIncidente.cpu, nivel: Nivel.advertencia, desde: DateTime(2026, 12, 8, 8), titulo: 'cpu alta', dato: '');
     await _montar(t, _estado(_Fijo([inc2]), topCpu: [['Zoom', 2, 33.0]]));
     expect(find.text(Tx.mayorConsumo.toUpperCase()), findsOneWidget);
@@ -193,6 +197,38 @@ void main() {
       });
     }
   }
+
+  testWidgets('tocar una fila de la lista cambia el detalle', (t) async {
+    final cpu = Incidente(id: 'cpu:', tipo: TipoIncidente.cpu, nivel: Nivel.advertencia, desde: DateTime(2026, 12, 8, 8), titulo: 'Titulo cpu', dato: '', serie: const [10, 20, 30], limite: 90);
+    final mem = ProveedorSimulado().actualizar(muestra()).first;
+    await _montar(t, _estado(_Fijo([mem, cpu])));
+    expect(t.widget<Grafico>(find.byType(Grafico)).key, const ValueKey('memoria:'));
+    await t.tap(find.text('Titulo cpu'));
+    await t.pump();
+    expect(t.widget<Grafico>(find.byType(Grafico)).key, const ValueKey('cpu:'));
+    expect(find.text('Titulo cpu'), findsNWidgets(2)); // fila y encabezado del detalle
+    expect(find.text(Tx.causaProbable.toUpperCase()), findsNothing);
+  });
+
+  testWidgets('el encabezado muestra desde, duración y confianza', (t) async {
+    final e = EstadoApp(proveedor: ProveedorSimulado(reloj: () => DateTime(2026, 12, 8, 8, 42)), reloj: () => DateTime(2026, 12, 8, 8, 42));
+    for (var i = 0; i < 3; i++) {
+      e.recibir(muestra());
+    }
+    final desde = e.incidentes.first.desde;
+    await _montar(t, e);
+    expect(find.text(Tx.desde(horaCorta(desde), duracion(DateTime(2026, 12, 8, 8, 42).difference(desde)))), findsOneWidget);
+    expect(find.text(Tx.confianza(Tx.alta)), findsOneWidget);
+  });
+
+  testWidgets('Procesos y Equipo tampoco muestran acciones', (t) async {
+    await _montar(t, _estado(ProveedorSimulado(), gpu: _gpu, nucleos: _nucleos));
+    for (final v in [Tx.procesos, Tx.equipo]) {
+      await t.tap(find.text(v));
+      await t.pump();
+      _sinAcciones();
+    }
+  });
 
   testWidgets('Segmentado cambia de opción', (t) async {
     var v = 1;

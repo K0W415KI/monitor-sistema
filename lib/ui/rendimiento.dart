@@ -37,6 +37,7 @@ class _RendimientoEstado extends State<Rendimiento> {
   @override
   void initState() {
     super.initState();
+    widget.estado.addListener(_sincronizar);
     final propios = _propios;
     _ultimoSel = widget.estado.incidenteSeleccionado;
     final sel = _ultimoSel;
@@ -49,20 +50,30 @@ class _RendimientoEstado extends State<Rendimiento> {
   }
 
   @override
+  void dispose() {
+    widget.estado.removeListener(_sincronizar);
+    super.dispose();
+  }
+
+  /// Un «Ver detalles» nuevo con la sección ya abierta lleva al incidente pedido.
+  void _sincronizar() {
+    final pedido = widget.estado.incidenteSeleccionado;
+    if (pedido == _ultimoSel) return;
+    _ultimoSel = pedido;
+    if (pedido != null && _propios.any((i) => i.id == pedido)) {
+      setState(() {
+        _idSel = pedido;
+        _vista = VistaRendimiento.incidentes;
+      });
+    }
+  }
+
+  @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: widget.estado,
         builder: (context, _) {
           final e = widget.estado;
           final propios = _propios;
-          // Un «Ver detalles» nuevo con la sección ya abierta lleva al incidente pedido.
-          final pedido = e.incidenteSeleccionado;
-          if (pedido != _ultimoSel) {
-            _ultimoSel = pedido;
-            if (pedido != null && propios.any((i) => i.id == pedido)) {
-              _idSel = pedido;
-              _vista = VistaRendimiento.incidentes;
-            }
-          }
           final m = e.muestra;
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -231,12 +242,6 @@ class _Causa extends StatelessWidget {
         ),
       );
     }
-    if (inc.cargaRepartida) {
-      return Tarjeta(
-        etiqueta: Tx.causaProbable,
-        child: Text(Tx.cargaRepartida, style: TextStyle(fontSize: 12, color: p.t2)),
-      );
-    }
     final muestra = m;
     final porMemoria = inc.tipo == TipoIncidente.memoria || inc.tipo == TipoIncidente.fuga;
     final filas = muestra == null
@@ -244,11 +249,19 @@ class _Causa extends StatelessWidget {
         : porMemoria
             ? [for (final (n, _, b) in muestra.topMem.take(4)) (n, gb(b))]
             : [for (final (n, _, v) in muestra.topCpu.take(4)) (n, pct(v))];
+    // Carga repartida: se dice así, sin nombrar a nadie como causa, y debajo se listan los mayores consumos.
     return Tarjeta(
-      etiqueta: Tx.mayorConsumo,
+      etiqueta: inc.cargaRepartida ? Tx.causaProbable : Tx.mayorConsumo,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [for (final (n, v) in filas) FilaDato(n, v)],
+        children: [
+          if (inc.cargaRepartida)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(Tx.cargaRepartida, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: p.tx)),
+            ),
+          for (final (n, v) in filas) FilaDato(n, v),
+        ],
       ),
     );
   }
