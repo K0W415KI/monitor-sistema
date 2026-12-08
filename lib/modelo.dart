@@ -31,6 +31,60 @@ class Gpu {
   double? get memTotalMB => memUsadaMB == null || memLibreMB == null ? null : memUsadaMB! + memLibreMB!;
 }
 
+/// Una aplicación (procesos agrupados por imagen + ruta) en un tick.
+class App {
+  final String clave, nombre;
+  final String? padre;
+  final int procesos, privBytes, wsPrivBytes;
+  final double cpuPct, fallosDurosSeg, fallosBlandosSeg, ioBytesSeg, cpuSeg;
+  final bool primerPlano;
+  const App({
+    required this.clave,
+    required this.nombre,
+    this.padre,
+    required this.procesos,
+    required this.privBytes,
+    required this.wsPrivBytes,
+    required this.cpuPct,
+    required this.fallosDurosSeg,
+    required this.fallosBlandosSeg,
+    required this.ioBytesSeg,
+    required this.cpuSeg,
+    required this.primerPlano,
+  });
+
+  List<Object?> toList() => [clave, nombre, padre, procesos, privBytes, wsPrivBytes, cpuPct, fallosDurosSeg, fallosBlandosSeg, ioBytesSeg, cpuSeg, primerPlano];
+
+  factory App.fromList(List x) => App(
+        clave: x[0] as String,
+        nombre: x[1] as String,
+        padre: x[2] as String?,
+        procesos: x[3] as int,
+        privBytes: x[4] as int,
+        wsPrivBytes: x[5] as int,
+        cpuPct: (x[6] as num).toDouble(),
+        fallosDurosSeg: (x[7] as num).toDouble(),
+        fallosBlandosSeg: (x[8] as num).toDouble(),
+        ioBytesSeg: (x[9] as num).toDouble(),
+        cpuSeg: (x[10] as num).toDouble(),
+        primerPlano: x[11] == true,
+      );
+}
+
+/// Un proceso de vida corta (menos de U.vidaCorta) que ya terminó.
+class EventoProc {
+  final String app;
+  final DateTime inicio, fin;
+  final double cpuSeg;
+  final int picoPrivBytes;
+  const EventoProc(this.app, this.inicio, this.fin, this.cpuSeg, this.picoPrivBytes);
+
+  List<Object?> toList() => [app, inicio.millisecondsSinceEpoch, fin.millisecondsSinceEpoch, cpuSeg, picoPrivBytes];
+
+  factory EventoProc.fromList(List x) => EventoProc(x[0] as String, DateTime.fromMillisecondsSinceEpoch(x[1] as int), DateTime.fromMillisecondsSinceEpoch(x[2] as int),
+      (x[3] as num).toDouble(), x[4] as int);
+}
+
 class Muestra {
   final DateTime hora;
   final bool remoto;
