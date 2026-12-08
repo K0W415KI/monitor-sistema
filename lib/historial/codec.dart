@@ -163,8 +163,7 @@ Uint8List codificarBloque(BloqueCrudo b) {
   final memAnt = <int, int>{};
   for (var i = 0; i < n; i++) {
     final filas = <List<int>>[
-      for (final f in b.apps[i])
-        if (_filaApp(f) case final q?) q
+      for (final f in b.apps[i]) ?_filaApp(f)
     ];
     escribirVarint(o, filas.length);
     for (final q in filas) {
