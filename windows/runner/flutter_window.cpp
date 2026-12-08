@@ -1,13 +1,127 @@
 #include "flutter_window.h"
 
+#include <flutter/standard_method_codec.h>
+#include <flutter_windows.h>
+
+#include <algorithm>
 #include <optional>
 
 #include "flutter/generated_plugin_registrant.h"
+
+namespace {
+
+// Dónde se guarda la posición de la ventana (REG_BINARY con un WINDOWPLACEMENT).
+constexpr wchar_t kClave[] = L"Software\\MonitorDelSistema";
+constexpr wchar_t kValorVentana[] = L"Ventana";
+
+// Mensaje propio para salir fuera de la llamada del canal: destruir la ventana
+// (y con ella el motor) dentro de un callback del motor no es seguro.
+// WM_APP + 1 queda para el ícono de la bandeja (tarea 15).
+constexpr UINT kMsgSalir = WM_APP + 10;
+
+// Tamaños lógicos (a 96 ppp).
+constexpr int kAnchoInicial = 1100, kAltoInicial = 720;
+constexpr int kAnchoMinimo = 800, kAltoMinimo = 520;
+
+RECT AreaDeTrabajo(HMONITOR monitor) {
+  MONITORINFO info{};
+  info.cbSize = sizeof(info);
+  ::GetMonitorInfoW(monitor, &info);
+  return info.rcWork;
+}
+
+// Mínimo del monitor: 800 × 520 lógicos, pero nunca más del 90 % del área de
+// trabajo (pantallas chicas con escala alta).
+SIZE TamMinimo(HMONITOR monitor, UINT dpi) {
+  const RECT area = AreaDeTrabajo(monitor);
+  return {std::min<LONG>(::MulDiv(kAnchoMinimo, dpi, 96),
+                         (area.right - area.left) * 9 / 10),
+          std::min<LONG>(::MulDiv(kAltoMinimo, dpi, 96),
+                         (area.bottom - area.top) * 9 / 10)};
+}
+
+// 1100 × 720 lógicos en el monitor primario (o el 80 % del área de trabajo si
+// no entra), nunca menos que el mínimo, centrada.
+RECT RectInicial() {
+  HMONITOR monitor = ::MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY);
+  const UINT dpi = FlutterDesktopGetDpiForMonitor(monitor);
+  const RECT area = AreaDeTrabajo(monitor);
+  const LONG ancho_area = area.right - area.left;
+  const LONG alto_area = area.bottom - area.top;
+  LONG ancho = ::MulDiv(kAnchoInicial, dpi, 96);
+  LONG alto = ::MulDiv(kAltoInicial, dpi, 96);
+  if (ancho > ancho_area) ancho = ancho_area * 8 / 10;
+  if (alto > alto_area) alto = alto_area * 8 / 10;
+  const SIZE minimo = TamMinimo(monitor, dpi);
+  ancho = std::max(ancho, minimo.cx);
+  alto = std::max(alto, minimo.cy);
+  const LONG x = area.left + (ancho_area - ancho) / 2;
+  const LONG y = area.top + (alto_area - alto) / 2;
+  return {x, y, x + ancho, y + alto};
+}
+
+// Lee la posición guardada. Devuelve false si no hay o si ya no cae en ningún
+// monitor (se desconectó una pantalla). |rect| sale en coordenadas de pantalla.
+bool LeerPosicion(WINDOWPLACEMENT* posicion, RECT* rect) {
+  DWORD tam = sizeof(*posicion);
+  if (::RegGetValueW(HKEY_CURRENT_USER, kClave, kValorVentana,
+                     RRF_RT_REG_BINARY, nullptr, posicion,
+                     &tam) != ERROR_SUCCESS ||
+      tam != sizeof(*posicion) || posicion->length != sizeof(*posicion)) {
+    return false;
+  }
+  RECT r = posicion->rcNormalPosition;
+  if (r.right <= r.left || r.bottom <= r.top) return false;
+  HMONITOR monitor = ::MonitorFromRect(&r, MONITOR_DEFAULTTONULL);
+  if (monitor == nullptr) return false;
+  // rcNormalPosition está en coordenadas del área de trabajo: se corre por la
+  // barra de tareas si está arriba o a la izquierda.
+  MONITORINFO info{};
+  info.cbSize = sizeof(info);
+  ::GetMonitorInfoW(monitor, &info);
+  ::OffsetRect(&r, info.rcWork.left - info.rcMonitor.left,
+               info.rcWork.top - info.rcMonitor.top);
+  if (::MonitorFromRect(&r, MONITOR_DEFAULTTONULL) == nullptr) return false;
+  *rect = r;
+  return true;
+}
+
+}  // namespace
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
 
 FlutterWindow::~FlutterWindow() {}
+
+// static
+UINT FlutterWindow::MensajeMostrar() {
+  static const UINT mensaje =
+      ::RegisterWindowMessageW(L"MonitorDelSistema.Mostrar");
+  return mensaje;
+}
+
+bool FlutterWindow::CrearEnPosicion(const std::wstring& title,
+                                    bool minimizada) {
+  minimizada_ = minimizada;
+  WINDOWPLACEMENT posicion{};
+  posicion.length = sizeof(posicion);
+  RECT rect{};
+  const bool guardada = LeerPosicion(&posicion, &rect);
+  if (!Create(title, guardada ? rect : RectInicial())) {
+    return false;
+  }
+  if (guardada) {
+    // Si quedó minimizada se restaura normal; si estaba maximizada, maximizada.
+    show_maximized_ =
+        posicion.showCmd == SW_SHOWMAXIMIZED ||
+        (posicion.showCmd == SW_SHOWMINIMIZED &&
+         (posicion.flags & WPF_RESTORETOMAXIMIZED) != 0);
+    posicion.showCmd = SW_HIDE;
+    posicion.flags = 0;
+    ::SetWindowPlacement(GetHandle(), &posicion);
+  }
+  return true;
+}
 
 bool FlutterWindow::OnCreate() {
   if (!Win32Window::OnCreate()) {
@@ -27,8 +141,39 @@ bool FlutterWindow::OnCreate() {
   RegisterPlugins(flutter_controller_->engine());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
+  canal_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+      flutter_controller_->engine()->messenger(), "monitor/ventana",
+      &flutter::StandardMethodCodec::GetInstance());
+  canal_->SetMethodCallHandler(
+      [this](const flutter::MethodCall<flutter::EncodableValue>& llamada,
+             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
+                 resultado) {
+        const std::string& metodo = llamada.method_name();
+        if (metodo == "mostrar") {
+          Mostrar();
+          resultado->Success();
+        } else if (metodo == "ocultar") {
+          Ocultar();
+          resultado->Success();
+        } else if (metodo == "salir") {
+          resultado->Success();
+          ::PostMessageW(GetHandle(), kMsgSalir, 0, 0);
+        } else {
+          // bandeja, textosBandeja, notificar, globo, pantallaCompleta: tareas
+          // 15 y 16.
+          resultado->NotImplemented();
+        }
+      });
+
+  // La segunda instancia puede tener otro nivel de integridad.
+  ::ChangeWindowMessageFilterEx(GetHandle(), MensajeMostrar(), MSGFLT_ALLOW,
+                                nullptr);
+
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
-    this->Show();
+    // Con --minimizada queda oculta (sólo en la bandeja) hasta que la pidan.
+    if (!minimizada_) {
+      this->Show();
+    }
   });
 
   // Flutter can complete the first frame before the "show window" callback is
@@ -40,6 +185,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  canal_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
@@ -47,10 +193,88 @@ void FlutterWindow::OnDestroy() {
   Win32Window::OnDestroy();
 }
 
+void FlutterWindow::Mostrar() {
+  HWND ventana = GetHandle();
+  if (ventana == nullptr) return;
+  Show();
+  if (::IsIconic(ventana)) {
+    ::ShowWindow(ventana, SW_RESTORE);
+  }
+  ::SetForegroundWindow(ventana);
+  if (canal_) {
+    canal_->InvokeMethod("mostrada", nullptr);
+  }
+}
+
+void FlutterWindow::Ocultar() {
+  HWND ventana = GetHandle();
+  if (ventana == nullptr) return;
+  GuardarPosicion();
+  ::ShowWindow(ventana, SW_HIDE);
+}
+
+void FlutterWindow::Salir() {
+  HWND ventana = GetHandle();
+  if (ventana == nullptr) return;
+  saliendo_ = true;
+  // Tarea 15: NIM_DELETE del ícono de la bandeja antes de destruir.
+  GuardarPosicion();
+  ::DestroyWindow(ventana);
+}
+
+void FlutterWindow::GuardarPosicion() {
+  WINDOWPLACEMENT posicion{};
+  posicion.length = sizeof(posicion);
+  if (GetHandle() == nullptr || !::GetWindowPlacement(GetHandle(), &posicion)) {
+    return;
+  }
+  ::RegSetKeyValueW(HKEY_CURRENT_USER, kClave, kValorVentana, REG_BINARY,
+                    &posicion, sizeof(posicion));
+}
+
 LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  // Antes que Flutter: su manejo del ciclo de vida convierte WM_CLOSE en salida.
+  switch (message) {
+    case WM_CLOSE:
+      if (!saliendo_) {
+        Ocultar();
+        // Cada vez: el motor no avisa onHide al ocultar con SW_HIDE, así que
+        // Dart se entera por acá para bajar la lectura a 10 s. El globo de
+        // «sigue funcionando» sale una sola vez (preferencia AvisoCerrar).
+        if (canal_) {
+          canal_->InvokeMethod("cerrada", nullptr);
+        }
+        return 0;
+      }
+      break;
+    case WM_ENDSESSION:
+      // Se apaga o se cierra la sesión: salir de verdad, nunca ocultar.
+      if (wparam) {
+        Salir();
+        return 0;
+      }
+      break;
+    case kMsgSalir:
+      Salir();
+      return 0;
+    case WM_GETMINMAXINFO: {
+      auto info = reinterpret_cast<MINMAXINFO*>(lparam);
+      const SIZE minimo =
+          TamMinimo(::MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST),
+                    ::GetDpiForWindow(hwnd));
+      info->ptMinTrackSize.x = minimo.cx;
+      info->ptMinTrackSize.y = minimo.cy;
+      return 0;
+    }
+  }
+  if (message == MensajeMostrar()) {
+    Mostrar();
+    return 0;
+  }
+
   // Give Flutter, including plugins, an opportunity to handle window messages.
   if (flutter_controller_) {
     std::optional<LRESULT> result =

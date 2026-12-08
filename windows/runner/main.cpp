@@ -25,6 +25,22 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     return EXIT_SUCCESS;
   }
 
+  // Una sola instancia: si ya hay otra, se le pide que muestre su ventana y se
+  // sale. El mutex queda abierto toda la vida del proceso y lo libera Windows al
+  // terminar (el actualizador espera a que salga antes de relanzarla).
+  HANDLE instancia = ::CreateMutexW(nullptr, TRUE, L"Local\\MonitorDelSistema");
+  if (::GetLastError() == ERROR_ALREADY_EXISTS) {
+    HWND otra = ::FindWindowW(Win32Window::ClassName(), nullptr);
+    if (otra != nullptr) {
+      DWORD proceso = 0;
+      ::GetWindowThreadProcessId(otra, &proceso);
+      ::AllowSetForegroundWindow(proceso);  // el foco lo tiene esta instancia
+      ::PostMessageW(otra, FlutterWindow::MensajeMostrar(), 0, 0);
+    }
+    return EXIT_SUCCESS;
+  }
+  (void)instancia;
+
   // Initialize COM, so that it is available for use in the library and/or
   // plugins.
   ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
@@ -36,10 +52,11 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 
+  // Con --minimizada (inicio con Windows) la ventana no se muestra: queda en
+  // la bandeja.
+  const bool minimizada = wcsstr(command_line, L"--minimizada") != nullptr;
   FlutterWindow window(project);
-  Win32Window::Point origin(10, 10);
-  Win32Window::Size size(1380, 940);
-  if (!window.Create(L"Monitor del sistema", origin, size)) {
+  if (!window.CrearEnPosicion(L"Monitor del sistema", minimizada)) {
     return EXIT_FAILURE;
   }
   window.SetQuitOnClose(true);

@@ -26,8 +26,9 @@ import 'ui/historial.dart';
 import 'ui/marco.dart';
 import 'ui/rendimiento.dart';
 import 'ui/resumen.dart';
+import 'ventana_nativa.dart';
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   final dirExe = File(Platform.resolvedExecutable).parent.path;
   final candidatos = ['$dirExe\\hwinfo\\HWiNFO64.exe', '${Platform.environment['USERPROFILE']}\\monitor-sistema\\hwinfo\\HWiNFO64.exe'];
@@ -47,6 +48,8 @@ Future<void> main() async {
     controlAct: controlAct,
     equipo: [fabricante, cpu].where((s) => s.isNotEmpty).join(' · '),
     estado: estado,
+    ventana: VentanaNativa(),
+    minimizada: args.contains('--minimizada'),
   ));
 }
 
@@ -92,6 +95,8 @@ class MonitorApp extends StatefulWidget {
     required this.equipo,
     required this.estado,
     this.temaInicial,
+    this.ventana,
+    this.minimizada = false,
   });
 
   final Stream<Map<String, Object?>> datos;
@@ -106,6 +111,12 @@ class MonitorApp extends StatefulWidget {
   /// Tema con el que arranca; por omisión MONITOR_TEMA o el guardado en preferencias.
   final TemaElegido? temaInicial;
 
+  /// Canal con el runner; por omisión, el real.
+  final VentanaNativa? ventana;
+
+  /// Arrancó con --minimizada: la ventana no se muestra (queda en la bandeja).
+  final bool minimizada;
+
   @override
   State<MonitorApp> createState() => _MonitorAppEstado();
 }
@@ -119,7 +130,23 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
   final _suscripciones = <StreamSubscription<Object?>>[];
   Timer? _primeraBusqueda, _buscarAct;
 
+  late final VentanaNativa _ventana = widget.ventana ?? VentanaNativa();
+  Timer? _salirDiag;
+
   EstadoApp get _estado => widget.estado;
+
+  /// Diagnóstico: con MONITOR_LOG_VENTANA=ruta anota los cambios de visibilidad.
+  void _anotar(String que) {
+    final ruta = Platform.environment['MONITOR_LOG_VENTANA'];
+    if (ruta != null) File(ruta).writeAsStringSync('${DateTime.now().toIso8601String()} $que\n', mode: FileMode.append);
+  }
+
+  /// Oculta: leer cada 10 s y no dibujar. Visible: cada 2 s.
+  void _visible(bool visible, String motivo) {
+    _estado.oculto = !visible;
+    widget.control.send(visible ? 2000 : 10000);
+    _anotar('${visible ? 'visible' : 'oculta'} ($motivo)');
+  }
 
   @override
   void initState() {
@@ -148,7 +175,13 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
     final aplicarSolo = Platform.environment['MONITOR_ACTUALIZAR_APLICAR'] == '1'; // diagnóstico
     _suscripciones.add(widget.actualizaciones.listen((e) {
       _act.value = e;
-      if (e.fase == 'salir') Future.delayed(const Duration(milliseconds: 300), () => exit(0));
+      // Se sale por el runner (saca el ícono y guarda la posición); si en 3 s sigue viva, se fuerza.
+      if (e.fase == 'salir') {
+        Future.delayed(const Duration(milliseconds: 300), () async {
+          await _ventana.salir();
+          Timer(const Duration(seconds: 3), () => exit(0));
+        });
+      }
       if (e.fase == 'lista' && aplicarSolo) widget.controlAct.send('aplicar');
     }));
     void buscarSiCorresponde() {
@@ -160,15 +193,25 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
       _buscarAct = Timer.periodic(const Duration(hours: 6), (_) => buscarSiCorresponde());
     });
     _ciclo = AppLifecycleListener(
-      onHide: () {
-        _estado.oculto = true;
-        widget.control.send(10000); // minimizada: leer cada 10 s y no dibujar
-      },
-      onShow: () {
-        _estado.oculto = false;
-        widget.control.send(2000);
-      },
+      onHide: () => _visible(false, 'ciclo'),
+      onShow: () => _visible(true, 'ciclo'),
     );
+    // Con --minimizada la ventana nunca se mostró: el motor no avisa onHide, así que se arranca oculta.
+    if (widget.minimizada) _visible(false, 'minimizada');
+    _suscripciones.add(_ventana.eventos.listen((e) {
+      switch (e) {
+        case Cerrada():
+          _visible(false, 'cerrada');
+          avisarPrimerCierre(_ventana);
+        case Mostrada():
+          _visible(true, 'mostrada');
+        case PausarAvisos() || ClicNotificacion():
+          break; // tareas 15 y 16
+      }
+    }));
+    // Diagnóstico: con MONITOR_SALIR_A_LOS=segundos sale por el runner, como «Salir» del menú.
+    final salirA = int.tryParse(Platform.environment['MONITOR_SALIR_A_LOS'] ?? '');
+    if (salirA != null) _salirDiag = Timer(Duration(seconds: salirA), _ventana.salir);
   }
 
   @override
@@ -176,6 +219,7 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
     _ciclo.dispose();
     _primeraBusqueda?.cancel();
     _buscarAct?.cancel();
+    _salirDiag?.cancel();
     for (final s in _suscripciones) {
       s.cancel();
     }

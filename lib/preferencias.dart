@@ -104,6 +104,13 @@ TemaElegido leerTema([AlmacenPref? a]) {
 
 bool guardarTema(TemaElegido t, [AlmacenPref? a]) => (a ?? _almacenApp).escribir('Tema', t.name);
 
+// ---------- Aviso de cerrar ----------
+
+/// Ya se avisó una vez que cerrar la ventana no cierra la app.
+bool leerAvisoCerrar([AlmacenPref? a]) => (a ?? _almacenApp).leer('AvisoCerrar') == '1';
+
+bool guardarAvisoCerrar(bool hecho, [AlmacenPref? a]) => (a ?? _almacenApp).escribir('AvisoCerrar', hecho ? '1' : '0');
+
 // ---------- Avisos ----------
 
 class PrefAvisos {

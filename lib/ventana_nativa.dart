@@ -1,0 +1,98 @@
+// Puente con el runner de Windows (windows/runner/flutter_window.cpp) por el canal 'monitor/ventana'.
+// La ventana, el ícono de la bandeja y las notificaciones viven en C++; Dart les pide cosas y recibe eventos.
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+
+import 'preferencias.dart';
+import 'textos.dart';
+
+/// Lo que avisa el runner.
+sealed class EventoVentana {
+  const EventoVentana();
+}
+
+/// La ventana se ocultó por cerrarla con la X (cada vez: el motor no avisa onHide con SW_HIDE).
+final class Cerrada extends EventoVentana {
+  const Cerrada();
+}
+
+/// Se eligió «Pausar avisos» en el menú del ícono.
+final class PausarAvisos extends EventoVentana {
+  const PausarAvisos();
+}
+
+/// Se tocó una notificación: [boton] es el id del botón, o '' si fue el cuerpo.
+final class ClicNotificacion extends EventoVentana {
+  const ClicNotificacion(this.id, this.boton);
+  final String id, boton;
+}
+
+/// La ventana volvió a mostrarse (desde la bandeja, otra instancia o [VentanaNativa.mostrar]).
+final class Mostrada extends EventoVentana {
+  const Mostrada();
+}
+
+class VentanaNativa {
+  VentanaNativa([this._canal = const MethodChannel('monitor/ventana')]) {
+    _canal.setMethodCallHandler(_recibir);
+  }
+
+  final MethodChannel _canal;
+  final _eventos = StreamController<EventoVentana>.broadcast();
+
+  Stream<EventoVentana> get eventos => _eventos.stream;
+
+  Future<Object?> _recibir(MethodCall c) async {
+    final a = c.arguments is Map ? c.arguments as Map : const {};
+    final evento = switch (c.method) {
+      'cerrada' => const Cerrada(),
+      'pausarAvisos' => const PausarAvisos(),
+      'notificacion' => ClicNotificacion('${a['id'] ?? ''}', '${a['boton'] ?? ''}'),
+      'mostrada' => const Mostrada(),
+      _ => null,
+    };
+    if (evento != null) _eventos.add(evento);
+    return null;
+  }
+
+  /// Llama a C++; si el método todavía no está implementado o falla, devuelve null sin romper nada.
+  Future<Object?> _llamar(String metodo, [Object? argumentos]) async {
+    try {
+      return await _canal.invokeMethod<Object?>(metodo, argumentos);
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
+  Future<void> mostrar() => _llamar('mostrar');
+
+  Future<void> ocultar() => _llamar('ocultar');
+
+  /// Única forma de terminar la app: el runner saca el ícono, guarda la posición y destruye la ventana.
+  Future<void> salir() => _llamar('salir');
+
+  /// [nivel]: '', 'advertencia' o 'critico'.
+  Future<void> bandeja({required String tooltip, String nivel = ''}) => _llamar('bandeja', {'tooltip': tooltip, 'nivel': nivel});
+
+  Future<void> textosBandeja({required String abrir, required String pausar, required String salir}) =>
+      _llamar('textosBandeja', {'abrir': abrir, 'pausar': pausar, 'salir': salir});
+
+  /// [botones]: mapas `{id, texto}`.
+  Future<void> notificar({required String id, required String titulo, required String cuerpo, List<Map<String, String>> botones = const []}) =>
+      _llamar('notificar', {'id': id, 'titulo': titulo, 'cuerpo': cuerpo, 'botones': botones});
+
+  Future<void> globo({required String titulo, required String cuerpo}) => _llamar('globo', {'titulo': titulo, 'cuerpo': cuerpo});
+
+  /// Hay una app en pantalla completa (o una presentación): no conviene molestar.
+  Future<bool> pantallaCompleta() async => await _llamar('pantallaCompleta') == true;
+}
+
+/// La primera vez que se cierra la ventana en esta instalación avisa que la app sigue junto al reloj.
+Future<void> avisarPrimerCierre(VentanaNativa ventana, [AlmacenPref? almacen]) async {
+  if (leerAvisoCerrar(almacen)) return;
+  guardarAvisoCerrar(true, almacen);
+  await ventana.globo(titulo: Tx.sigueFuncionando, cuerpo: '');
+}

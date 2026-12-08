@@ -1,0 +1,114 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:monitor_sistema/preferencias.dart';
+import 'package:monitor_sistema/textos.dart';
+import 'package:monitor_sistema/ventana_nativa.dart';
+
+const _canal = MethodChannel('monitor/ventana');
+
+/// Simula una llamada de C++ a Dart por el canal.
+Future<void> _desdeNativo(String metodo, [Object? argumentos]) async {
+  final mensaje = const StandardMethodCodec().encodeMethodCall(MethodCall(metodo, argumentos));
+  await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.handlePlatformMessage(_canal.name, mensaje, (_) {});
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  final llamadas = <MethodCall>[];
+  Object? Function(MethodCall c)? respuesta;
+
+  setUp(() {
+    llamadas.clear();
+    respuesta = null;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_canal, (c) async {
+      llamadas.add(c);
+      return respuesta?.call(c);
+    });
+  });
+  tearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_canal, null));
+
+  test('traduce las llamadas de C++ a eventos', () async {
+    final v = VentanaNativa();
+    final eventos = <EventoVentana>[];
+    final sub = v.eventos.listen(eventos.add);
+    await _desdeNativo('cerrada');
+    await _desdeNativo('pausarAvisos');
+    await _desdeNativo('notificacion', {'id': 'mem-1', 'boton': 'ignorar'});
+    await _desdeNativo('notificacion', {'id': 'mem-2', 'boton': ''});
+    await _desdeNativo('mostrada');
+    await _desdeNativo('desconocido');
+    await Future<void>.delayed(Duration.zero);
+    await sub.cancel();
+    expect(eventos, hasLength(5));
+    expect(eventos[0], isA<Cerrada>());
+    expect(eventos[1], isA<PausarAvisos>());
+    expect(eventos[2], isA<ClicNotificacion>().having((e) => e.id, 'id', 'mem-1').having((e) => e.boton, 'boton', 'ignorar'));
+    expect(eventos[3], isA<ClicNotificacion>().having((e) => e.id, 'id', 'mem-2').having((e) => e.boton, 'boton', ''));
+    expect(eventos[4], isA<Mostrada>());
+  });
+
+  test('envía notificar con el mapa exacto', () async {
+    final v = VentanaNativa();
+    await v.notificar(id: 'mem-1', titulo: 'Memoria alta', cuerpo: 'chrome.exe · 6,2 GB', botones: const [
+      {'id': 'ver', 'texto': 'Ver'},
+      {'id': 'ignorar', 'texto': 'Ignorar'},
+    ]);
+    expect(llamadas.single.method, 'notificar');
+    expect(llamadas.single.arguments, {
+      'id': 'mem-1',
+      'titulo': 'Memoria alta',
+      'cuerpo': 'chrome.exe · 6,2 GB',
+      'botones': [
+        {'id': 'ver', 'texto': 'Ver'},
+        {'id': 'ignorar', 'texto': 'Ignorar'},
+      ],
+    });
+  });
+
+  test('envía el resto de los métodos con sus argumentos', () async {
+    final v = VentanaNativa();
+    await v.mostrar();
+    await v.ocultar();
+    await v.salir();
+    await v.bandeja(tooltip: 'Monitor', nivel: 'critico');
+    await v.textosBandeja(abrir: 'Abrir', pausar: 'Pausar', salir: 'Salir');
+    await v.globo(titulo: 'Hola', cuerpo: 'Chau');
+    expect(llamadas.map((c) => c.method), ['mostrar', 'ocultar', 'salir', 'bandeja', 'textosBandeja', 'globo']);
+    expect(llamadas[3].arguments, {'tooltip': 'Monitor', 'nivel': 'critico'});
+    expect(llamadas[4].arguments, {'abrir': 'Abrir', 'pausar': 'Pausar', 'salir': 'Salir'});
+    expect(llamadas[5].arguments, {'titulo': 'Hola', 'cuerpo': 'Chau'});
+  });
+
+  test('pantallaCompleta devuelve lo que contesta C++', () async {
+    respuesta = (_) => true;
+    expect(await VentanaNativa().pantallaCompleta(), isTrue);
+    respuesta = (_) => false;
+    expect(await VentanaNativa().pantallaCompleta(), isFalse);
+  });
+
+  test('un método sin implementar en C++ no falla', () async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_canal, null);
+    final v = VentanaNativa();
+    await v.bandeja(tooltip: 'x');
+    await v.globo(titulo: 'x', cuerpo: '');
+    expect(await v.pantallaCompleta(), isFalse);
+  });
+
+  test('un error de C++ no falla', () async {
+    respuesta = (_) => throw PlatformException(code: 'error');
+    final v = VentanaNativa();
+    await v.mostrar();
+    expect(await v.pantallaCompleta(), isFalse);
+  });
+
+  test('el globo de «sigue funcionando» sale una sola vez por instalación', () async {
+    final v = VentanaNativa();
+    final almacen = AlmacenMemoria();
+    expect(leerAvisoCerrar(almacen), isFalse);
+    await avisarPrimerCierre(v, almacen);
+    await avisarPrimerCierre(v, almacen);
+    expect(llamadas.where((c) => c.method == 'globo'), hasLength(1));
+    expect(llamadas.single.arguments, {'titulo': Tx.sigueFuncionando, 'cuerpo': ''});
+    expect(leerAvisoCerrar(almacen), isTrue);
+  });
+}
