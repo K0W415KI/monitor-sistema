@@ -8,9 +8,13 @@ Cada entrada: fecha, decisión, motivo. Las más nuevas arriba.
    [investigación 11](investigacion/11-sin-hwinfo.md)); HWiNFO queda opcional y la app no lo abre sola.
    *Motivo:* pide administrador en cada arranque, es una dependencia externa y la mayoría de sus datos tienen fuente
    nativa.
-2. **Los grados del procesador quedan pendientes de decisión** entre PawnIO opcional y un driver propio (tarea 4.10).
-   *Motivo:* ninguna API de usuario los da; las dos vías piden administrador y la del driver propio depende de la firma
-   de Microsoft, cuyo futuro para proyectos individuales no está claro.
+2. **Los grados del procesador se leen con PawnIO, como opción** (tarea 1.S5). La app no lo empaqueta ni lo instala:
+   si el usuario ya lo tiene, lo usa; si no, ofrece el enlace. Esto precisa la decisión 6 de la v2: «sin dependencias
+   nativas de terceros» significa sin empaquetarlas; usar un componente que el usuario instaló por su cuenta está
+   permitido.
+   *Motivo:* ninguna API de usuario da los grados; un driver propio exige un certificado EV y una cuenta de Partner
+   Center con costo anual, inviable para un proyecto personal sin presupuesto. El driver propio queda como idea
+   (tarea 4.10).
 
 ## 2026-12-08 — Diseño visual
 

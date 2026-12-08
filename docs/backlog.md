@@ -57,6 +57,7 @@ Va antes de las capas de inteligencia, porque son las que consumen estos datos. 
 | 1.S2 | **Presión térmica sin grados:** indicador a partir de «% Performance Limit», potencia y zonas ACPI o WMI del fabricante cuando existan; reemplaza el «freno» de HWiNFO. | [11](investigacion/11-sin-hwinfo.md) | ⬜ |
 | 1.S3 | **HWiNFO pasa a opcional:** la app deja de abrirlo sola (no más avisos de UAC); si el usuario lo tiene abierto, se usa sólo para los grados del procesador. Textos e interfaz para «sin temperatura del procesador». | [11](investigacion/11-sin-hwinfo.md) | ⬜ |
 | 1.S4 | **Verificar en otros equipos:** Energy Meter en Ryzen, temperatura de GPU dedicada (NVIDIA/AMD), NVMe detrás de VMD, temperatura de discos SATA. | [11](investigacion/11-sin-hwinfo.md) | ⬜ |
+| 1.S5 | **Grados del procesador con PawnIO opcional:** detectar si está instalado (registro `HKLM\…\Uninstall\PawnIO`), leer MSR (Intel) y SMN (AMD) por sus IOCTL desde un helper elevado propio, sin empaquetar nada de PawnIO; si no está, mostrar «Instalar PawnIO» con enlace a pawnio.eu. Verificar el ACL de `\Device\PawnIO`, la licencia de los módulos y la convivencia con anticheats. | [11](investigacion/11-sin-hwinfo.md) | ⬜ |
 
 ### 1.B · Capas de inteligencia (1 a 6)
 
@@ -113,4 +114,4 @@ nombra culpables con explicación y confianza, y muestra proyecciones con rango;
 | 4.7 | Modo avanzado con ETW (fallos duros e I/O finos). | [05](investigacion/05-ideas-de-papers.md) |
 | 4.8 | Perfiles de comportamiento por app con clustering diario. | [09](investigacion/09-ranking-atribucion-aprendizaje.md) |
 | 4.9 | Half-Space Trees / Spectral Residual sobre las series del sistema; Matrix Profile offline. | [06](investigacion/06-estadistica-streaming.md) |
-| 4.10 | **Grados del procesador sin HWiNFO** — opción A: PawnIO opcional si el usuario ya lo instaló (helper elevado); opción B: driver propio en C (WDM, un IOCTL de sólo lectura, firmado vía Partner Center). Decisión pendiente del dueño; B espera que Microsoft aclare si la firma por attestation sigue valiendo. | [11](investigacion/11-sin-hwinfo.md) |
+| 4.10 | **Driver propio para los grados del procesador** (WDM en C, un IOCTL de sólo lectura). Descartado por ahora por el costo de la firma (EV + Partner Center); revisar si aparece una vía de firma gratuita para proyectos de código abierto. | [11](investigacion/11-sin-hwinfo.md) |
