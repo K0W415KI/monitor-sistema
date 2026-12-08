@@ -1,0 +1,28 @@
+import 'dart:ui' show FontFeature;
+
+/// Cifras tabulares: los números no «bailan» al cambiar.
+const tabulares = [FontFeature.tabularFigures()];
+
+String f1(num v) => v.toStringAsFixed(1).replaceAll('.', ',');
+
+String gb(num bytes, {int dec = 1}) => '${(bytes / (1 << 30)).toStringAsFixed(dec).replaceAll('.', ',')} GB';
+
+String pct(num v) => '${v.round()} %';
+
+String grados(num v) => '${v.round()} °C';
+
+String vatios(num v) => '${f1(v)} W';
+
+String _dos(int n) => n.toString().padLeft(2, '0');
+
+/// `20 min` o `1 h 05 min`.
+String duracion(Duration d) {
+  final h = d.inHours, m = d.inMinutes % 60;
+  return h > 0 ? '$h h ${_dos(m)} min' : '$m min';
+}
+
+/// `08:42:16`
+String hora(DateTime t) => '${_dos(t.hour)}:${_dos(t.minute)}:${_dos(t.second)}';
+
+/// `08:22`
+String horaCorta(DateTime t) => '${_dos(t.hour)}:${_dos(t.minute)}';
