@@ -102,6 +102,7 @@ abstract final class Tx {
   static const abrirAlmacenamiento = 'Abrir configuración de almacenamiento';
 
   // Barra
+  static const ram = 'RAM';
   static const bateria = 'Batería';
   static String libres(String gb) => '$gb libres';
 
