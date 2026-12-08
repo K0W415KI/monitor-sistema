@@ -44,7 +44,7 @@ Plan: [2026-12-08-interfaz-y-bandeja](superpowers/plans/2026-12-08-interfaz-y-ba
 | 1.4 | Tamaño mínimo (`WM_GETMINMAXINFO` con DPI) y tamaño inicial ajustado a la pantalla. | ✅ |
 | 1.5 | Notificaciones toast con botones (opción B), con globo como fallback. | ✅ |
 | 1.6 | Salida limpia en todos los caminos (actualización, apagado) sin ícono fantasma. | ✅ |
-| 1.7 | Medir el consumo con la ventana oculta (meta ≈ 0 % CPU). Medido el 2026-12-08 con `tool/medir_oculta.ps1` (release, 5 min tras 60 s de calentamiento, 12 núcleos lógicos): CPU medio 0,062 % del total, memoria privada 162 MB, working set 157 MB. Sin datos de HWiNFO en esta medición (perfil de usuario vacío). | ✅ |
+| 1.7 | Medir el consumo con la ventana oculta (meta ≈ 0 % CPU). Medido el 2026-12-08 con `tool/medir_oculta.ps1` (release, 5 min tras 60 s de calentamiento, 12 núcleos lógicos), con la lectura cada 2 s también oculta (spec §9): CPU medio 0,043 % del total (1,55 s de CPU en 300 s), memoria privada 181 MB, working set 175 MB. Sin datos de HWiNFO en esta medición (perfil de usuario vacío). | ✅ |
 
 ### 1.B · Capas de inteligencia (1 a 6)
 
