@@ -55,3 +55,6 @@ app.*.map.json
 
 # Maquetas del brainstorming (locales)
 .superpowers/
+
+# Fuente completa de íconos (15 MB, sólo local; ver tool/subsetear_iconos.ps1)
+tool/fuentes/
