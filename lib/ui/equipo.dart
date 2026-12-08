@@ -1,0 +1,238 @@
+// Vista Equipo de Rendimiento: núcleos, tarjeta gráfica y batería (portadas de la versión 1).
+import 'dart:math' as math;
+
+import 'package:material_ui/material_ui.dart';
+
+import '../formato.dart';
+import '../incidentes.dart';
+import '../modelo.dart';
+import '../paleta.dart';
+import '../reglas.dart';
+import '../textos.dart';
+import 'comunes.dart';
+
+class Equipo extends StatelessWidget {
+  const Equipo({super.key, required this.m, required this.compacto});
+
+  final Muestra m;
+  final bool compacto;
+
+  @override
+  Widget build(BuildContext context) {
+    final g = m.gpu;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(flex: 3, child: _Nucleos(m: m, compacto: compacto)),
+        if (g != null) ...[const SizedBox(width: 10), Expanded(flex: 2, child: _Gpu(g: g))],
+        if (m.tieneBateria) ...[const SizedBox(width: 10), Expanded(flex: 2, child: _Bateria(m: m))],
+      ],
+    );
+  }
+}
+
+/// Barra fina de avance (pista `ln`).
+class _Barra extends StatelessWidget {
+  const _Barra(this.valor, this.color, {this.alto = 5});
+  final double valor;
+  final Color color;
+  final double alto;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        height: alto,
+        decoration: BoxDecoration(color: context.p.ln, borderRadius: BorderRadius.circular(alto)),
+        alignment: Alignment.centerLeft,
+        child: FractionallySizedBox(
+          widthFactor: (valor / 100).clamp(0.02, 1.0).toDouble(),
+          child: Container(decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(alto))),
+        ),
+      );
+}
+
+Color _colorPorTemp(Paleta p, double v) => switch (nivelDe(Metrica.temperatura, v)) {
+      Nivel.critico => p.crit,
+      Nivel.advertencia => p.warn,
+      _ => p.tx,
+    };
+
+class _Nucleos extends StatelessWidget {
+  const _Nucleos({required this.m, required this.compacto});
+  final Muestra m;
+  final bool compacto;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    final temps = m.nucleos.map((n) => n.temp).whereType<double>();
+    final maxT = temps.isEmpty ? null : temps.reduce(math.max);
+    final estado = m.freno
+        ? Pildora(Tx.frenandoPorCalor, nivel: Nivel.critico)
+        : maxT == null
+            ? Pildora(Tx.sinTemperaturas)
+            : switch (nivelDe(Metrica.temperatura, maxT)) {
+                null => Pildora(Tx.sinFrenoTermico),
+                final n => Pildora(textoNivel(n), nivel: n),
+              };
+    final n = m.nucleos.length;
+    final cols = n == 0 ? 1 : (n <= 4 ? math.min(n, 2) : (n <= 10 ? 5 : 6));
+    return Tarjeta(
+      etiqueta: Tx.nucleos,
+      accesorio: estado,
+      child: Expanded(
+        child: GridView(
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: cols, mainAxisSpacing: 6, crossAxisSpacing: 6, mainAxisExtent: compacto ? 56 : 70),
+          children: [
+            for (final c in m.nucleos)
+              Container(
+                padding: const EdgeInsets.fromLTRB(8, 5, 8, 5),
+                decoration: BoxDecoration(color: p.s2, border: Border.all(color: p.ln), borderRadius: BorderRadius.circular(8)),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Row(children: [
+                      Expanded(child: Text(c.nombre, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.t2, fontSize: 11))),
+                      if (c.uso != null) Text(pct(c.uso!), style: TextStyle(color: p.t2, fontSize: 11, fontFeatures: tabulares)),
+                    ]),
+                    Text(c.temp == null ? sinDato : '${c.temp!.round()}°',
+                        style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            color: c.temp == null ? p.t3 : _colorPorTemp(p, c.temp!),
+                            fontFeatures: tabulares)),
+                    _Barra(c.uso ?? 0, (c.uso ?? 0) >= 85 ? p.crit : ((c.uso ?? 0) >= 60 ? p.warn : p.chart), alto: 4),
+                    if (!compacto)
+                      Text(c.ghz == null ? ' ' : '${f1(c.ghz!)} GHz', style: TextStyle(color: p.t3, fontSize: 11, fontFeatures: tabulares)),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Gpu extends StatelessWidget {
+  const _Gpu({required this.g});
+  final Gpu g;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    final t = g.temp;
+    // Sólo se avisa cuando hay freno: en una tarjeta angosta no cabe un rótulo de estado normal.
+    final estado = g.freno ? Pildora(Tx.frenandoPorCalor, nivel: Nivel.critico) : null;
+    final carga = g.carga ?? 0;
+    final mem = g.memTotalMB;
+    return Tarjeta(
+      etiqueta: Tx.tarjetaGrafica,
+      accesorio: estado,
+      child: Expanded(
+        child: SingleChildScrollView(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text(g.nombre, style: TextStyle(color: p.t2, fontSize: 12), maxLines: 1, overflow: TextOverflow.ellipsis),
+            const SizedBox(height: 6),
+            Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              Valor(g.carga == null ? sinDato : g.carga!.round().toString(), uPct, tam: 24),
+              const Spacer(),
+              if (t != null) Valor(t.round().toString(), uGrados, tam: 18, color: _colorPorTemp(p, t)),
+            ]),
+            const SizedBox(height: 6),
+            _Barra(carga, carga >= 85 ? p.crit : (carga >= 60 ? p.warn : p.chart)),
+            const SizedBox(height: 4),
+            FilaDato(Tx.puntoCaliente, g.caliente == null ? sinDato : grados(g.caliente!)),
+            FilaDato(Tx.potencia, g.potencia == null ? sinDato : vatios(g.potencia!)),
+            FilaDato(
+                Tx.memoria,
+                g.memUsadaMB == null
+                    ? sinDato
+                    : mem == null
+                        ? gb(g.memUsadaMB! * (1 << 20))
+                        : Tx.usadoDeTotal(f1(g.memUsadaMB! / 1024), gb(mem * (1 << 20)))),
+            FilaDato(Tx.reloj, g.relojMHz == null ? sinDato : '${g.relojMHz!.round()} $uMhz'),
+            FilaDato(
+                Tx.ventilador,
+                g.ventiladorRpm == null
+                    ? sinDato
+                    : g.ventiladorRpm! < 1
+                        ? Tx.detenido
+                        : '${g.ventiladorRpm!.round()} $uRpm'),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+class _Bateria extends StatelessWidget {
+  const _Bateria({required this.m});
+  final Muestra m;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    final pc = m.batPct.toDouble();
+    final col = pc < 20 ? p.crit : (pc < 40 ? p.warn : p.ok);
+    final estado = !m.enchufada
+        ? Pildora(Tx.descargando, nivel: Nivel.advertencia)
+        : Pildora(pc >= 100 ? Tx.enchufada : Tx.cargando);
+    final llena = (m.batWh != null && pc > 0) ? m.batWh! / (pc / 100) : null;
+    final diseno = (llena != null && m.batDesgaste != null && m.batDesgaste! < 100) ? llena / (1 - m.batDesgaste! / 100) : null;
+    final tasa = m.enchufada ? m.batTasaCarga : m.batTasaDescarga;
+    final leyenda = !m.enchufada && m.batSeg > 0 ? duracion(Duration(seconds: m.batSeg)) : (pc >= 100 ? Tx.completa : Tx.cargando.toLowerCase());
+    return Tarjeta(
+      etiqueta: Tx.bateria,
+      accesorio: estado,
+      child: Expanded(
+        child: SingleChildScrollView(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Center(
+              child: SizedBox(
+                width: 92,
+                height: 92,
+                child: CustomPaint(
+                  painter: _Anillo(pc / 100, col, p.ln),
+                  child: Center(
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      Valor(pc.round().toString(), uPct, tam: 20),
+                      Text(leyenda, style: TextStyle(color: p.t2, fontSize: 11)),
+                    ]),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            FilaDato(m.enchufada ? (pc >= 100 ? Tx.carga : Tx.cargando) : Tx.consumo, tasa == null ? sinDato : vatios(tasa)),
+            FilaDato(Tx.capacidad, llena == null ? sinDato : diseno == null ? '${f1(llena)} $uWh' : '${f1(llena)} / ${diseno.round()} $uWh'),
+            FilaDato(Tx.salud, m.batDesgaste == null ? sinDato : pct(100 - m.batDesgaste!),
+                color: m.batDesgaste != null && m.batDesgaste! > 30 ? p.warn : null),
+            FilaDato(Tx.desgaste, m.batDesgaste == null ? sinDato : '${f1(m.batDesgaste!)} $uPct'),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+class _Anillo extends CustomPainter {
+  _Anillo(this.f, this.color, this.pista);
+  final double f;
+  final Color color, pista;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final r = Rect.fromLTWH(4, 4, size.width - 8, size.height - 8);
+    final base = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 7
+      ..strokeCap = StrokeCap.round;
+    canvas.drawArc(r, 0, math.pi * 2, false, base..color = pista);
+    canvas.drawArc(r, -math.pi / 2, math.pi * 2 * f.clamp(0.0, 1.0), false, base..color = color);
+  }
+
+  @override
+  bool shouldRepaint(_Anillo o) => o.f != f || o.color != color || o.pista != pista;
+}

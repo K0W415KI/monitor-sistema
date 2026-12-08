@@ -13,12 +13,6 @@ import '../textos.dart';
 import 'comunes.dart';
 import 'marco.dart';
 
-String _textoNivel(Nivel n) => switch (n) {
-      Nivel.info => Tx.info,
-      Nivel.advertencia => Tx.advertencia,
-      Nivel.critico => Tx.critico,
-    };
-
 class Resumen extends StatelessWidget {
   const Resumen({super.key, required this.estado, required this.anim, this.onAbrirHwinfo});
 
@@ -84,7 +78,7 @@ class _Franja extends StatelessWidget {
       decoration: BoxDecoration(color: p.s1, border: Border.all(color: p.bordeAviso), borderRadius: BorderRadius.circular(10)),
       child: Row(
         children: [
-          Pildora(_textoNivel(inc.nivel), nivel: inc.nivel),
+          Pildora(textoNivel(inc.nivel), nivel: inc.nivel),
           const SizedBox(width: 12),
           Expanded(
             child: Text(aviso, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: p.tx)),

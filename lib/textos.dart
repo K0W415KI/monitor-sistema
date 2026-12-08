@@ -46,6 +46,29 @@ abstract final class Tx {
 
   // Rendimiento
   static const incidentes = 'Incidentes';
+  static String incidentesN(int n) => 'Incidentes ($n)';
+  static const sinIncidentes = 'Sin incidentes en este momento';
+  static const proceso = 'Proceso';
+  static const consumo = 'Consumo';
+  static const papel = 'Papel';
+  static const ultimaHora = 'Última hora';
+  static String procesosN(int n) => '$n procesos';
+  static const frenandoPorCalor = 'Frenando por calor';
+  static const sinFrenoTermico = 'Sin freno térmico';
+  static const sinTemperaturas = 'Sin temperaturas';
+  static const nucleos = 'Núcleos';
+  static const puntoCaliente = 'Punto caliente';
+  static const reloj = 'Reloj';
+  static const ventilador = 'Ventilador';
+  static const detenido = 'detenido';
+  static String usadoDeTotal(String u, String t) => '$u de $t';
+  static const descargando = 'Descargando';
+  static const enchufada = 'Enchufada';
+  static const cargando = 'Cargando';
+  static const completa = 'completa';
+  static const carga = 'Carga';
+  static const capacidad = 'Capacidad';
+  static const desgaste = 'Desgaste';
   static const procesos = 'Procesos';
   static const equipo = 'Equipo';
   static const tarjetaGrafica = 'Tarjeta gráfica';

@@ -4,7 +4,10 @@ import 'dart:ui' show FontFeature;
 const tabulares = [FontFeature.tabularFigures()];
 
 /// Unidades y separador de las cifras (formato, no prosa).
-const uPct = '%', uGrados = '°C', uVatios = 'W', sepPunto = ' · ';
+const uPct = '%', uGrados = '°C', uVatios = 'W', uMhz = 'MHz', uRpm = 'RPM', uWh = 'Wh', sepPunto = ' · ';
+
+/// Valor ausente en tablas y filas de datos.
+const sinDato = '—';
 
 String f1(num v) => v.toStringAsFixed(1).replaceAll('.', ',');
 

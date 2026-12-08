@@ -86,6 +86,55 @@ class Pildora extends StatelessWidget {
   }
 }
 
+/// Texto del nivel (Información / Advertencia / Crítico).
+String textoNivel(Nivel n) => switch (n) {
+      Nivel.info => Tx.info,
+      Nivel.advertencia => Tx.advertencia,
+      Nivel.critico => Tx.critico,
+    };
+
+/// Selector segmentado (.seg): una opción activa entre varias.
+class Segmentado<T> extends StatelessWidget {
+  const Segmentado({super.key, required this.opciones, required this.valor, required this.onCambio});
+
+  final List<(T, String)> opciones;
+  final T valor;
+  final ValueChanged<T> onCambio;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    return Container(
+      padding: const EdgeInsets.all(2),
+      decoration: BoxDecoration(border: Border.all(color: p.ln), borderRadius: BorderRadius.circular(8)),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < opciones.length; i++) ...[
+            if (i > 0) const SizedBox(width: 2),
+            MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => onCambio(opciones[i].$1),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: opciones[i].$1 == valor ? p.s2 : null,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(opciones[i].$2,
+                      style: TextStyle(fontSize: 11, color: opciones[i].$1 == valor ? p.tx : p.t2)),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 enum TipoBoton { principal, secundario, peligro }
 
 class Boton extends StatefulWidget {
@@ -231,11 +280,19 @@ class TablaPaginada extends StatefulWidget {
     required this.columnas,
     required this.filas,
     this.derecha = const {},
+    this.alTocarCabecera,
+    this.orden,
   });
 
   final List<String> columnas;
   final List<List<Widget>> filas;
   final Set<int> derecha;
+
+  /// Si se da, los encabezados se pueden tocar (para ordenar).
+  final ValueChanged<int>? alTocarCabecera;
+
+  /// Columna ordenada y sentido (true = descendente), para la flecha del encabezado.
+  final (int, bool)? orden;
 
   @override
   State<TablaPaginada> createState() => _TablaPaginadaEstado();
@@ -267,6 +324,27 @@ class _TablaPaginadaEstado extends State<TablaPaginada> {
     );
   }
 
+  Widget _titulo(Paleta p, int i) {
+    final o = widget.orden;
+    final flecha = o != null && o.$1 == i ? (o.$2 ? ' ↓' : ' ↑') : '';
+    final titulo = '${widget.columnas[i].toUpperCase()}$flecha';
+    final t = Text(titulo,
+        overflow: TextOverflow.ellipsis,
+        maxLines: 1,
+        softWrap: false,
+        style: TextStyle(
+            fontSize: 10,
+            letterSpacing: 0.8,
+            fontWeight: FontWeight.w600,
+            color: o != null && o.$1 == i ? p.tx : p.t3));
+    final tocar = widget.alTocarCabecera;
+    if (tocar == null) return t;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => tocar(i), child: t),
+    );
+  }
+
   @override
   void didUpdateWidget(TablaPaginada anterior) {
     super.didUpdateWidget(anterior);
@@ -293,13 +371,7 @@ class _TablaPaginadaEstado extends State<TablaPaginada> {
       final hasta = todas ? n : (desde + porPagina).clamp(0, n);
       final restantes = n - hasta;
       final cabecera = [
-        for (var i = 0; i < widget.columnas.length; i++)
-          Text(widget.columnas[i].toUpperCase(),
-              overflow: TextOverflow.ellipsis,
-              maxLines: 1,
-              softWrap: false,
-              style: TextStyle(
-                  fontSize: 10, letterSpacing: 0.8, fontWeight: FontWeight.w600, color: p.t3)),
+        for (var i = 0; i < widget.columnas.length; i++) _titulo(p, i),
       ];
       final estilo = TextStyle(fontSize: 12, color: p.t2, fontFeatures: tabulares);
       return DefaultTextStyle.merge(
