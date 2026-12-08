@@ -19,9 +19,11 @@ int fnv1a64(String s) {
 /// 8 dígitos hexadecimales: los 64 bits se pliegan en 32.
 String hex8(int h) => (((h >>> 32) ^ h) & 0xFFFFFFFF).toRadixString(16).padLeft(8, '0');
 
+final _prohibidos = RegExp(r'[\\:|]');
+
 /// Identidad estable de una app: imagen en minúsculas + huella de la ruta (sin `\` ni `:`).
 String claveApp(String imagen, String? ruta) {
-  final img = imagen.toLowerCase().replaceAll(RegExp(r'[\\:|]'), '_');
+  final img = imagen.toLowerCase().replaceAll(_prohibidos, '_');
   return '$img|${hex8(fnv1a64((ruta ?? '').toLowerCase()))}';
 }
 
@@ -43,20 +45,18 @@ class _Grupo {
 }
 
 class Agrupador {
-  Agrupador({String? Function(int pid) rutaDe = rutaImagen, required this.nucleos, DateTime Function() reloj = DateTime.now})
-      : _rutaDe = rutaDe,
-        _reloj = reloj;
+  Agrupador({this.rutaDe = rutaImagen, required this.nucleos, this.reloj = DateTime.now});
 
-  final String? Function(int pid) _rutaDe;
+  final String? Function(int pid) rutaDe;
   final int nucleos;
-  final DateTime Function() _reloj;
+  final DateTime Function() reloj;
   final _vivos = <(int, int), _Vivo>{};
 
   /// Procesos con identidad conocida (ruta y contadores): se purga con los que desaparecen.
   int get tamCache => _vivos.length;
 
   (List<App>, List<EventoProc>) agrupar(List<Proc> procs, Duration dt, {int? pidPrimerPlano}) {
-    final ahora = _reloj();
+    final ahora = reloj();
     final seg = dt.inMicroseconds / 1e6, dt100 = dt.inMicroseconds * 10;
     final grupos = <String, _Grupo>{};
     final porPid = <int, Proc>{};
@@ -72,7 +72,7 @@ class Agrupador {
       final io = p.ioLeido + p.ioEscrito + p.ioOtro;
       var dCpu = 0, dDuros = 0, dBlandos = 0, dIo = 0;
       if (v == null) {
-        v = _Vivo(claveApp(p.nombre, _rutaDe(p.pid)), ahora, p.creado, p.cpu100ns, p.fallosDuros, p.fallos, io, p.privados);
+        v = _Vivo(claveApp(p.nombre, rutaDe(p.pid)), ahora, p.creado, p.cpu100ns, p.fallosDuros, p.fallos, io, p.privados);
         _vivos[id] = v;
       } else {
         // Mismo (pid, creado) en el tick anterior: recién ahí hay delta; nunca negativo.

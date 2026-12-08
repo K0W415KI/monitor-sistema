@@ -116,7 +116,10 @@ void main() {
   });
 
   test('nativo: procesos() devuelve el propio PID con creado y privados', () {
-    final yo = procesos().firstWhere((p) => p.pid == pid);
+    final todos = procesos();
+    final yo = todos.firstWhere((p) => p.pid == pid);
+    expect(yo.ppid == 0 || todos.any((p) => p.pid == yo.ppid), isTrue);
+    expect(yo.fallos, greaterThanOrEqualTo(yo.fallosDuros));
     expect(yo.creado, greaterThan(0));
     expect(yo.privados, greaterThan(0));
     expect(yo.ppid, greaterThan(0));
