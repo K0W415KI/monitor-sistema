@@ -16,5 +16,6 @@ int main() {
   TAM(PDH_FMT_COUNTERVALUE_ITEM_W);
   CAMPO(PDH_FMT_COUNTERVALUE_ITEM_W, szName);
   CAMPO(PDH_FMT_COUNTERVALUE_ITEM_W, FmtValue);
+  printf("PDH_FMT_COUNTERVALUE_ITEM_W.FmtValue.doubleValue=%zu\n", offsetof(PDH_FMT_COUNTERVALUE_ITEM_W, FmtValue) + offsetof(PDH_FMT_COUNTERVALUE, doubleValue));
   return 0;
 }

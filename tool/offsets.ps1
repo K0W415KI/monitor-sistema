@@ -1,5 +1,5 @@
 # Compila y corre tool/offsets/offsets.cpp con el SDK de Windows instalado (sin elevación).
-# Uso: powershell -File tool/offsets.ps1
+# Uso: powershell -ExecutionPolicy Bypass -File tool/offsets.ps1
 $ErrorActionPreference = 'Stop'
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
 if (-not (Test-Path $vswhere)) { throw 'No se encontró vswhere.exe: instalar Visual Studio con la carga de trabajo de C++.' }

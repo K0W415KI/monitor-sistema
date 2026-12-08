@@ -34,6 +34,25 @@ void main() {
     expect([l.perfPct, l.mhzEfectivo, l.potenciaCpuW, l.zonaTermicaC, l.cola], everyElement(isNull));
   });
 
+  test('CStatus 0 y 1 (datos nuevos) son válidos; el resto no', () {
+    expect([estadoPdhValido(0), estadoPdhValido(1)], everyElement(isTrue));
+    expect([estadoPdhValido(2), estadoPdhValido(0x80000000), estadoPdhValido(-1)], everyElement(isFalse));
+  });
+
+  test('flags no finito da null y no lanza', () {
+    expect(leerPdh(_FalsaPdh({RutasPdh.flags: double.nan}, {})).limiteFlags, isNull);
+    expect(leerPdh(_FalsaPdh({RutasPdh.flags: double.infinity}, {})).limiteFlags, isNull);
+  });
+
+  test('Pdh real: cerrar es idempotente y luego no lee', () {
+    final p = Pdh(RutasPdh.todas)..recolectar();
+    p.cerrar();
+    p.cerrar();
+    expect(p.valor(RutasPdh.perf), isNull);
+    expect(p.instancias(RutasPdh.energia), isEmpty);
+    p.recolectar();
+  }, tags: ['nativo']);
+
   test('Pdh real con Windows en español', () {
     final p = Pdh(RutasPdh.todas)..recolectar();
     sleep(const Duration(seconds: 1));

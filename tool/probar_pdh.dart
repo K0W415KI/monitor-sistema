@@ -8,8 +8,8 @@ void main() {
   sleep(const Duration(seconds: 1));
   p.recolectar();
   final l = leerPdh(p);
-  print('potenciaCpuW=${l.potenciaCpuW} mhzEfectivo=${l.mhzEfectivo} perf=${l.perfPct} limite=${l.limiteRendPct} flags=${l.limiteFlags} '
+  stdout.writeln('potenciaCpuW=${l.potenciaCpuW} mhzEfectivo=${l.mhzEfectivo} perf=${l.perfPct} limite=${l.limiteRendPct} flags=${l.limiteFlags} '
       'cola=${l.cola} zonaC=${l.zonaTermicaC} pagLeidas=${l.paginasLeidasSeg} transicion=${l.fallosTransicionSeg}');
-  print('instancias energia: ${p.instancias(RutasPdh.energia)}');
+  stdout.writeln('instancias energia: ${p.instancias(RutasPdh.energia)}');
   p.cerrar();
 }
