@@ -4,7 +4,7 @@ import 'dart:ui' show FontFeature;
 const tabulares = [FontFeature.tabularFigures()];
 
 /// Unidades y separador de las cifras (formato, no prosa).
-const uPct = '%', uGrados = '°C', uVatios = 'W', uMhz = 'MHz', uRpm = 'RPM', uWh = 'Wh', sepPunto = ' · ';
+const uPct = '%', uGrados = '°C', uVatios = 'W', uMhz = 'MHz', uRpm = 'RPM', uWh = 'Wh', uGb = 'GB', uTb = 'TB', sepPunto = ' · ';
 
 /// Valor ausente en tablas y filas de datos.
 const sinDato = '—';

@@ -127,6 +127,14 @@ abstract final class Tx {
   static const latencia = 'Latencia';
   static const salud = 'Salud';
   static const abrirAlmacenamiento = 'Abrir configuración de almacenamiento';
+  static String deTotalUsado(String total, String pct) => 'de $total · $pct usado';
+  static String escritos(String tb) => '$tb escritos';
+  static const unidades = 'Unidades';
+  static const uso = 'Uso';
+  static const saludCorrecta = 'Correcto';
+  static const saludRevisar = 'Revisar';
+  static const sinDiscos = 'No se encontraron discos';
+  static const sinUnidad = 'sin unidad en Windows';
 
   // Barra
   static const ram = 'RAM';

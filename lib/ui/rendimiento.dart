@@ -167,7 +167,7 @@ class _Incidentes extends StatelessWidget {
             const SizedBox(width: 10),
             Text(desde, maxLines: 1, style: TextStyle(fontSize: 12, color: p.t2, fontFeatures: tabulares)),
             const Spacer(),
-            Text(Tx.confianza(_textoConfianza(inc.confianza)), style: TextStyle(fontSize: 11, color: p.t3)),
+            Text(Tx.confianza(textoConfianza(inc.confianza)), style: TextStyle(fontSize: 11, color: p.t3)),
           ],
         ),
         const SizedBox(height: 10),
@@ -179,7 +179,7 @@ class _Incidentes extends StatelessWidget {
   }
 }
 
-String _textoConfianza(Confianza c) => switch (c) {
+String textoConfianza(Confianza c) => switch (c) {
       Confianza.alta => Tx.alta,
       Confianza.media => Tx.media,
       Confianza.baja => Tx.baja,
