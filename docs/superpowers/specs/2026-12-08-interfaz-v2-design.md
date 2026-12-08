@@ -1,6 +1,6 @@
 # Diseño de la interfaz de la versión 2
 
-**Fecha:** 2026-12-08 · **Estado:** borrador para aprobación · **Backlog:** tareas 0.1 a 0.7
+**Fecha:** 2026-12-08 · **Estado:** aprobado por el dueño el 2026-12-08 · **Backlog:** tareas 0.1 a 0.7
 
 Este documento fija cómo se ve y cómo se comporta la ventana de la versión 2. Cubre todas las tandas del
 [backlog](../../backlog.md), aunque se construya por partes: la tanda 1 construye la estructura, la barra, el Resumen,

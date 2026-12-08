@@ -16,6 +16,11 @@ Detalle completo en el [documento de diseño](superpowers/specs/2026-12-08-inter
    *Motivo:* el dueño la usa de día y de noche, de pasada, y quiere una herramienta técnica con grises neutros y color
    sólo cuando algo pide atención. Las advertencias van en naranja para no confundirse con el amarillo principal.
 
+6. **No se publica ninguna versión hasta terminar la tanda 1.**
+   *Motivo:* la v1 se actualiza sola con Velopack; una versión intermedia mostraría la ventana nueva a medio terminar.
+
+7. **El documento de diseño queda aprobado** y manda sobre el backlog si alguna vez difieren.
+
 ## 2026-12-08 — Rumbo de la versión 2
 
 1. **La app detecta y recomienda; el usuario decide.** Nunca cierra, pausa ni limpia nada por su cuenta.

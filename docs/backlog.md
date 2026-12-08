@@ -20,7 +20,7 @@ Diseñar desde ya la ventana entera pensando en todas las tandas, aunque se cons
 | 0.4 | Proyecciones con incertidumbre (banda p10–p90, quantile dotplot). [07](investigacion/07-proyeccion.md) | ✅ |
 | 0.5 | Pantalla de disco: mapa del espacio, categorías limpiables, vista previa antes de borrar. [03](investigacion/03-disco.md) | ✅ |
 | 0.6 | Notificación de Windows y menú de la bandeja (descritos en el documento, sin maqueta: controles nativos). [04](investigacion/04-bandeja-y-notificaciones.md) | ✅ |
-| 0.7 | [Documento de diseño](superpowers/specs/2026-12-08-interfaz-v2-design.md) aprobado por el dueño. | 🟨 |
+| 0.7 | [Documento de diseño](superpowers/specs/2026-12-08-interfaz-v2-design.md) aprobado por el dueño. | ✅ |
 | 0.8 | Paleta «Grafito y amarillo» con tema oscuro y claro; el tema sigue al de Windows. | ✅ |
 | 0.9 | Regla de textos: español neutro, sin voseo, avisos «qué pasa · dato concreto». | ✅ |
 
