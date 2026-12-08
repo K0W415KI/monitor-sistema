@@ -24,6 +24,13 @@ La próxima versión suma una capa de inteligencia (detecta sobrecargas, nombra 
 procesos que decide el usuario, análisis y limpieza de disco, y una ventana nueva que vive en la bandeja. El plan, las
 decisiones y la investigación que lo sostiene están en [`docs/`](docs/README.md).
 
+### Uso
+
+- Al cerrar la ventana, la app sigue funcionando junto al reloj. Con clic derecho en su ícono se elige **Abrir**,
+  **Pausar avisos 1 h** o **Salir**.
+- El tema (claro u oscuro) sigue al de Windows por defecto; se puede fijar en *Ajustes → Apariencia* de la app.
+- Cada notificación incluye el botón **Ver detalles**, que abre la ventana en el incidente correspondiente.
+
 ## Instalar
 
 Bajar `MonitorDelSistema-win-Setup.exe` del último [release](../../releases) y ejecutarlo. Crea accesos directos

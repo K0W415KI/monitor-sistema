@@ -31,18 +31,20 @@ la ventana y seguir vigilando con la app minimizada.
 
 ### 1.A · Interfaz y bandeja
 
+Plan: [2026-12-08-interfaz-y-bandeja](superpowers/plans/2026-12-08-interfaz-y-bandeja.md). Pendiente de revisión manual del dueño: notebook 1366×768 a 150 %, reinicio real de Explorer, toast real con la app instalada, Asistente de concentración / No molestar, pantalla completa, `NIM_ADD` al iniciar sesión, actualización real con Velopack y revisión visual del ícono, menú y tooltip de la bandeja.
+
 | # | Tarea | Estado |
 |---|---|---|
-| 1.1 | Nuevo layout sin scroll según el [documento de diseño](superpowers/specs/2026-12-08-interfaz-v2-design.md): estructura, barra inferior, Resumen, Historial, Ajustes. | ⬜ |
-| 1.1b | Tokens de la paleta en los dos temas (reemplazan la clase `T` de `tema.dart`) y cambio de tema en vivo siguiendo a Windows. | ⬜ |
-| 1.1c | Fuente Material Symbols Rounded como asset, con subconjunto de glifos. | ⬜ |
-| 1.1d | Todos los textos en un solo archivo, reescritos en español neutro (migrar el voseo de la v1). | ⬜ |
-| 1.2 | Cerrar = ocultar en la bandeja; menú Abrir / Salir; reaparece si Explorer se reinicia. | ⬜ |
-| 1.3 | Instancia única (mutex + traer la ventana existente al frente). | ⬜ |
-| 1.4 | Tamaño mínimo (`WM_GETMINMAXINFO` con DPI) y tamaño inicial ajustado a la pantalla. | ⬜ |
-| 1.5 | Notificaciones toast con botones (opción B), con globo como fallback. | ⬜ |
-| 1.6 | Salida limpia en todos los caminos (actualización, apagado) sin ícono fantasma. | ⬜ |
-| 1.7 | Medir el consumo con la ventana oculta (meta ≈ 0 % CPU). | ⬜ |
+| 1.1 | Nuevo layout sin scroll según el [documento de diseño](superpowers/specs/2026-12-08-interfaz-v2-design.md): estructura, barra inferior, Resumen, Historial, Ajustes. | ✅ |
+| 1.1b | Tokens de la paleta en los dos temas (reemplazan la clase `T` de `tema.dart`) y cambio de tema en vivo siguiendo a Windows. | ✅ |
+| 1.1c | Fuente Material Symbols Rounded como asset, con subconjunto de glifos. | ✅ |
+| 1.1d | Todos los textos en un solo archivo, reescritos en español neutro (migrar el voseo de la v1). | ✅ |
+| 1.2 | Cerrar = ocultar en la bandeja; menú Abrir / Salir; reaparece si Explorer se reinicia. | ✅ |
+| 1.3 | Instancia única (mutex + traer la ventana existente al frente). | ✅ |
+| 1.4 | Tamaño mínimo (`WM_GETMINMAXINFO` con DPI) y tamaño inicial ajustado a la pantalla. | ✅ |
+| 1.5 | Notificaciones toast con botones (opción B), con globo como fallback. | ✅ |
+| 1.6 | Salida limpia en todos los caminos (actualización, apagado) sin ícono fantasma. | ✅ |
+| 1.7 | Medir el consumo con la ventana oculta (meta ≈ 0 % CPU). Medido el 2026-12-08 con `tool/medir_oculta.ps1` (release, 5 min tras 60 s de calentamiento, 12 núcleos lógicos): CPU medio 0,062 % del total, memoria privada 162 MB, working set 157 MB. Sin datos de HWiNFO en esta medición (perfil de usuario vacío). | ✅ |
 
 ### 1.B · Capas de inteligencia (1 a 6)
 
