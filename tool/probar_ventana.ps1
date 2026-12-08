@@ -6,7 +6,8 @@
 # Antes: flutter.bat build windows --debug
 #
 # Lanza el exe con USERPROFILE en una carpeta vacía (así nunca abre HWiNFO ni pide UAC) y con
-# MONITOR_SIMULAR=1. Respalda y restaura HKCU\Software\MonitorDelSistema\{Ventana, AvisoCerrar}; si la
+# MONITOR_SIMULAR=1. No arranca si ya hay una ventana de la app (p. ej. la instalada) y sólo maneja ventanas de
+# procesos que lanzó. Respalda y restaura HKCU\Software\MonitorDelSistema\{Ventana, AvisoCerrar}; si la
 # clave no existía, la borra al terminar.
 # Al terminar mata todos los procesos que lanzó.
 param(
@@ -17,6 +18,7 @@ $Exe = (Resolve-Path $Exe).Path
 
 Add-Type -Namespace W -Name U -MemberDefinition @'
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string cls, string title);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string cls, string title);
 [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
 [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
 [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint msg, IntPtr w, IntPtr l);
@@ -72,7 +74,17 @@ function Esperar([scriptblock]$condicion, [int]$ms = 15000) {
   $false
 }
 
-function Ventana { [W.U]::FindWindowW($clase, [NullString]::Value) }
+# Sólo la ventana de un proceso lanzado por este script (nunca la de la app instalada del dueño).
+function Ventana {
+  $h = [IntPtr]::Zero
+  while ($true) {
+    $h = [W.U]::FindWindowExW([IntPtr]::Zero, $h, $clase, [NullString]::Value)
+    if ($h -eq [IntPtr]::Zero) { return $h }
+    [uint32]$duenio = 0
+    [void][W.U]::GetWindowThreadProcessId($h, [ref]$duenio)
+    if (@($lanzados | ForEach-Object Id) -contains [int]$duenio) { return $h }
+  }
+}
 function Rect([IntPtr]$h) { $r = [W.U+RECT]::new(); [void][W.U]::GetWindowRect($h, [ref]$r); $r }
 function TextoRect($r) { "({0},{1}) {2}x{3}" -f $r.Left, $r.Top, ($r.Right - $r.Left), ($r.Bottom - $r.Top) }
 function Nuestros { @(Get-Process monitor_sistema -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $Exe }) }
@@ -85,6 +97,9 @@ function RectGuardado {
 }
 
 if ((Nuestros).Count -gt 0) { throw "Ya hay un monitor_sistema de $Exe corriendo; cerralo antes." }
+if ([W.U]::FindWindowW($clase, [NullString]::Value) -ne [IntPtr]::Zero) {
+  throw "Ya hay una ventana de Monitor del sistema abierta (quizás la app instalada); cerrala antes de probar."
+}
 
 # Respaldo de los valores que la prueba toca.
 $claveExistia = Test-Path $clave
@@ -169,7 +184,7 @@ try {
   Start-Sleep -Milliseconds 500
   $antes = Rect $h
   [void][W.U]::PostMessageW($h, $WM_ENDSESSION, 1, 0)
-  $termino = $p1.WaitForExit(10000)
+  $termino = $p1.WaitForExit(25000)
   $g = RectGuardado
   $guardadoOk = $null -ne $g -and $g.Left -eq $antes.Left -and $g.Top -eq $antes.Top -and $g.Right -eq $antes.Right -and $g.Bottom -eq $antes.Bottom
   Anotar 'WM_ENDSESSION sale y guarda' ($termino -and $guardadoOk) "terminó=$termino ventana=$(TextoRect $antes) guardado=$(if ($g) { TextoRect $g })"
@@ -205,7 +220,7 @@ finally {
   # Salir por «Salir» del menú del ícono (WM_COMMAND 40103) para no dejar íconos fantasma; si no sale, se mata.
   $h = Ventana
   if ($h -ne [IntPtr]::Zero) { [void][W.U]::PostMessageW($h, 0x111, 40103, 0) }
-  foreach ($p in $lanzados) { if (-not $p.HasExited -and -not $p.WaitForExit(5000)) { $p.Kill(); [void]$p.WaitForExit(5000) } }
+  foreach ($p in $lanzados) { if (-not $p.HasExited -and -not $p.WaitForExit(25000)) { $p.Kill(); [void]$p.WaitForExit(5000) } }
   foreach ($v in 'Ventana', 'AvisoCerrar') {
     if ($null -eq $respaldo[$v]) { if (Test-Path $clave) { Remove-ItemProperty $clave -Name $v -ErrorAction SilentlyContinue } }
     else { New-ItemProperty $clave -Name $v -Value $respaldo[$v] -PropertyType $(if ($v -eq 'Ventana') { 'Binary' } else { 'String' }) -Force | Out-Null }

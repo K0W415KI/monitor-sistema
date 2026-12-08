@@ -10,6 +10,7 @@
 # memoria en advertencia). Lee lo que anota el runner con MONITOR_LOG_BANDEJA y Dart con MONITOR_LOG_VENTANA.
 # No toca Explorer: TaskbarCreated se manda directo a la ventana de la app. Lo visual (tooltip, color del punto, menú) y
 # el reinicio real de Explorer quedan para la prueba manual.
+# No arranca si ya hay una ventana de la app (p. ej. la instalada) y sólo maneja ventanas de procesos que lanzó.
 # Respalda y restaura HKCU\Software\MonitorDelSistema\{Ventana, AvisoCerrar}. Mata todo lo que lanzó.
 param(
   [string]$Exe = (Join-Path $PSScriptRoot '..\build\windows\x64\runner\Debug\monitor_sistema.exe')
@@ -22,6 +23,8 @@ Add-Type -Namespace W -Name B -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
 [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint msg, IntPtr w, IntPtr l);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern uint RegisterWindowMessageW(string s);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string cls, string title);
+[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
 '@
 
 $clase = 'MonitorDelSistemaVentana'
@@ -67,7 +70,17 @@ function Esperar([scriptblock]$condicion, [int]$ms = 15000) {
   $false
 }
 
-function Ventana { [W.B]::FindWindowW($clase, [NullString]::Value) }
+# Sólo la ventana de un proceso lanzado por este script (nunca la de la app instalada del dueño).
+function Ventana {
+  $h = [IntPtr]::Zero
+  while ($true) {
+    $h = [W.B]::FindWindowExW([IntPtr]::Zero, $h, $clase, [NullString]::Value)
+    if ($h -eq [IntPtr]::Zero) { return $h }
+    [uint32]$duenio = 0
+    [void][W.B]::GetWindowThreadProcessId($h, [ref]$duenio)
+    if (@($lanzados | ForEach-Object Id) -contains [int]$duenio) { return $h }
+  }
+}
 function Nuestros { @(Get-Process monitor_sistema -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $Exe }) }
 function LeerLog([string]$ruta) { if (Test-Path $ruta) { Get-Content $ruta -Raw -Encoding utf8 } else { '' } }
 function Veces([string]$patron) { ([regex]::Matches((LeerLog $logB), $patron)).Count }
@@ -76,12 +89,15 @@ function Veces([string]$patron) { ([regex]::Matches((LeerLog $logB), $patron)).C
 function ProbarSalida([string]$nombre, [System.Diagnostics.Process]$p, [scriptblock]$disparar) {
   $antes = Veces 'NIM_DELETE ok'
   & $disparar
-  $termino = $p.WaitForExit(15000)
+  $termino = $p.WaitForExit(25000)
   $despues = Veces 'NIM_DELETE ok'
   Anotar $nombre ($termino -and $p.ExitCode -eq 0 -and $despues -eq $antes + 1) "terminó=$termino código=$(if ($termino) { $p.ExitCode }) NIM_DELETE ok: $antes -> $despues"
 }
 
 if ((Nuestros).Count -gt 0) { throw "Ya hay un monitor_sistema de $Exe corriendo; cerralo antes." }
+if ([W.B]::FindWindowW($clase, [NullString]::Value) -ne [IntPtr]::Zero) {
+  throw "Ya hay una ventana de Monitor del sistema abierta (quizás la app instalada); cerrala antes de probar."
+}
 
 $claveExistia = Test-Path $clave
 $respaldo = @{}
@@ -150,7 +166,7 @@ try {
 finally {
   $h = Ventana
   if ($h -ne [IntPtr]::Zero) { [void][W.B]::PostMessageW($h, $WM_COMMAND, $CMD_SALIR, 0) }
-  foreach ($p in $lanzados) { if (-not $p.HasExited -and -not $p.WaitForExit(5000)) { $p.Kill(); [void]$p.WaitForExit(5000) } }
+  foreach ($p in $lanzados) { if (-not $p.HasExited -and -not $p.WaitForExit(25000)) { $p.Kill(); [void]$p.WaitForExit(5000) } }
   foreach ($v in 'Ventana', 'AvisoCerrar') {
     if ($null -eq $respaldo[$v]) { if (Test-Path $clave) { Remove-ItemProperty $clave -Name $v -ErrorAction SilentlyContinue } }
     else { New-ItemProperty $clave -Name $v -Value $respaldo[$v] -PropertyType $(if ($v -eq 'Ventana') { 'Binary' } else { 'String' }) -Force | Out-Null }

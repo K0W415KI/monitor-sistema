@@ -1,6 +1,5 @@
 #include "bandeja.h"
 
-#include <commctrl.h>
 #include <shellapi.h>
 #include <windowsx.h>
 
@@ -16,6 +15,10 @@
 namespace {
 
 constexpr UINT kId = 1;
+
+// Reintento de NIM_ADD desde Actualizar como mucho cada 10 s (si no,
+// TaskbarCreated lo vuelve a agregar cuando Explorer esté listo).
+constexpr ULONGLONG kReintentoMs = 10000;
 
 // Colores del punto (paleta warn / crit de lib/paleta.dart), en RGB.
 constexpr uint32_t kColorAdvertencia = 0xF28C28;
@@ -97,8 +100,10 @@ HICON ConPunto(HICON base, uint32_t color) {
           px.begin(), px.end(), [](uint32_t p) { return (p >> 24) != 0; });
       if (!con_alfa && info.hbmMask != nullptr) {
         std::vector<uint32_t> mascara(px.size());
-        ::GetDIBits(dc, info.hbmMask, 0, n, mascara.data(), &bi,
-                    DIB_RGB_COLORS);
+        if (::GetDIBits(dc, info.hbmMask, 0, n, mascara.data(), &bi,
+                        DIB_RGB_COLORS) != n) {
+          px.clear();  // sin transparencia confiable: no se compone
+        }
         for (size_t i = 0; i < px.size(); ++i) {
           px[i] = (px[i] & 0xFFFFFF) |
                   ((mascara[i] & 0xFFFFFF) != 0 ? 0u : 0xFF000000u);
@@ -108,7 +113,7 @@ HICON ConPunto(HICON base, uint32_t color) {
       const double radio = n * 0.4 / 2;
       const double cx = n - radio, cy = n - radio;
       const int desde = static_cast<int>(n - 2 * radio) - 1;
-      for (int y = std::max(0, desde); y < n; ++y) {
+      for (int y = std::max(0, desde); !px.empty() && y < n; ++y) {
         for (int x = std::max(0, desde); x < n; ++x) {
           int dentro = 0;
           for (int sy = 0; sy < 4; ++sy) {
@@ -123,7 +128,7 @@ HICON ConPunto(HICON base, uint32_t color) {
         }
       }
       void* bits = nullptr;
-      HBITMAP color_bm =
+      HBITMAP color_bm = px.empty() ? nullptr :
           ::CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
       // Máscara en cero: con un color de 32 bits manda el alfa.
       std::vector<BYTE> ceros(static_cast<size_t>((n + 15) / 16) * 2 * n, 0);
@@ -144,6 +149,32 @@ HICON ConPunto(HICON base, uint32_t color) {
   if (info.hbmColor != nullptr) ::DeleteObject(info.hbmColor);
   if (info.hbmMask != nullptr) ::DeleteObject(info.hbmMask);
   return resultado;
+}
+
+// Ícono de la app de |lado| × |lado|. LoadIconWithScaleDown (Common Controls
+// 6, por el manifiesto) achica bien desde el tamaño mayor; se busca en tiempo
+// de ejecución para que el exe arranque igual si falta esa versión, y entonces
+// se usa LoadImageW.
+HICON CargarIcono(int lado) {
+  using Funcion = HRESULT(WINAPI*)(HINSTANCE, PCWSTR, int, int, HICON*);
+  HINSTANCE exe = ::GetModuleHandleW(nullptr);
+  HICON icono = nullptr;
+  if (HMODULE comctl = ::LoadLibraryW(L"comctl32.dll")) {
+    auto cargar = reinterpret_cast<Funcion>(
+        ::GetProcAddress(comctl, "LoadIconWithScaleDown"));
+    if (cargar == nullptr ||
+        FAILED(cargar(exe, MAKEINTRESOURCEW(IDI_APP_ICON), lado, lado,
+                      &icono))) {
+      icono = nullptr;
+    }
+    // comctl32 queda cargada (el ícono no depende de ella, pero es barato).
+  }
+  if (icono == nullptr) {
+    icono = static_cast<HICON>(::LoadImageW(exe, MAKEINTRESOURCEW(IDI_APP_ICON),
+                                            IMAGE_ICON, lado, lado,
+                                            LR_DEFAULTCOLOR));
+  }
+  return icono;
 }
 
 // Copia |texto| en un campo de tamaño fijo de NOTIFYICONDATAW, cortando.
@@ -185,25 +216,32 @@ NOTIFYICONDATAW Bandeja::Datos(UINT flags) const {
 }
 
 bool Bandeja::Agregar(const wchar_t* motivo) {
-  if (ventana_ == nullptr) return false;
+  if (ventana_ == nullptr || eliminado_) return false;
   NOTIFYICONDATAW d =
       Datos(NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP);
   d.uCallbackMessage = kMensaje;
   d.hIcon = IconoActual();
   Copiar(d.szTip, tooltip_);
+  const wchar_t* como = L"NIM_ADD";
   agregado_ = ::Shell_NotifyIconW(NIM_ADD, &d) != FALSE;
-  if (agregado_) {
-    d.uVersion = NOTIFYICON_VERSION_4;
-    const bool version = ::Shell_NotifyIconW(NIM_SETVERSION, &d) != FALSE;
-    Anotar(std::wstring(L"NIM_ADD ok (") + motivo + L") dpi=" +
-           std::to_wstring(dpi_iconos_) + L" version4=" +
-           (version ? L"ok" : L"falla") + L" nivel=" +
-           std::to_wstring(nivel_));
-  } else {
-    Anotar(std::wstring(L"NIM_ADD falla (") + motivo +
-           L") error=" + std::to_wstring(::GetLastError()));
+  if (!agregado_) {
+    // Al iniciar sesión NIM_ADD puede devolver FALSE (Explorer ocupado) aunque
+    // el ícono haya quedado: si NIM_MODIFY funciona, está.
+    const DWORD error = ::GetLastError();
+    agregado_ = ::Shell_NotifyIconW(NIM_MODIFY, &d) != FALSE;
+    if (!agregado_) {
+      Anotar(std::wstring(L"NIM_ADD falla (") + motivo + L") error=" +
+             std::to_wstring(error));
+      return false;
+    }
+    como = L"NIM_ADD falla, NIM_MODIFY";
   }
-  return agregado_;
+  d.uVersion = NOTIFYICON_VERSION_4;
+  version4_ = ::Shell_NotifyIconW(NIM_SETVERSION, &d) != FALSE;
+  Anotar(std::wstring(como) + L" ok (" + motivo + L") dpi=" +
+         std::to_wstring(dpi_iconos_) + L" version4=" +
+         (version4_ ? L"ok" : L"falla") + L" nivel=" + std::to_wstring(nivel_));
+  return true;
 }
 
 void Bandeja::Actualizar(const std::wstring& tooltip, int nivel) {
@@ -211,8 +249,13 @@ void Bandeja::Actualizar(const std::wstring& tooltip, int nivel) {
   tooltip_ = tooltip;
   nivel_ = std::clamp(nivel, 0, 2);
   if (!agregado_) {
-    // No se pudo agregar al arrancar (Explorer todavía no estaba): reintentar.
-    Agregar(L"reintento");
+    // No se pudo agregar al arrancar (Explorer todavía no estaba): reintentar,
+    // como mucho cada 10 s; si no, lo agrega TaskbarCreated.
+    const ULONGLONG ahora = ::GetTickCount64();
+    if (!eliminado_ && ahora - ultimo_reintento_ >= kReintentoMs) {
+      ultimo_reintento_ = ahora;
+      Agregar(L"reintento");
+    }
     return;
   }
   NOTIFYICONDATAW d = Datos(NIF_ICON | NIF_TIP | NIF_SHOWTIP);
@@ -250,7 +293,9 @@ bool Bandeja::Globo(const std::wstring& titulo, const std::wstring& cuerpo) {
 }
 
 void Bandeja::Eliminar() {
-  if (!agregado_ || ventana_ == nullptr) return;
+  // Siempre, aunque NIM_ADD haya dado FALSE: el ícono pudo haber quedado.
+  if (ventana_ == nullptr || eliminado_) return;
+  eliminado_ = true;
   NOTIFYICONDATAW d = Datos(0);
   const bool ok = ::Shell_NotifyIconW(NIM_DELETE, &d) != FALSE;
   agregado_ = false;
@@ -260,6 +305,7 @@ void Bandeja::Eliminar() {
 bool Bandeja::Manejar(UINT mensaje, WPARAM wparam, LPARAM lparam) {
   if (ventana_ == nullptr) return false;
   if (mensaje == MensajeTaskbarCreated()) {
+    if (eliminado_) return true;
     // Explorer se reinició (o cambió la escala de la barra): el ícono ya no
     // está. Por las dudas se borra antes de volver a agregarlo.
     NOTIFYICONDATAW d = Datos(0);
@@ -282,6 +328,17 @@ bool Bandeja::Manejar(UINT mensaje, WPARAM wparam, LPARAM lparam) {
           return true;
         case WM_CONTEXTMENU:
           MostrarMenu(GET_X_LPARAM(wparam), GET_Y_LPARAM(wparam));
+          return true;
+        case WM_LBUTTONUP:
+          // Sin versión 4 (NIM_SETVERSION falló) llegan los mensajes viejos.
+          if (!version4_) Ejecutar(kCmdAbrir);
+          return true;
+        case WM_RBUTTONUP:
+          if (!version4_) {
+            POINT p{};
+            ::GetCursorPos(&p);
+            MostrarMenu(p.x, p.y);
+          }
           return true;
       }
       return true;
@@ -326,8 +383,9 @@ void Bandeja::MostrarMenu(int x, int y) {
   const UINT comando = static_cast<UINT>(::TrackPopupMenu(
       menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN | alineacion, x,
       y, 0, ventana_, nullptr));
-  ::PostMessageW(ventana_, WM_NULL, 0, 0);
   ::DestroyMenu(menu);
+  if (!::IsWindow(ventana_)) return;
+  ::PostMessageW(ventana_, WM_NULL, 0, 0);
   if (comando != 0) Ejecutar(comando);
 }
 
@@ -349,19 +407,9 @@ void Bandeja::Ejecutar(UINT comando) {
 void Bandeja::CargarIconos() {
   const UINT dpi = DpiBandeja();
   const int lado = ::GetSystemMetricsForDpi(SM_CXSMICON, dpi);
-  HICON base = nullptr;
   // Tamaño LIM_SMALL para la escala de la barra de tareas (LoadIconMetric usa
   // la del sistema al arrancar, que puede ser otra).
-  if (FAILED(::LoadIconWithScaleDown(::GetModuleHandleW(nullptr),
-                                     MAKEINTRESOURCEW(IDI_APP_ICON), lado,
-                                     lado, &base)) ||
-      base == nullptr) {
-    if (FAILED(::LoadIconMetric(::GetModuleHandleW(nullptr),
-                                MAKEINTRESOURCEW(IDI_APP_ICON), LIM_SMALL,
-                                &base))) {
-      base = nullptr;
-    }
-  }
+  HICON base = CargarIcono(lado);
   if (base == nullptr) {
     Anotar(L"no se pudo cargar el icono");
     return;  // se conservan los anteriores

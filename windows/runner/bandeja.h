@@ -71,7 +71,15 @@ class Bandeja {
 
   HWND ventana_ = nullptr;
   Acciones acciones_;
+  // El ícono está en la bandeja (NIM_ADD o, si éste falló, NIM_MODIFY).
   bool agregado_ = false;
+  // NIM_SETVERSION aceptó la versión 4; si no, se interpretan los mensajes
+  // viejos del mouse (WM_LBUTTONUP / WM_RBUTTONUP).
+  bool version4_ = false;
+  // Ya se mandó NIM_DELETE al salir: no se vuelve a agregar.
+  bool eliminado_ = false;
+  // Último reintento de NIM_ADD desde Actualizar (GetTickCount64).
+  ULONGLONG ultimo_reintento_ = 0;
   std::wstring tooltip_ = L"Monitor del sistema";
   int nivel_ = kSinPunto;
   std::wstring abrir_ = L"Abrir";
