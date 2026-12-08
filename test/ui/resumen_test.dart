@@ -128,16 +128,16 @@ void main() {
     Grafico g() => t.widget<Grafico>(find.byType(Grafico).last);
     bool es(Serie s) => listEquals(g().datos, s.ventana(450).$1);
     final h = e.historial;
-    final casos = <(TipoIncidente?, Serie, Color, bool)>[
-      (null, h.ram, Paleta.oscura.chart, true),
-      (TipoIncidente.memoria, h.ram, Paleta.oscura.warn, true),
-      (TipoIncidente.cpu, h.cpu, Paleta.oscura.warn, true),
-      (TipoIncidente.fuga, h.ram, Paleta.oscura.warn, true),
-      (TipoIncidente.espacio, h.ram, Paleta.oscura.chart, true),
-      (TipoIncidente.saludDisco, h.ram, Paleta.oscura.chart, true),
+    final casos = <(TipoIncidente?, Serie, Color)>[
+      (null, h.ram, Paleta.oscura.chart),
+      (TipoIncidente.memoria, h.ram, Paleta.oscura.warn),
+      (TipoIncidente.cpu, h.cpu, Paleta.oscura.warn),
+      (TipoIncidente.fuga, h.ram, Paleta.oscura.warn),
+      (TipoIncidente.espacio, h.ram, Paleta.oscura.chart),
+      (TipoIncidente.saludDisco, h.ram, Paleta.oscura.chart),
     ];
     State? anterior;
-    for (final (tipo, serie, color, _) in casos) {
+    for (final (tipo, serie, color) in casos) {
       prov.lista = tipo == null ? const [] : [incidente(tipo, Nivel.advertencia)];
       e.recibir(muestra(cpu: 10, ramPct: 40)); // ram y cpu suben de versión juntas
       await t.pump();

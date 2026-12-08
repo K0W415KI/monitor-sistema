@@ -10,11 +10,11 @@ String f1(num v) => v.toStringAsFixed(1).replaceAll('.', ',');
 
 String gb(num bytes, {int dec = 1}) => '${(bytes / (1 << 30)).toStringAsFixed(dec).replaceAll('.', ',')} GB';
 
-String pct(num v) => '${v.round()} %';
+String pct(num v) => '${v.round()} $uPct';
 
-String grados(num v) => '${v.round()} °C';
+String grados(num v) => '${v.round()} $uGrados';
 
-String vatios(num v) => '${f1(v)} W';
+String vatios(num v) => '${f1(v)} $uVatios';
 
 String _dos(int n) => n.toString().padLeft(2, '0');
 

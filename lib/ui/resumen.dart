@@ -185,7 +185,7 @@ class _Kpi extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Flexible(child: Text(Tx.sinDatosHwinfo, maxLines: compacto ? 1 : 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 10, color: p.t2))),
+              Flexible(child: Text(Tx.sinDatosHwinfo, maxLines: compacto ? 1 : 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: p.t2))),
               // En modo compacto no hay lugar para el botón.
               if (!compacto) ...[const SizedBox(height: 3), Boton(Tx.abrirHwinfo, onTap: onAbrirHwinfo)],
             ],
@@ -243,17 +243,11 @@ class _Ultimos15 extends StatelessWidget {
     final h = estado.historial;
     // Serie del recurso del incidente en warn; la otra, en chart. Sin incidente, CPU y memoria.
     // Los incidentes de disco (espacio, saludDisco) no tienen serie propia: muestran el gráfico por defecto, CPU y memoria.
-    final (Serie principal, Color c1, Serie? segunda, Color? c2, double lo) = switch (inc?.tipo) {
-      TipoIncidente.memoria || TipoIncidente.fuga => (h.ram, p.warn, h.cpu, p.chart, 0.0),
-      TipoIncidente.cpu => (h.cpu, p.warn, h.ram, p.chart, 0.0),
-      TipoIncidente.temperatura when !h.temp.vacia => (h.temp, p.warn, null, null, 30.0),
-      _ => (h.ram, p.chart, h.cpu, p.t3, 0.0),
-    };
-    final id = switch (inc?.tipo) {
-      TipoIncidente.memoria || TipoIncidente.fuga => 'ram',
-      TipoIncidente.cpu => 'cpu',
-      TipoIncidente.temperatura when !h.temp.vacia => 'temp',
-      _ => 'defecto',
+    final (String id, Serie principal, Color c1, Serie? segunda, Color? c2, double lo) = switch (inc?.tipo) {
+      TipoIncidente.memoria || TipoIncidente.fuga => ('ram', h.ram, p.warn, h.cpu, p.chart, 0.0),
+      TipoIncidente.cpu => ('cpu', h.cpu, p.warn, h.ram, p.chart, 0.0),
+      TipoIncidente.temperatura when !h.temp.vacia => ('temp', h.temp, p.warn, null, null, 30.0),
+      _ => ('defecto', h.ram, p.chart, h.cpu, p.t3, 0.0),
     };
     final v1 = principal.ventana(_n), v2 = segunda?.ventana(_n);
     return Tarjeta(
