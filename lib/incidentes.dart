@@ -1,0 +1,113 @@
+import 'package:material_ui/material_ui.dart';
+
+import 'modelo.dart';
+import 'paleta.dart';
+
+/// Modelo de incidentes que comparten todas las pantallas y las capas de inteligencia.
+enum Nivel { info, advertencia, critico }
+
+enum TipoIncidente { cpu, memoria, temperatura, espacio, saludDisco, fuga }
+
+enum Seccion { resumen, rendimiento, disco, historial, ajustes }
+
+enum Papel { causa, afectado, estable, esperado }
+
+enum Confianza { alta, media, baja }
+
+Seccion seccionDe(TipoIncidente t) => switch (t) {
+      TipoIncidente.cpu || TipoIncidente.memoria || TipoIncidente.temperatura || TipoIncidente.fuga => Seccion.rendimiento,
+      TipoIncidente.espacio || TipoIncidente.saludDisco => Seccion.disco,
+    };
+
+Color colorDeNivel(Paleta p, Nivel? n) => switch (n) {
+      Nivel.critico => p.crit,
+      Nivel.advertencia => p.warn,
+      Nivel.info || null => p.t2,
+    };
+
+class Involucrado {
+  final String app;
+  final int procesos;
+  final String consumo;
+  final Papel papel;
+  const Involucrado(this.app, this.procesos, this.consumo, this.papel);
+}
+
+class Causa {
+  final String app;
+  final int procesos;
+  final String consumo;
+
+  /// Filas etiqueta-valor ya formateadas.
+  final List<(String, String)> explicacion;
+  const Causa(this.app, this.procesos, this.consumo, this.explicacion);
+}
+
+class Incidente {
+  final String id;
+  final TipoIncidente tipo;
+  final Nivel nivel;
+  final DateTime desde;
+  final String titulo, dato;
+  final Confianza confianza;
+  final Causa? causa;
+  final bool cargaRepartida;
+  final List<Involucrado> involucrados;
+
+  /// Letra de disco para espacio/saludDisco.
+  final String? unidad;
+
+  /// Última hora de la métrica, para el gráfico; [limite] es el umbral crítico.
+  final List<double> serie;
+  final double? limite;
+
+  const Incidente({
+    required this.id,
+    required this.tipo,
+    required this.nivel,
+    required this.desde,
+    required this.titulo,
+    required this.dato,
+    this.confianza = Confianza.baja,
+    this.causa,
+    this.cargaRepartida = false,
+    this.involucrados = const [],
+    this.unidad,
+    this.serie = const [],
+    this.limite,
+  });
+}
+
+class Proyeccion {
+  final String id, titulo, valor;
+  final Nivel? nivel;
+  final bool destacada, mostrar;
+  final Confianza confianza;
+
+  /// 20 valores para el gráfico de puntos, sólo si [destacada].
+  final List<double>? cuantilesDias;
+  final double? p10Dias, p90Dias, medianaDias;
+
+  const Proyeccion({
+    required this.id,
+    required this.titulo,
+    required this.valor,
+    this.nivel,
+    this.destacada = false,
+    this.mostrar = true,
+    this.confianza = Confianza.baja,
+    this.cuantilesDias,
+    this.p10Dias,
+    this.p90Dias,
+    this.medianaDias,
+  });
+}
+
+abstract interface class ProveedorIncidentes {
+  /// Incidentes abiertos tras procesar la muestra.
+  List<Incidente> actualizar(Muestra m);
+  List<Proyeccion> get proyecciones;
+
+  /// (día, de) o null si ya aprendió.
+  (int, int)? get aprendiendo;
+}
