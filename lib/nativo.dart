@@ -197,10 +197,24 @@ bool abrir(String archivo, {String? parametros, int mostrar = 7}) {
 
 // ---------- Procesos y núcleos con NtQuerySystemInformation ----------
 class Proc {
-  final int pid;
+  final int pid, ppid, creado, cpu100ns, workingSet, wsPrivado, fallosDuros, fallos, privados, ioLeido, ioEscrito, ioOtro, sesion;
   final String nombre;
-  final int cpu100ns, workingSet;
-  const Proc(this.pid, this.nombre, this.cpu100ns, this.workingSet);
+  const Proc({
+    required this.pid,
+    required this.nombre,
+    required this.cpu100ns,
+    required this.workingSet,
+    this.ppid = 0,
+    this.creado = 0,
+    this.wsPrivado = 0,
+    this.fallosDuros = 0,
+    this.fallos = 0,
+    this.privados = 0,
+    this.ioLeido = 0,
+    this.ioEscrito = 0,
+    this.ioOtro = 0,
+    this.sesion = 0,
+  });
 }
 
 int _cap = 1 << 20;
@@ -234,12 +248,89 @@ List<Proc> procesos() {
     final namePtr = (e + 0x40).cast<Pointer<Uint16>>().value;
     final pid = (e + 0x50).cast<IntPtr>().value;
     final ws = (e + 0x90).cast<IntPtr>().value;
+    int i64(int o) => (e + o).cast<Int64>().value;
+    int u32(int o) => (e + o).cast<Uint32>().value;
     final nombre = pid == 0 ? 'Inactivo' : (nameLen == 0 || namePtr == nullptr ? 'System' : String.fromCharCodes(namePtr.asTypedList(nameLen ~/ 2)));
-    out.add(Proc(pid, nombre.toLowerCase().endsWith('.exe') ? nombre.substring(0, nombre.length - 4) : nombre, user + kernel, ws));
+    out.add(Proc(
+      pid: pid,
+      nombre: nombre.toLowerCase().endsWith('.exe') ? nombre.substring(0, nombre.length - 4) : nombre,
+      cpu100ns: user + kernel,
+      workingSet: ws,
+      ppid: (e + 0x58).cast<IntPtr>().value,
+      creado: i64(0x20),
+      wsPrivado: (e + 0x08).cast<IntPtr>().value,
+      fallosDuros: u32(0x10),
+      fallos: u32(0x80),
+      privados: (e + 0xC8).cast<IntPtr>().value,
+      ioLeido: i64(0xE8),
+      ioEscrito: i64(0xF0),
+      ioOtro: i64(0xF8),
+      sesion: u32(0x64),
+    ));
     if (next == 0) break;
     off += next;
   }
   return out;
+}
+
+final _openProcess = _k32.lookupFunction<IntPtr Function(Uint32, Int32, Uint32), int Function(int, int, int)>('OpenProcess');
+final _queryFullName = _k32.lookupFunction<Int32 Function(IntPtr, Uint32, Pointer<Utf16>, Pointer<Uint32>),
+    int Function(int, int, Pointer<Utf16>, Pointer<Uint32>)>('QueryFullProcessImageNameW');
+final _getLastInputInfo = _user32.lookupFunction<Int32 Function(Pointer<Uint32>), int Function(Pointer<Uint32>)>('GetLastInputInfo');
+final _getTickCount = _k32.lookupFunction<Uint32 Function(), int Function()>('GetTickCount');
+final _getForegroundWindow = _user32.lookupFunction<IntPtr Function(), int Function()>('GetForegroundWindow');
+final _getWindowThreadProcessId = _user32.lookupFunction<Uint32 Function(IntPtr, Pointer<Uint32>), int Function(int, Pointer<Uint32>)>('GetWindowThreadProcessId');
+final _shQueryUserNotificationState = _shell32.lookupFunction<Int32 Function(Pointer<Int32>), int Function(Pointer<Int32>)>('SHQueryUserNotificationState');
+
+/// Ruta completa del ejecutable de un proceso, o null si no se puede abrir (protegido o ya terminó).
+String? rutaImagen(int pid) {
+  final h = _openProcess(0x1000, 0, pid); // PROCESS_QUERY_LIMITED_INFORMATION
+  if (h == 0) return null;
+  final buf = calloc<Uint16>(1024).cast<Utf16>(), len = calloc<Uint32>()..value = 1024;
+  try {
+    return _queryFullName(h, 0, buf, len) == 0 ? null : buf.toDartString(length: len.value);
+  } finally {
+    _closeHandle(h);
+    calloc.free(buf);
+    calloc.free(len);
+  }
+}
+
+/// PID del proceso dueño de la ventana en primer plano (sólo el PID: nunca el título).
+int? pidPrimerPlano() {
+  final w = _getForegroundWindow();
+  if (w == 0) return null;
+  final p = calloc<Uint32>();
+  try {
+    _getWindowThreadProcessId(w, p);
+    return p.value == 0 ? null : p.value;
+  } finally {
+    calloc.free(p);
+  }
+}
+
+/// Segundos desde la última entrada de teclado o ratón del usuario.
+int segundosSinEntrada() {
+  final p = calloc<Uint32>(2);
+  try {
+    p[0] = 8; // cbSize
+    if (_getLastInputInfo(p) == 0) return 0;
+    final ms = (_getTickCount() - p[1]) & 0xFFFFFFFF;
+    return ms ~/ 1000;
+  } finally {
+    calloc.free(p);
+  }
+}
+
+/// true si hay una aplicación a pantalla completa, presentación o juego Direct3D en primer plano.
+bool pantallaCompletaActiva() {
+  final p = calloc<Int32>();
+  try {
+    if (_shQueryUserNotificationState(p) != 0) return false;
+    return p.value == 2 || p.value == 3 || p.value == 4; // BUSY, D3D FULL SCREEN, PRESENTATION MODE
+  } finally {
+    calloc.free(p);
+  }
 }
 
 /// Tiempos por procesador lógico: lista de (idle, total).
