@@ -1,8 +1,11 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:monitor_sistema/incidentes.dart';
 import 'package:monitor_sistema/preferencias.dart';
 import 'package:monitor_sistema/textos.dart';
 import 'package:monitor_sistema/ventana_nativa.dart';
+
+import 'ayudas.dart';
 
 const _canal = MethodChannel('monitor/ventana');
 
@@ -127,5 +130,31 @@ void main() {
     expect(llamadas.where((c) => c.method == 'globo'), hasLength(1));
     expect(llamadas.single.arguments, {'titulo': Tx.sigueFuncionando, 'cuerpo': ''});
     expect(leerAvisoCerrar(almacen), isTrue);
+  });
+  test('tooltip del ícono: CPU, RAM y temperatura; sin temperatura si no hay', () {
+    expect(tooltipBandeja(muestra(cpu: 18.4, ramPct: 86, temp: 61.2)), 'CPU 18 % · RAM 86 % · 61 °C');
+    expect(tooltipBandeja(muestra(cpu: 5, ramPct: 40, temp: null)), 'CPU 5 % · RAM 40 %');
+    expect(tooltipBandeja(muestra()).length, lessThanOrEqualTo(127));
+  });
+
+  test('nivel del ícono: info y sin incidentes no llevan punto', () {
+    expect(nivelBandeja(null), '');
+    expect(nivelBandeja(Nivel.info), '');
+    expect(nivelBandeja(Nivel.advertencia), 'advertencia');
+    expect(nivelBandeja(Nivel.critico), 'critico');
+  });
+
+  test('la bandeja sólo se actualiza si cambió el texto o el nivel', () async {
+    final s = SincroBandeja(VentanaNativa());
+    await s.actualizar(muestra(cpu: 18, ramPct: 86, temp: 61), null);
+    await s.actualizar(muestra(cpu: 18.2, ramPct: 86, temp: 61), null); // mismo texto
+    await s.actualizar(muestra(cpu: 18, ramPct: 86, temp: 61), Nivel.info); // info = sin punto
+    await s.actualizar(muestra(cpu: 18, ramPct: 86, temp: 61), Nivel.advertencia);
+    await s.actualizar(muestra(cpu: 19, ramPct: 86, temp: 61), Nivel.advertencia);
+    expect(llamadas.map((c) => c.arguments), [
+      {'tooltip': 'CPU 18 % · RAM 86 % · 61 °C', 'nivel': ''},
+      {'tooltip': 'CPU 18 % · RAM 86 % · 61 °C', 'nivel': 'advertencia'},
+      {'tooltip': 'CPU 19 % · RAM 86 % · 61 °C', 'nivel': 'advertencia'},
+    ]);
   });
 }

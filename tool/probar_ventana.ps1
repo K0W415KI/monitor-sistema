@@ -1,5 +1,5 @@
 #requires -Version 7
-# Prueba automática de la ventana (tarea 14): cerrar = ocultar, instancia única, tamaño mínimo,
+# Prueba automática de la ventana (tareas 14 y 15): cerrar = ocultar, instancia única, tamaño mínimo,
 # posición guardada, salida por el runner y --minimizada.
 #
 # Uso: pwsh -File tool/probar_ventana.ps1 [-Exe ruta\monitor_sistema.exe]
@@ -113,17 +113,17 @@ try {
   $centroOk = [math]::Abs(($r.Left + $r.Right) / 2 - ($mi.rcWork.Left + $mi.rcWork.Right) / 2) -le 2 -and [math]::Abs(($r.Top + $r.Bottom) / 2 - ($mi.rcWork.Top + $mi.rcWork.Bottom) / 2) -le 2
   Anotar 'tamaño inicial' ($okVisible -and ($r.Right - $r.Left) -eq $esperaW -and ($r.Bottom - $r.Top) -eq $esperaH -and $centroOk) "dpi=$dpi area=${areaW}x${areaH} rect=$(TextoRect $r) esperado=${esperaW}x${esperaH} centrada=$centroOk"
 
-  # 1. Cerrar con la X (WM_CLOSE) -> oculta, el proceso sigue y Dart recibe «cerrada». El globo todavía no
-  # está implementado (tarea 15), así que AvisoCerrar NO debe guardarse.
+  # 1. Cerrar con la X (WM_CLOSE) -> oculta, el proceso sigue y Dart recibe «cerrada». El globo de «sigue
+  # funcionando» sale la primera vez y, si Shell_NotifyIcon lo aceptó, AvisoCerrar queda en '1'.
   [void][W.U]::PostMessageW($h, $WM_CLOSE, 0, 0)
   $oculta = Esperar { -not [W.U]::IsWindowVisible($h) } 5000
   Start-Sleep -Seconds 2
   $vivo = -not $p1.HasExited
   $cerradaOk = Esperar { (LeerLog) -match 'oculta \(cerrada\)' } 5000
-  $avisoGuardado = $null -ne (Get-ItemProperty $clave -Name AvisoCerrar -ErrorAction SilentlyContinue).AvisoCerrar
+  $avisoGuardado = Esperar { (Get-ItemProperty $clave -Name AvisoCerrar -ErrorAction SilentlyContinue).AvisoCerrar -eq '1' } 5000
   $posOcultar = RectGuardado
   Anotar 'cerrar oculta' ($oculta -and $vivo) "oculta=$oculta vivo=$vivo"
-  Anotar 'Dart recibe «cerrada»; sin globo no guarda AvisoCerrar' ($cerradaOk -and -not $avisoGuardado) "cerrada=$cerradaOk AvisoCerrar guardado=$avisoGuardado"
+  Anotar 'Dart recibe «cerrada»; el globo sale y guarda AvisoCerrar' ($cerradaOk -and $avisoGuardado) "cerrada=$cerradaOk AvisoCerrar guardado=$avisoGuardado"
   Anotar 'guarda al ocultar' ($null -ne $posOcultar) "$(if ($posOcultar) { TextoRect $posOcultar })"
   $cpu1 = $p1.TotalProcessorTime; Start-Sleep -Seconds 10; $p1.Refresh(); $cpu2 = $p1.TotalProcessorTime
   Anotar 'CPU oculta (10 s)' $true ("{0:N0} ms de CPU en 10 s ({1:N2} %)" -f ($cpu2 - $cpu1).TotalMilliseconds, (($cpu2 - $cpu1).TotalMilliseconds / 10000 / [Environment]::ProcessorCount * 100))
@@ -144,7 +144,8 @@ try {
   Start-Sleep -Milliseconds 800
   $cerradas = ([regex]::Matches((LeerLog), 'oculta \(cerrada\)')).Count
   $aviso = (Get-ItemProperty $clave -Name AvisoCerrar -ErrorAction SilentlyContinue).AvisoCerrar
-  Anotar '«cerrada» en cada cierre' ($cerradas -eq 2 -and $null -eq $aviso) "veces=$cerradas AvisoCerrar=$aviso"
+  # El globo no se repite: AvisoCerrar sigue en '1' (el log de la bandeja lo confirma en probar_bandeja.ps1).
+  Anotar '«cerrada» en cada cierre' ($cerradas -eq 2 -and $aviso -eq '1') "veces=$cerradas AvisoCerrar=$aviso"
 
   # 2. Segunda instancia -> sale enseguida y la primera vuelve a mostrarse.
   $sw = [Diagnostics.Stopwatch]::StartNew()
@@ -201,7 +202,10 @@ try {
   Anotar '--minimizada aparece al pedirla' $aparece ''
 }
 finally {
-  foreach ($p in $lanzados) { if (-not $p.HasExited) { $p.Kill(); [void]$p.WaitForExit(5000) } }
+  # Salir por «Salir» del menú del ícono (WM_COMMAND 40103) para no dejar íconos fantasma; si no sale, se mata.
+  $h = Ventana
+  if ($h -ne [IntPtr]::Zero) { [void][W.U]::PostMessageW($h, 0x111, 40103, 0) }
+  foreach ($p in $lanzados) { if (-not $p.HasExited -and -not $p.WaitForExit(5000)) { $p.Kill(); [void]$p.WaitForExit(5000) } }
   foreach ($v in 'Ventana', 'AvisoCerrar') {
     if ($null -eq $respaldo[$v]) { if (Test-Path $clave) { Remove-ItemProperty $clave -Name $v -ErrorAction SilentlyContinue } }
     else { New-ItemProperty $clave -Name $v -Value $respaldo[$v] -PropertyType $(if ($v -eq 'Ventana') { 'Binary' } else { 'String' }) -Force | Out-Null }

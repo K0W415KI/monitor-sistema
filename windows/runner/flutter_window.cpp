@@ -16,12 +16,35 @@ constexpr wchar_t kValorVentana[] = L"Ventana";
 
 // Mensaje propio para salir fuera de la llamada del canal: destruir la ventana
 // (y con ella el motor) dentro de un callback del motor no es seguro.
-// WM_APP + 1 queda para el ícono de la bandeja (tarea 15).
+// WM_APP + 1 es el del ícono de la bandeja (Bandeja::kMensaje).
 constexpr UINT kMsgSalir = WM_APP + 10;
+static_assert(kMsgSalir != Bandeja::kMensaje);
 
 // Tamaños lógicos (a 96 ppp).
 constexpr int kAnchoInicial = 1100, kAltoInicial = 720;
 constexpr int kAnchoMinimo = 800, kAltoMinimo = 520;
+
+// UTF-8 (lo que manda Dart) a UTF-16.
+std::wstring Utf16(const std::string& texto) {
+  if (texto.empty()) return {};
+  const int n = ::MultiByteToWideChar(CP_UTF8, 0, texto.data(),
+                                      static_cast<int>(texto.size()), nullptr, 0);
+  std::wstring r(static_cast<size_t>(n), L'\0');
+  ::MultiByteToWideChar(CP_UTF8, 0, texto.data(), static_cast<int>(texto.size()),
+                        r.data(), n);
+  return r;
+}
+
+// Argumento de texto de una llamada del canal ('' si falta).
+std::wstring Texto(const flutter::EncodableValue* argumentos,
+                   const char* nombre) {
+  const auto* mapa = std::get_if<flutter::EncodableMap>(argumentos);
+  if (mapa == nullptr) return {};
+  const auto it = mapa->find(flutter::EncodableValue(nombre));
+  if (it == mapa->end()) return {};
+  const auto* texto = std::get_if<std::string>(&it->second);
+  return texto != nullptr ? Utf16(*texto) : std::wstring();
+}
 
 RECT AreaDeTrabajo(HMONITOR monitor) {
   MONITORINFO info{};
@@ -157,12 +180,40 @@ bool FlutterWindow::OnCreate() {
         } else if (metodo == "salir") {
           resultado->Success();
           ::PostMessageW(GetHandle(), kMsgSalir, 0, 0);
+        } else if (metodo == "bandeja") {
+          const std::wstring nivel = Texto(llamada.arguments(), "nivel");
+          bandeja_.Actualizar(Texto(llamada.arguments(), "tooltip"),
+                              nivel == L"critico"       ? Bandeja::kCritico
+                              : nivel == L"advertencia" ? Bandeja::kAdvertencia
+                                                        : Bandeja::kSinPunto);
+          resultado->Success();
+        } else if (metodo == "textosBandeja") {
+          bandeja_.Textos(Texto(llamada.arguments(), "abrir"),
+                          Texto(llamada.arguments(), "pausar"),
+                          Texto(llamada.arguments(), "salir"));
+          resultado->Success();
+        } else if (metodo == "globo") {
+          // Dart sólo recuerda el aviso si el globo salió (error = no salió).
+          if (bandeja_.Globo(Texto(llamada.arguments(), "titulo"),
+                             Texto(llamada.arguments(), "cuerpo"))) {
+            resultado->Success(flutter::EncodableValue(true));
+          } else {
+            resultado->Error("globo", "Shell_NotifyIcon no mostró el globo");
+          }
         } else {
-          // bandeja, textosBandeja, notificar, globo, pantallaCompleta: tareas
-          // 15 y 16.
+          // notificar, pantallaCompleta: tarea 16.
           resultado->NotImplemented();
         }
       });
+
+  // Ícono junto al reloj, también con --minimizada. «Salir» pasa por
+  // kMsgSalir: destruir la ventana dentro del menú no es seguro.
+  bandeja_.Crear(GetHandle(),
+                 {[this]() { Mostrar(); },
+                  [this]() {
+                    if (canal_) canal_->InvokeMethod("pausarAvisos", nullptr);
+                  },
+                  [this]() { ::PostMessageW(GetHandle(), kMsgSalir, 0, 0); }});
 
   // La segunda instancia puede tener otro nivel de integridad.
   ::ChangeWindowMessageFilterEx(GetHandle(), MensajeMostrar(), MSGFLT_ALLOW,
@@ -184,6 +235,8 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  // Red de seguridad: toda salida ya pasó por Salir(), que lo saca antes.
+  bandeja_.Eliminar();
   canal_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
@@ -223,7 +276,8 @@ void FlutterWindow::Salir() {
   HWND ventana = GetHandle();
   if (ventana == nullptr) return;
   saliendo_ = true;
-  // Tarea 15: NIM_DELETE del ícono de la bandeja antes de destruir.
+  // Primero el ícono: si el proceso muere después, no queda un fantasma.
+  bandeja_.Eliminar();
   GuardarPosicion();
   ::DestroyWindow(ventana);
 }
@@ -272,6 +326,9 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   }
   if (message == MensajeMostrar()) {
     Mostrar();
+    return 0;
+  }
+  if (bandeja_.Manejar(message, wparam, lparam)) {
     return 0;
   }
 

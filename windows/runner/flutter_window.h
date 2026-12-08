@@ -9,6 +9,7 @@
 #include <memory>
 #include <string>
 
+#include "bandeja.h"
 #include "win32_window.h"
 
 // Ventana que aloja la vista de Flutter. Cerrar con la X la oculta (la app
@@ -45,6 +46,9 @@ class FlutterWindow : public Win32Window {
 
   // Canal 'monitor/ventana' con Dart.
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> canal_;
+
+  // Ícono junto al reloj. Se saca (NIM_DELETE) en toda salida.
+  Bandeja bandeja_;
 
   void Mostrar();
   // Único lugar que oculta: guarda la posición y avisa «cerrada» a Dart.

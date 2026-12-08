@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:monitor_sistema/actualizador.dart';
@@ -15,12 +16,24 @@ import 'package:monitor_sistema/simulacion.dart';
 import 'package:monitor_sistema/textos.dart';
 import 'package:monitor_sistema/ui/comunes.dart';
 import 'package:monitor_sistema/ui/marco.dart';
+import 'package:monitor_sistema/ventana_nativa.dart';
 
 import 'ayudas.dart';
 
 class _Fijo implements ProveedorIncidentes {
   _Fijo(this.lista);
   final List<Incidente> lista;
+  @override
+  List<Incidente> actualizar(Muestra m) => lista;
+  @override
+  List<Proyeccion> get proyecciones => const [];
+  @override
+  (int, int)? get aprendiendo => null;
+}
+
+class _Variable implements ProveedorIncidentes {
+  _Variable(this.lista);
+  List<Incidente> lista;
   @override
   List<Incidente> actualizar(Muestra m) => lista;
   @override
@@ -169,6 +182,54 @@ void main() {
       expect(t.widget<Material>(find.descendant(of: find.byType(Marco), matching: find.byType(Material)).first).color, esperado);
       await t.pumpWidget(const SizedBox());
     }
+  });
+
+  testWidgets('la bandeja recibe los textos al arrancar y el estado vivo aunque la ventana esté en pausa', (t) async {
+    const canal = MethodChannel('monitor/ventana');
+    final llamadas = <MethodCall>[];
+    final mensajero = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    mensajero.setMockMethodCallHandler(canal, (c) async {
+      llamadas.add(c);
+      return null;
+    });
+    addTearDown(() => mensajero.setMockMethodCallHandler(canal, null));
+    t.view.physicalSize = const Size(1100, 720);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final datos = StreamController<Map<String, Object?>>();
+    final act = StreamController<EstadoAct>();
+    addTearDown(datos.close);
+    addTearDown(act.close);
+    final aviso = incidente(TipoIncidente.memoria, Nivel.advertencia);
+    final proveedor = _Variable([]);
+    final estado = EstadoApp(proveedor: proveedor);
+    await t.pumpWidget(MonitorApp(
+      datos: datos.stream,
+      control: ReceivePort().sendPort,
+      actualizaciones: act.stream,
+      controlAct: ReceivePort().sendPort,
+      equipo: 'Equipo',
+      estado: estado,
+      temaInicial: TemaElegido.oscuro,
+      ventana: VentanaNativa(canal),
+    ));
+    expect(llamadas.where((c) => c.method == 'textosBandeja').map((c) => c.arguments), [
+      {'abrir': Tx.abrir, 'pausar': Tx.pausarAvisos, 'salir': Tx.salir},
+    ]);
+    datos.add(mapaMuestra(cpu: 18, ramPct: 86, temp: 61));
+    await t.pump();
+    datos.add(mapaMuestra(cpu: 18, ramPct: 86, temp: 61));
+    await t.pump();
+    estado.alternarPausa();
+    proveedor.lista = [aviso];
+    datos.add(mapaMuestra(cpu: 30, ramPct: 86, temp: null));
+    await t.pump();
+    expect(estado.incidentes, isEmpty); // la ventana sigue congelada
+    expect(llamadas.where((c) => c.method == 'bandeja').map((c) => c.arguments), [
+      {'tooltip': 'CPU 18 % · RAM 86 % · 61 °C', 'nivel': ''},
+      {'tooltip': 'CPU 30 % · RAM 86 %', 'nivel': 'advertencia'},
+    ]);
+    await t.pumpWidget(const SizedBox());
   });
 
   test('lib/ no usa class T ni Color(0x fuera de paleta.dart', () {

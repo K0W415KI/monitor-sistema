@@ -4,6 +4,9 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 
+import 'formato.dart';
+import 'incidentes.dart';
+import 'modelo.dart';
 import 'preferencias.dart';
 import 'textos.dart';
 
@@ -106,4 +109,34 @@ class VentanaNativa {
 Future<void> avisarPrimerCierre(VentanaNativa ventana, [AlmacenPref? almacen]) async {
   if (leerAvisoCerrar(almacen)) return;
   if (await ventana.globo(titulo: Tx.sigueFuncionando, cuerpo: '')) guardarAvisoCerrar(true, almacen);
+}
+
+/// Tooltip del ícono de la bandeja: «CPU 18 % · RAM 86 % · 61 °C» (sin temperatura si no hay lectura).
+/// Windows corta a 127 caracteres (szTip); este texto queda siempre muy por debajo.
+String tooltipBandeja(Muestra m) {
+  final t = m.cpuTemp;
+  return '${Tx.cpu} ${pct(m.cpu)}$sepPunto${Tx.ram} ${pct(m.ramPct)}${t == null ? '' : '$sepPunto${grados(t)}'}';
+}
+
+/// Punto del ícono según el incidente más grave abierto: info no lleva punto.
+String nivelBandeja(Nivel? n) => switch (n) {
+      Nivel.advertencia => 'advertencia',
+      Nivel.critico => 'critico',
+      Nivel.info || null => '',
+    };
+
+/// Manda al runner el tooltip y el nivel del ícono sólo cuando cambian (el runner los guarda y los vuelve a
+/// poner si Explorer se reinicia).
+class SincroBandeja {
+  SincroBandeja(this._ventana);
+  final VentanaNativa _ventana;
+  String? _tooltip, _nivel;
+
+  Future<void> actualizar(Muestra m, Nivel? nivel) async {
+    final tooltip = tooltipBandeja(m), n = nivelBandeja(nivel);
+    if (tooltip == _tooltip && n == _nivel) return;
+    _tooltip = tooltip;
+    _nivel = n;
+    await _ventana.bandeja(tooltip: tooltip, nivel: n);
+  }
 }

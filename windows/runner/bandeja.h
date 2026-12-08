@@ -1,0 +1,85 @@
+#ifndef RUNNER_BANDEJA_H_
+#define RUNNER_BANDEJA_H_
+
+#include <windows.h>
+
+#include <functional>
+#include <string>
+
+// Ícono junto al reloj (área de notificación): tooltip con CPU, RAM y
+// temperatura, un punto de color según el incidente más grave abierto, menú
+// Abrir · Pausar avisos 1 h · Salir y el globo de «sigue funcionando».
+//
+// Usa uID = 1 (sin NIF_GUID: el GUID queda atado a la ruta del exe y el build
+// de desarrollo chocaría con el instalado) y NOTIFYICON_VERSION_4. Guarda el
+// último estado para volver a agregarlo cuando Explorer se reinicia
+// (TaskbarCreated). Toda salida de la app pasa por Eliminar() (NIM_DELETE)
+// para no dejar un ícono fantasma.
+//
+// Diagnóstico: con MONITOR_LOG_BANDEJA=ruta anota cada llamada a
+// Shell_NotifyIcon (además de OutputDebugString).
+class Bandeja {
+ public:
+  // Mensaje con el que Explorer avisa los eventos del ícono.
+  static constexpr UINT kMensaje = WM_APP + 1;
+  // Comandos del menú. También se aceptan como WM_COMMAND enviados a la
+  // ventana (así los prueba tool/probar_bandeja.ps1).
+  static constexpr UINT kCmdAbrir = 40101;
+  static constexpr UINT kCmdPausar = 40102;
+  static constexpr UINT kCmdSalir = 40103;
+
+  // Niveles del punto: 0 sin punto, 1 advertencia, 2 crítico.
+  enum Nivel { kSinPunto = 0, kAdvertencia = 1, kCritico = 2 };
+
+  struct Acciones {
+    std::function<void()> abrir;
+    std::function<void()> pausar;
+    std::function<void()> salir;
+  };
+
+  Bandeja() = default;
+  ~Bandeja();
+  Bandeja(const Bandeja&) = delete;
+  Bandeja& operator=(const Bandeja&) = delete;
+
+  // Agrega el ícono de la app (IDI_APP_ICON) a la bandeja.
+  bool Crear(HWND ventana, Acciones acciones);
+  // Cambia el tooltip (se corta a 127 caracteres) y el punto.
+  void Actualizar(const std::wstring& tooltip, int nivel);
+  // Textos del menú (los manda Dart al arrancar; hasta entonces, los de acá).
+  void Textos(const std::wstring& abrir, const std::wstring& pausar,
+              const std::wstring& salir);
+  // Globo NIF_INFO sin sonido y respetando el modo silencioso. Devuelve true
+  // sólo si Shell_NotifyIcon lo aceptó.
+  bool Globo(const std::wstring& titulo, const std::wstring& cuerpo);
+  // NIM_DELETE. Se puede llamar varias veces.
+  void Eliminar();
+  // Mensajes de la ventana que le tocan a la bandeja. Devuelve true si lo
+  // consumió (WM_DPICHANGED se procesa pero no se consume).
+  bool Manejar(UINT mensaje, WPARAM wparam, LPARAM lparam);
+
+  static UINT MensajeTaskbarCreated();
+
+ private:
+  bool Agregar(const wchar_t* motivo);
+  void CargarIconos();
+  void LiberarIconos();
+  HICON IconoActual() const;
+  void MostrarMenu(int x, int y);
+  void Ejecutar(UINT comando);
+  NOTIFYICONDATAW Datos(UINT flags) const;
+
+  HWND ventana_ = nullptr;
+  Acciones acciones_;
+  bool agregado_ = false;
+  std::wstring tooltip_ = L"Monitor del sistema";
+  int nivel_ = kSinPunto;
+  std::wstring abrir_ = L"Abrir";
+  std::wstring pausar_ = L"Pausar avisos 1 h";
+  std::wstring salir_ = L"Salir";
+  // Íconos para el DPI actual: sin punto, advertencia, crítico.
+  HICON iconos_[3] = {nullptr, nullptr, nullptr};
+  UINT dpi_iconos_ = 0;
+};
+
+#endif  // RUNNER_BANDEJA_H_

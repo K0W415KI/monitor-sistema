@@ -131,6 +131,7 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
   Timer? _primeraBusqueda, _buscarAct;
 
   late final VentanaNativa _ventana = widget.ventana ?? VentanaNativa();
+  late final _bandeja = SincroBandeja(_ventana);
   Timer? _salirDiag;
 
   EstadoApp get _estado => widget.estado;
@@ -156,6 +157,8 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
     _suscripciones.add(widget.datos.listen((mapa) {
       final m = Muestra.desde(mapa);
       _estado.recibir(m);
+      // El ícono muestra siempre lo vivo, aunque la ventana esté en pausa u oculta.
+      _bandeja.actualizar(m, _estado.nivelVivo);
       if (_estado.pausado || _estado.oculto) return; // se sigue registrando, pero no se anima
       // En Escritorio remoto todo se dibuja por software: un solo cuadro por dato, sin animación.
       _desliz.duration = m.remoto ? Duration.zero : Duration(milliseconds: Diag.animMs);
@@ -198,6 +201,7 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
     );
     // Con --minimizada la ventana nunca se mostró: el motor no avisa onHide, así que se arranca oculta.
     if (widget.minimizada) _visible(false, 'minimizada');
+    _ventana.textosBandeja(abrir: Tx.abrir, pausar: Tx.pausarAvisos, salir: Tx.salir);
     _suscripciones.add(_ventana.eventos.listen((e) {
       switch (e) {
         case Cerrada():
@@ -205,8 +209,10 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
           avisarPrimerCierre(_ventana);
         case Mostrada():
           _visible(true, 'mostrada');
-        case PausarAvisos() || ClicNotificacion():
-          break; // tareas 15 y 16
+        case PausarAvisos():
+          _anotar('pausar avisos'); // la pausa de los avisos llega con la tarea 16
+        case ClicNotificacion():
+          break; // tarea 16
       }
     }));
     // Diagnóstico: con MONITOR_SALIR_A_LOS=segundos sale por el runner, como «Salir» del menú.
