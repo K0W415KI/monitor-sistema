@@ -50,10 +50,32 @@ Muestra muestra({
   DateTime? hora,
   List<List<Object>> topCpu = const [],
   List<List<Object>> topMem = const [],
+}) =>
+    Muestra.desde(mapaMuestra(
+        cpu: cpu, ramPct: ramPct, temp: temp, potencia: potencia, pl1: pl1, batPct: batPct, enchufada: enchufada,
+        discos: discos, hwOk: hwOk, freno: freno, gpu: gpu, nucleos: nucleos, hora: hora, topCpu: topCpu, topMem: topMem));
+
+/// Lo mismo que [muestra] pero como `Map` crudo, tal como lo manda el lector por el `Stream`.
+Map<String, Object?> mapaMuestra({
+  double cpu = 18,
+  double ramPct = 40,
+  double? temp = 61,
+  double? potencia = 9.4,
+  double? pl1,
+  int batPct = 82,
+  bool enchufada = true,
+  List<Map<String, Object?>>? discos,
+  bool hwOk = true,
+  bool freno = false,
+  Map<String, Object?>? gpu,
+  List<List<Object?>> nucleos = const [],
+  DateTime? hora,
+  List<List<Object>> topCpu = const [],
+  List<List<Object>> topMem = const [],
 }) {
   _t = hora ?? _t.add(const Duration(seconds: 2));
   const total = 16 * _gb;
-  return Muestra.desde({
+  return {
     't': _t.millisecondsSinceEpoch,
     'remoto': false,
     'cpu': cpu,
@@ -77,7 +99,7 @@ Muestra muestra({
       'gpu': gpu,
       'bateria': {'desgaste': 5.0, 'wh': 40.0, 'tasaCarga': null, 'tasaDescarga': null},
     },
-  });
+  };
 }
 
 /// Incidente mínimo para pruebas de pantallas y de [nivelBarra].

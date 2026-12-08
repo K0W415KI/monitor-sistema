@@ -62,13 +62,10 @@ class _DiscoPantallaEstado extends State<DiscoPantalla> {
                 if (ds.length > 1) ...[
                   const SizedBox(width: 14),
                   Expanded(
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Segmentado<int>(
-                        opciones: [for (final (i, d) in ds.indexed) (i, _etiquetaDe(d))],
-                        valor: idx,
-                        onCambio: (i) => setState(() => _nombre = ds[i].nombre),
-                      ),
+                    child: _SelectorDisco(
+                      etiquetas: [for (final d in ds) _etiquetaDe(d)],
+                      idx: idx,
+                      onCambio: (i) => setState(() => _nombre = ds[i].nombre),
                     ),
                   ),
                 ],
@@ -141,6 +138,53 @@ class _DiscoPantallaEstado extends State<DiscoPantalla> {
 }
 
 /// Libre, Salud y, si el disco la informa, Actividad.
+/// Selector de unidad sin scroll: muestra las que entran y un «+N» que pasa a la siguiente.
+class _SelectorDisco extends StatelessWidget {
+  const _SelectorDisco({required this.etiquetas, required this.idx, required this.onCambio});
+  final List<String> etiquetas;
+
+  static String _corta(String t) => t.length > 16 ? '${t.substring(0, 15)}…' : t;
+  final int idx;
+  final ValueChanged<int> onCambio;
+
+  /// Ancho real de un segmento de [Segmentado] (texto de 11 px, relleno de 10 + 2 de separación).
+  static double _ancho(String t, TextScaler escala) {
+    final tp = TextPainter(text: TextSpan(text: t, style: const TextStyle(fontSize: 11)), textDirection: TextDirection.ltr, textScaler: escala, maxLines: 1)..layout();
+    return tp.width + 22;
+  }
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, caja) {
+        final etiquetas = [for (final e in this.etiquetas) _corta(e)];
+        final n = etiquetas.length;
+        var k = n;
+        final escala = MediaQuery.textScalerOf(context);
+        double suma(int a, int b) => [for (var i = a; i < b; i++) _ancho(etiquetas[i], escala)].fold(0.0, (x, y) => x + y);
+        // Se reserva lugar para el «+N» apenas no entran todas.
+        if (suma(0, n) + 8 > caja.maxWidth) {
+          k = 1;
+          while (k < n && suma(0, k + 1) + _ancho('+$n', escala) + 8 <= caja.maxWidth) {
+            k++;
+          }
+        }
+        final desde = idx < k ? 0 : idx - k + 1;
+        final hasta = (desde + k).clamp(0, n);
+        return Align(
+          alignment: Alignment.centerLeft,
+          child: ClipRect(
+            child: Segmentado<int>(
+              opciones: [
+                for (var i = desde; i < hasta; i++) (i, etiquetas[i]),
+                if (hasta - desde < n) (-1, '+${n - (hasta - desde)}'),
+              ],
+              valor: idx,
+              onCambio: (i) => onCambio(i < 0 ? (idx + 1) % n : i),
+            ),
+          ),
+        );
+      });
+}
+
 class _Tarjetas extends StatelessWidget {
   const _Tarjetas({required this.d, required this.abiertos});
   final Disco d;

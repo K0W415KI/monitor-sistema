@@ -7,7 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import 'textos.dart';
-import 'tema.dart' show Diag;
+import 'diagnostico.dart';
 
 /// Reenvía la animación a la mitad de cuadros (≈30 fps), siempre con el primero y el último.
 /// Entrega el valor ya suavizado (easeInOutCubic).

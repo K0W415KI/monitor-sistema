@@ -135,6 +135,17 @@ class Segmentado<T> extends StatelessWidget {
   }
 }
 
+/// Contenido que se recorta (nunca scrollea) si no entra en el alto disponible; alineado arriba.
+class Recortado extends StatelessWidget {
+  const Recortado({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ClipRect(
+        child: OverflowBox(alignment: Alignment.topCenter, minHeight: 0, maxHeight: double.infinity, child: child),
+      );
+}
+
 enum TipoBoton { principal, secundario, peligro }
 
 class Boton extends StatefulWidget {
@@ -316,7 +327,11 @@ class _TablaPaginadaEstado extends State<TablaPaginada> {
               flex: i == 0 ? 2 : 1,
               child: Align(
                 alignment: widget.derecha.contains(i) ? Alignment.centerRight : Alignment.centerLeft,
-                child: celdas[i],
+                // Una columna alineada a la derecha no debe pegarse a la que sigue.
+                child: Padding(
+                  padding: EdgeInsets.only(right: widget.derecha.contains(i) && i < celdas.length - 1 ? 12 : 0),
+                  child: celdas[i],
+                ),
               ),
             ),
         ],

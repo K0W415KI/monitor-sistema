@@ -1,0 +1,178 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:isolate';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:monitor_sistema/actualizador.dart';
+import 'package:monitor_sistema/estado.dart';
+import 'package:monitor_sistema/incidentes.dart';
+import 'package:monitor_sistema/main.dart';
+import 'package:monitor_sistema/modelo.dart';
+import 'package:monitor_sistema/paleta.dart';
+import 'package:monitor_sistema/preferencias.dart';
+import 'package:monitor_sistema/simulacion.dart';
+import 'package:monitor_sistema/textos.dart';
+import 'package:monitor_sistema/ui/comunes.dart';
+import 'package:monitor_sistema/ui/marco.dart';
+
+import 'ayudas.dart';
+
+class _Fijo implements ProveedorIncidentes {
+  _Fijo(this.lista);
+  final List<Incidente> lista;
+  @override
+  List<Incidente> actualizar(Muestra m) => lista;
+  @override
+  List<Proyeccion> get proyecciones => const [];
+  @override
+  (int, int)? get aprendiendo => null;
+}
+
+Future<(StreamController<Map<String, Object?>>, EstadoApp)> _armar(WidgetTester t, Size tam, TemaElegido tema, {ProveedorIncidentes? proveedor}) async {
+  t.view.physicalSize = tam;
+  t.view.devicePixelRatio = 1;
+  addTearDown(t.view.reset);
+  final datos = StreamController<Map<String, Object?>>();
+  final act = StreamController<EstadoAct>();
+  addTearDown(datos.close);
+  addTearDown(act.close);
+  final estado = EstadoApp(proveedor: proveedor ?? proveedorPorEntorno({'MONITOR_SIMULAR': '1'}));
+  await t.pumpWidget(MonitorApp(
+    datos: datos.stream,
+    control: ReceivePort().sendPort,
+    actualizaciones: act.stream,
+    controlAct: ReceivePort().sendPort,
+    equipo: 'Fabricante Modelo · CPU',
+    estado: estado,
+    temaInicial: tema,
+  ));
+  return (datos, estado);
+}
+
+void _sinScroll(WidgetTester t, String motivo) {
+  final fuera = find.byType(Scrollable).evaluate().where((e) => find.ancestor(of: find.byElementPredicate((x) => x == e), matching: find.byType(TablaPaginada)).evaluate().isEmpty);
+  expect(fuera, isEmpty, reason: 'Scrollable fuera de TablaPaginada: $motivo');
+}
+
+void main() {
+  testWidgets('muestra «Leyendo» hasta la primera muestra y después el marco', (t) async {
+    final (datos, _) = await _armar(t, const Size(1100, 720), TemaElegido.oscuro);
+    expect(find.text(Tx.leyendo), findsOneWidget);
+    datos.add(mapaMuestra());
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    expect(find.text(Tx.leyendo), findsNothing);
+    expect(find.text(Tx.miEquipo), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  for (final tam in const [Size(800, 520), Size(1100, 720)]) {
+    for (final tema in const [TemaElegido.claro, TemaElegido.oscuro]) {
+      testWidgets('recorre las cinco secciones ${tam.width.toInt()}x${tam.height.toInt()} ${tema.name}', (t) async {
+        final (datos, estado) = await _armar(t, tam, tema);
+        datos.add(mapaMuestra(
+          nucleos: [
+            for (var i = 0; i < 4; i++) ['Core $i', 55.0 + i, 3.1]
+          ],
+          topCpu: [
+            ['chrome.exe', 100, 12.0]
+          ],
+          topMem: [
+            ['chrome.exe', 3, 2 * 1024 * 1024 * 1024]
+          ],
+        ));
+        await t.pump();
+        for (final s in Seccion.values) {
+          estado.ir(s);
+          await t.pump();
+          await t.pump(const Duration(milliseconds: 700));
+          expect(t.takeException(), isNull, reason: '${s.name} ${tema.name}');
+          // Ninguna sección usa scroll propio salvo dentro de una tabla paginada.
+          final fuera = find.byType(Scrollable).evaluate().where((e) => find.ancestor(of: find.byElementPredicate((x) => x == e), matching: find.byType(TablaPaginada)).evaluate().isEmpty);
+          expect(fuera, isEmpty, reason: 'Scrollable fuera de TablaPaginada en ${s.name}');
+        }
+        final fondo = Theme.of(t.element(find.byType(Marco).first)).extension<Paleta>();
+        expect(fondo, isNotNull);
+        await t.pumpWidget(const SizedBox());
+      });
+    }
+  }
+
+  for (final tam in const [Size(800, 520), Size(1100, 720)]) {
+    for (final tema in const [TemaElegido.claro, TemaElegido.oscuro]) {
+      testWidgets('estado cargado (3 discos, 4 incidentes, GPU) ${tam.width.toInt()}x${tam.height.toInt()} ${tema.name}', (t) async {
+        final incs = [
+          incidente(TipoIncidente.memoria, Nivel.advertencia),
+          incidente(TipoIncidente.cpu, Nivel.critico),
+          incidente(TipoIncidente.temperatura, Nivel.advertencia),
+          incidente(TipoIncidente.fuga, Nivel.info),
+          incidente(TipoIncidente.espacio, Nivel.critico, unidad: 'D'),
+          incidente(TipoIncidente.saludDisco, Nivel.advertencia, unidad: 'C'),
+        ];
+        final (datos, estado) = await _armar(t, tam, tema, proveedor: _Fijo(incs));
+        datos.add(mapaMuestra(
+          discos: [
+            discoMap(nombre: 'Disco de prueba con un nombre bastante largo', letras: const ['C']),
+            discoMap(nombre: 'Datos', letras: const ['D'], libre: 10 * (1 << 30)),
+            discoMap(nombre: 'Externo USB', letras: const ['E', 'F']),
+          ],
+          gpu: const {
+            'nombre': 'NVIDIA RTX', 'temp': 61.0, 'caliente': 70.0, 'carga': 30.0, 'potencia': 40.0,
+            'memUsadaMB': 2048.0, 'memLibreMB': 6144.0, 'relojMHz': 1500.0, 'ventiladorRpm': 1200.0, 'freno': false,
+          },
+          nucleos: [
+            for (var i = 0; i < 12; i++) ['Core $i', 55.0 + i, 3.1]
+          ],
+        ));
+        await t.pump();
+        for (final s in Seccion.values) {
+          estado.ir(s);
+          await t.pump();
+          await t.pump(const Duration(milliseconds: 700));
+          if (s == Seccion.rendimiento) {
+            for (final v in [Tx.incidentesN(estado.incidentes.where((i) => seccionDe(i.tipo) == Seccion.rendimiento).length), Tx.procesos, Tx.equipo]) {
+              await t.tap(find.text(v).first);
+              await t.pump(const Duration(milliseconds: 300));
+              expect(t.takeException(), isNull, reason: 'rendimiento/$v');
+              _sinScroll(t, 'rendimiento/$v ${tema.name}');
+            }
+            // La fila «y N más» pasa a los siguientes incidentes.
+            await t.tap(find.text(Tx.incidentesN(4)).first);
+            await t.pump();
+            final mas = find.textContaining(RegExp(r'^y \d+ más$'));
+            if (mas.evaluate().isNotEmpty) {
+              await t.tap(mas.first);
+              await t.pump();
+              expect(t.takeException(), isNull);
+            }
+          }
+          expect(t.takeException(), isNull, reason: '${s.name} ${tema.name}');
+          _sinScroll(t, '${s.name} ${tema.name}');
+        }
+        await t.pumpWidget(const SizedBox());
+      });
+    }
+  }
+
+  testWidgets('el tema claro y el oscuro pintan fondos distintos', (t) async {
+    for (final (tema, esperado) in [(TemaElegido.claro, Paleta.clara.bg), (TemaElegido.oscuro, Paleta.oscura.bg)]) {
+      final (datos, _) = await _armar(t, const Size(1100, 720), tema);
+      datos.add(mapaMuestra());
+      await t.pump();
+      expect(Theme.of(t.element(find.byType(Marco))).scaffoldBackgroundColor, esperado, reason: tema.name);
+      expect(t.widget<Material>(find.descendant(of: find.byType(Marco), matching: find.byType(Material)).first).color, esperado);
+      await t.pumpWidget(const SizedBox());
+    }
+  });
+
+  test('lib/ no usa class T ni Color(0x fuera de paleta.dart', () {
+    for (final f in Directory('lib').listSync(recursive: true).whereType<File>().where((f) => f.path.endsWith('.dart'))) {
+      if (f.uri.pathSegments.last == 'paleta.dart') continue;
+      final s = f.readAsStringSync();
+      expect(s.contains('class T '), isFalse, reason: f.path);
+      expect(s.contains('Color(0x'), isFalse, reason: f.path);
+    }
+    expect(File('lib/tema.dart').existsSync(), isFalse);
+  });
+}

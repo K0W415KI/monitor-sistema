@@ -116,7 +116,7 @@ class _Encabezado extends StatelessWidget {
               child: Text(equipo, maxLines: 1, overflow: TextOverflow.ellipsis, softWrap: false),
             ),
             if (estado.muestra?.remoto == true) ...[
-              const SizedBox(width: 10),
+              const SizedBox(width: 8),
               Flexible(
                 child: Text(Tx.escritorioRemoto,
                     maxLines: 1, overflow: TextOverflow.ellipsis, softWrap: false),
@@ -163,7 +163,7 @@ class _Menu extends StatelessWidget {
         );
     return Container(
       width: soloIconos ? 56 : 150,
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
       decoration: BoxDecoration(border: Border(right: BorderSide(color: p.ln))),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -221,8 +221,8 @@ class _ItemMenu extends StatelessWidget {
         : Row(
             children: [
               ico,
-              const SizedBox(width: 11),
-              Expanded(
+              const SizedBox(width: 8),
+              Flexible(
                 child: Text(nombre,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -232,7 +232,7 @@ class _ItemMenu extends StatelessWidget {
                         fontWeight: activo ? FontWeight.w500 : FontWeight.w400,
                         color: activo ? p.tx : p.t2)),
               ),
-              if (n > 0) Pildora('$n', nivel: nivel),
+              if (n > 0) ...[const SizedBox(width: 5), Pildora('$n', nivel: nivel)],
             ],
           );
     Widget cuerpo = Container(
@@ -251,7 +251,7 @@ class _ItemMenu extends StatelessWidget {
             ),
           Positioned.fill(
             child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: soloIconos ? 0 : 10),
+              padding: EdgeInsets.symmetric(horizontal: soloIconos ? 0 : 6),
               child: Align(alignment: Alignment.center, child: fila),
             ),
           ),

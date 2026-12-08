@@ -80,10 +80,11 @@ class _Nucleos extends StatelessWidget {
       etiqueta: Tx.nucleos,
       accesorio: estado,
       child: Expanded(
-        child: GridView(
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: cols, mainAxisSpacing: 6, crossAxisSpacing: 6, mainAxisExtent: compacto ? 56 : 70),
-          children: [
+        child: Recortado(
+          child: _Rejilla(
+            columnas: cols,
+            alto: compacto ? 56 : 70,
+            hijos: [
             for (final c in m.nucleos)
               Container(
                 padding: const EdgeInsets.fromLTRB(8, 5, 8, 5),
@@ -94,9 +95,9 @@ class _Nucleos extends StatelessWidget {
                   children: [
                     Row(children: [
                       Expanded(child: Text(c.nombre, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.t2, fontSize: 11))),
-                      if (c.uso != null) Text(pct(c.uso!), style: TextStyle(color: p.t2, fontSize: 11, fontFeatures: tabulares)),
+                      if (c.uso != null) Text(pct(c.uso!), maxLines: 1, softWrap: false, style: TextStyle(color: p.t2, fontSize: 11, fontFeatures: tabulares)),
                     ]),
-                    Text(c.temp == null ? sinDato : '${c.temp!.round()}°',
+                    Text(c.temp == null ? sinDato : '${c.temp!.round()}°', maxLines: 1, softWrap: false,
                         style: TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.w600,
@@ -104,15 +105,49 @@ class _Nucleos extends StatelessWidget {
                             fontFeatures: tabulares)),
                     _Barra(c.uso ?? 0, (c.uso ?? 0) >= 85 ? p.crit : ((c.uso ?? 0) >= 60 ? p.warn : p.chart), alto: 4),
                     if (!compacto)
-                      Text(c.ghz == null ? ' ' : '${f1(c.ghz!)} GHz', style: TextStyle(color: p.t3, fontSize: 11, fontFeatures: tabulares)),
+                      Text(c.ghz == null ? ' ' : '${f1(c.ghz!)} GHz', maxLines: 1, softWrap: false, overflow: TextOverflow.clip, style: TextStyle(color: p.t3, fontSize: 11, fontFeatures: tabulares)),
                   ],
                 ),
               ),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
+}
+
+/// Rejilla de celdas de alto fijo sin scroll (el contenedor que la envuelve recorta lo que no entra).
+class _Rejilla extends StatelessWidget {
+  const _Rejilla({required this.columnas, required this.alto, required this.hijos});
+  final int columnas;
+  final double alto;
+  final List<Widget> hijos;
+
+  /// Ancho mínimo de una celda: con menos columnas de las pedidas, las celdas no se aprietan.
+  static const _anchoMin = 64.0;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, caja) {
+        final cols = math.max(1, math.min(columnas, ((caja.maxWidth + 6) / (_anchoMin + 6)).floor()));
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var i = 0; i < hijos.length; i += cols) ...[
+              if (i > 0) const SizedBox(height: 6),
+              SizedBox(
+                height: alto,
+                child: Row(children: [
+                  for (var j = 0; j < cols; j++) ...[
+                    if (j > 0) const SizedBox(width: 6),
+                    Expanded(child: i + j < hijos.length ? hijos[i + j] : const SizedBox.shrink()),
+                  ],
+                ]),
+              ),
+            ],
+          ],
+        );
+      });
 }
 
 class _Gpu extends StatelessWidget {
@@ -131,7 +166,7 @@ class _Gpu extends StatelessWidget {
       etiqueta: Tx.tarjetaGrafica,
       accesorio: estado,
       child: Expanded(
-        child: SingleChildScrollView(
+        child: Recortado(
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Text(g.nombre, style: TextStyle(color: p.t2, fontSize: 12), maxLines: 1, overflow: TextOverflow.ellipsis),
             const SizedBox(height: 6),
@@ -187,7 +222,7 @@ class _Bateria extends StatelessWidget {
       etiqueta: Tx.bateria,
       accesorio: estado,
       child: Expanded(
-        child: SingleChildScrollView(
+        child: Recortado(
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Center(
               child: SizedBox(

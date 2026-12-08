@@ -88,9 +88,11 @@ class _HistorialEstado extends State<HistorialPantalla> {
                           etiqueta: Tx.otrasProyecciones,
                           child: Expanded(
                             child: ClipRect(
-                              child: SingleChildScrollView(
-                                physics: const NeverScrollableScrollPhysics(),
-                                child: Column(children: [
+                              child: OverflowBox(
+                                alignment: Alignment.topCenter,
+                                minHeight: 0,
+                                maxHeight: double.infinity,
+                                child: Column(mainAxisSize: MainAxisSize.min, children: [
                                   for (final x in otras)
                                     FilaDato(x.titulo, x.valor,
                                         color: x.nivel == null ? p.t2 : colorDeNivel(p, x.nivel!)),

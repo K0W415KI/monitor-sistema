@@ -145,16 +145,7 @@ class _Incidentes extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (lista.length > 1) ...[
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 84),
-            child: ListView(
-              shrinkWrap: true,
-              children: [
-                for (final i in lista)
-                  _FilaIncidente(inc: i, ahora: ahora, activo: i.id == inc.id, onTap: () => alElegir(i.id)),
-              ],
-            ),
-          ),
+          _ListaIncidentes(lista: lista, ahora: ahora, idSel: inc.id, alElegir: alElegir),
           const SizedBox(height: 8),
         ],
         Row(
@@ -174,6 +165,57 @@ class _Incidentes extends StatelessWidget {
         _Causa(inc: inc, m: estado.muestra),
         const SizedBox(height: 10),
         Expanded(child: _Detalle(inc: inc, anim: anim)),
+      ],
+    );
+  }
+}
+
+/// Hasta 3 filas fijas; si hay más, una fila «y N más» que pasa a las siguientes (sin scroll).
+class _ListaIncidentes extends StatefulWidget {
+  const _ListaIncidentes({required this.lista, required this.ahora, required this.idSel, required this.alElegir});
+  final List<Incidente> lista;
+  final DateTime ahora;
+  final String idSel;
+  final ValueChanged<String> alElegir;
+
+  @override
+  State<_ListaIncidentes> createState() => _ListaIncidentesEstado();
+}
+
+class _ListaIncidentesEstado extends State<_ListaIncidentes> {
+  static const _filas = 3;
+  int _desde = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    final n = widget.lista.length;
+    final todas = n <= _filas;
+    // Con «y N más» quedan 2 incidentes y la fila de paso; el elegido siempre se ve.
+    final porPagina = todas ? n : _filas - 1;
+    var desde = todas ? 0 : _desde.clamp(0, n - 1);
+    final i = widget.lista.indexWhere((x) => x.id == widget.idSel);
+    if (!todas && i >= 0 && (i < desde || i >= desde + porPagina)) desde = i - i % porPagina;
+    final hasta = todas ? n : (desde + porPagina).clamp(0, n);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final x in widget.lista.sublist(desde, hasta))
+          _FilaIncidente(inc: x, ahora: widget.ahora, activo: x.id == widget.idSel, onTap: () => widget.alElegir(x.id)),
+        if (!todas)
+          MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => setState(() => _desde = hasta >= n ? 0 : hasta),
+              child: Container(
+                height: 26,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                alignment: Alignment.centerLeft,
+                child: Text(Tx.yMas(n - (hasta - desde)), style: TextStyle(fontSize: 11, color: p.t2)),
+              ),
+            ),
+          ),
       ],
     );
   }

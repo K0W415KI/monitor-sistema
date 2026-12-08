@@ -14,10 +14,11 @@ class BarraInferior extends StatelessWidget {
 
   final EstadoApp estado;
 
-  /// Disco de sistema: el que contiene la letra C; si no hay, el primero.
+  /// Disco de sistema: el que contiene la letra C; si no hay, el primero con letras (y si ninguno tiene, el primero).
   static Disco? discoDeSistema(Muestra m) {
     if (m.discos.isEmpty) return null;
-    return m.discos.firstWhere((d) => d.letras.contains('C'), orElse: () => m.discos.first);
+    return m.discos.firstWhere((d) => d.letras.contains('C'),
+        orElse: () => m.discos.firstWhere((d) => d.letras.isNotEmpty, orElse: () => m.discos.first));
   }
 
   @override
@@ -79,10 +80,11 @@ class BarraInferior extends StatelessWidget {
                     child: Align(
                       alignment: Alignment.centerLeft,
                       child: ClipRect(
-                        child: SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          physics: const NeverScrollableScrollPhysics(),
-                          child: Row(children: [
+                        child: OverflowBox(
+                          alignment: Alignment.centerLeft,
+                          minWidth: 0,
+                          maxWidth: double.infinity,
+                          child: Row(mainAxisSize: MainAxisSize.min, children: [
                             for (var i = 0; i < items.length; i++) ...[
                               if (i > 0) separador,
                               items[i],

@@ -112,4 +112,11 @@ void main() {
     await t.pumpWidget(envolver(BarraInferior(estado: e)));
     expect(find.textContaining(Tx.libres('')), findsNothing);
   });
+
+  test('discoDeSistema: sin C elige el primero con letras', () {
+    final m = muestra(discos: [discoMap(nombre: 'Sin unidad', letras: const []), discoMap(nombre: 'Datos', letras: const ['D'])]);
+    expect(BarraInferior.discoDeSistema(m)!.nombre, 'Datos');
+    final conC = muestra(discos: [discoMap(nombre: 'Datos', letras: const ['D']), discoMap(nombre: 'Sistema', letras: const ['C'])]);
+    expect(BarraInferior.discoDeSistema(conC)!.nombre, 'Sistema');
+  });
 }

@@ -10,6 +10,7 @@ abstract final class Tx {
 
   // Encabezado
   static const miEquipo = 'Mi equipo';
+  static const nombreApp = 'Monitor del sistema';
   static const enTiempoReal = 'En tiempo real';
   static const enPausa = 'En pausa';
   static String sinLecturasDesde(String h) => 'Sin lecturas desde $h';
