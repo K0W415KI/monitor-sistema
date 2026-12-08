@@ -60,6 +60,8 @@ abstract final class Tx {
   static String enUso(String pct) => '$pct en uso';
   static String sostenido(String pct) => '$pct sostenido';
   static String quedanLibres(String gb) => 'Quedan $gb libres';
+  static String aumentoDe(String app, String g, String d) => '$app aumentó $g en $d';
+  static String enMinutos(int n) => '$n min';
 
   // Explicación de la causa
   static const aumento = 'Aumento';
@@ -81,6 +83,14 @@ abstract final class Tx {
   static String entreDias(String a, String b) => 'entre $a y $b días';
   static String masProbable(String d) => 'más probable: $d días';
   static const metrica = 'Métrica';
+  static String discoSeLlena(String u) => 'Disco $u: se llena';
+  static String posibleFuga(String app) => 'Posible fuga · $app';
+  static const vidaSsd = 'Vida del SSD al ritmo actual';
+  static const saludBateria = 'Salud de la batería';
+  static const frenoTemperatura = 'Freno por temperatura';
+  static const sinRiesgo = 'sin riesgo';
+  static String anios(int n) => '≈ $n años';
+  static String bateriaTasa(int pct, int porMes) => '$pct % · −$porMes %/mes';
 
   // Disco
   static const libre = 'Libre';
