@@ -134,4 +134,37 @@ void main() {
     expect(regs.length, lessThan(12));
     expect(regs.last.$2.first, 11);
   });
+
+  test('basura tras el último punto bueno se quita antes de escribir', () {
+    final f = File('${dir.path}/k.seg');
+    final e = EscritorSegmento(f, nivel: 0);
+    e.agregar(TipoRegistro.crudo, [1]);
+    expect(e.volcar(), isTrue);
+    final bueno = f.lengthSync();
+    f.writeAsBytesSync([...f.readAsBytesSync(), 9, 9, 9], flush: true);
+    e.agregar(TipoRegistro.crudo, [2]);
+    expect(e.volcar(), isTrue);
+    e.cerrar();
+    expect(leerSegmento(f).skip(1).map((r) => r.$2.first), [1, 2]);
+    expect(f.lengthSync(), bueno + registroBytes(TipoRegistro.crudo, [2]).length);
+  });
+
+  test('registro mayor al tope se descarta al escribir', () {
+    final f = File('${dir.path}/l.seg');
+    final e = EscritorSegmento(f, nivel: 0)
+      ..agregar(TipoRegistro.crudo, List.filled(maxRegistro + 1, 1))
+      ..agregar(TipoRegistro.crudo, [5]);
+    e.cerrar();
+    expect(leerSegmento(f).skip(1).map((r) => r.$2.first), [5]);
+  });
+
+  test('longitud absurda o tipo desconocido no es registro válido', () {
+    final f = File('${dir.path}/m.seg');
+    cuatro(f);
+    final antes = leerSegmento(f).length;
+    final malo = registroBytes(TipoRegistro.crudo, [1, 2]);
+    malo[4] = 77; // tipo desconocido (CRC no cuadra tampoco)
+    f.writeAsBytesSync([...f.readAsBytesSync(), ...malo]);
+    expect(leerSegmento(f).length, antes);
+  });
 }

@@ -94,8 +94,32 @@ void main() {
     );
     final d = decodificarBloque(codificarBloque(b));
     expect(d.valores.single, [closeTo(20, 1e-9), null, null, null]);
-    expect(d.apps[1].single, [1, 0, 5, 0, 0]);
-    expect(d.apps[2].single[2], 0);
+    expect(d.apps[1], isEmpty);
+    expect(d.apps[2], isEmpty);
+  });
+
+  test('fila de app no finita se descarta y la base de memoria no cambia', () {
+    final b = BloqueCrudo(
+      tiemposMs: [1000, 2000, 3000],
+      columnas: [Columna('t', 0.1)],
+      valores: [
+        [1.0, 2.0, 3.0]
+      ],
+      apps: [
+        [<num>[1, 10, 100, 0, 0]],
+        [
+          <num>[1, 10, double.nan, 0, 0],
+          <num>[double.nan, 1, 1, 1, 1],
+          <num>[2, 5, 50, 0, 0]
+        ],
+        [<num>[1, 10, 120, 0, 0]],
+      ],
+    );
+    final d = decodificarBloque(codificarBloque(b));
+    expect(d.apps[0].single[2], closeTo(100, 0.01));
+    expect(d.apps[1].length, 1);
+    expect(d.apps[1].single[0], 2);
+    expect(d.apps[2].single[2], closeTo(120, 0.01));
   });
 
   test('escala no válida lanza ArgumentError', () {

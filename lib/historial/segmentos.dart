@@ -10,6 +10,9 @@ abstract final class TipoRegistro {
 }
 
 const int esquemaActual = 1;
+
+/// Tope del payload de un registro: acota el escaneo sobre una zona dañada.
+const int maxRegistro = 8 * 1024 * 1024;
 const List<int> _magia = [0x4D, 0x44, 0x53, 0x48]; // MDSH
 
 /// Registro `[u32 len LE][u8 tipo][payload][u32 crc32(tipo + payload)]`.
@@ -41,6 +44,7 @@ Uint8List payloadEncabezado(int nivel, DateTime fecha, {int esquema = esquemaAct
 int _finRegistro(Uint8List d, int p) {
   if (p + 9 > d.length) return -1;
   final len = ByteData.sublistView(d, p, p + 4).getUint32(0, Endian.little);
+  if (len > maxRegistro || d[p + 4] > TipoRegistro.diccionario) return -1;
   final fin = p + 4 + 1 + len + 4;
   if (fin > d.length) return -1;
   final cuerpo = Uint8List.sublistView(d, p + 4, fin - 4);
@@ -86,7 +90,12 @@ Iterable<(int, Uint8List)> leerSegmento(File f) {
 int recortarSegmento(File f) {
   if (!f.existsSync()) return 0;
   final d = f.readAsBytesSync();
-  final validos = _escanear(d).$2;
+  return _recortar(f, d, _escanear(d).$2);
+}
+
+/// Recorta la cola de [d] (contenido de [f]) más allá de [validos]. Si no se
+/// puede copiar a `.corrupto`, no trunca (los lectores saltan la cola).
+int _recortar(File f, Uint8List d, int validos) {
   final sobran = d.length - validos;
   if (sobran > 0) {
     try {
@@ -94,13 +103,20 @@ int recortarSegmento(File f) {
           Uint8List.sublistView(d, validos),
           mode: FileMode.append);
     } on FileSystemException catch (e) {
-      dev.log('no se pudo copiar la cola rota: $e', name: 'historial');
+      dev.log('no se pudo copiar la cola rota, no se trunca: $e',
+          name: 'historial');
+      return 0;
     }
-    final r = f.openSync(mode: FileMode.append);
     try {
-      r.truncateSync(validos);
-    } finally {
-      r.closeSync();
+      final r = f.openSync(mode: FileMode.append);
+      try {
+        r.truncateSync(validos);
+      } finally {
+        r.closeSync();
+      }
+    } on FileSystemException catch (e) {
+      dev.log('no se pudo truncar la cola rota: $e', name: 'historial');
+      return 0;
     }
   }
   return sobran;
@@ -122,21 +138,25 @@ int? _esquemaDe(Iterable<(int, Uint8List)> regs) {
 class EscritorSegmento {
   EscritorSegmento(File f, {required this.nivel}) : archivo = f {
     archivo.parent.createSync(recursive: true);
+    var falta = true; // falta escribir encabezado
     if (archivo.existsSync() && archivo.lengthSync() > 0) {
-      final regs = _escanear(archivo.readAsBytesSync()).$1;
+      final d = archivo.readAsBytesSync();
+      final (regs, validos) = _escanear(d);
       final esquema = _esquemaDe(regs);
       if (regs.isEmpty) {
-        // Ningún registro válido (encabezado cortado): se reinicia el archivo.
-        _guardarCorrupto();
-        archivo.writeAsBytesSync(const []);
+        // Ningún registro válido (encabezado cortado): se reinicia el archivo,
+        // pero sólo si se pudo guardar una copia.
+        if (_guardarCorrupto(d)) archivo.writeAsBytesSync(const []);
       } else if (esquema != null && esquema != esquemaActual) {
         _apartar(esquema);
+        falta = !archivo.existsSync() || archivo.lengthSync() == 0;
       } else {
-        recortarSegmento(archivo);
+        _recortar(archivo, d, validos);
+        falta = false;
       }
     }
     _bueno = archivo.existsSync() ? archivo.lengthSync() : 0;
-    if (_bueno == 0) {
+    if (falta || _bueno == 0) {
       agregar(TipoRegistro.encabezado, payloadEncabezado(nivel, DateTime.now()));
       volcar();
     }
@@ -153,12 +173,14 @@ class EscritorSegmento {
   /// Tope de bytes pendientes: pasado esto se descartan los registros más viejos.
   static const int maxPendiente = 10 * 1024 * 1024;
 
-  void _guardarCorrupto() {
+  bool _guardarCorrupto(Uint8List d) {
     try {
-      File('${archivo.path}.corrupto')
-          .writeAsBytesSync(archivo.readAsBytesSync(), mode: FileMode.append);
+      File('${archivo.path}.corrupto').writeAsBytesSync(d, mode: FileMode.append);
+      return true;
     } on FileSystemException catch (e) {
-      dev.log('no se pudo copiar el archivo dañado: $e', name: 'historial');
+      dev.log('no se pudo copiar el archivo dañado, no se reinicia: $e',
+          name: 'historial');
+      return false;
     }
   }
 
@@ -181,11 +203,18 @@ class EscritorSegmento {
   }
 
   void agregar(int tipo, List<int> payload) {
+    if (payload.length > maxRegistro) {
+      dev.log('registro de ${payload.length} bytes descartado (tope $maxRegistro)',
+          name: 'historial');
+      return;
+    }
     final r = registroBytes(tipo, payload);
     _pendiente.add(r);
     _bytesPendientes += r.length;
     while (_bytesPendientes > maxPendiente && _pendiente.length > 1) {
       _bytesPendientes -= _pendiente.removeAt(0).length;
+      dev.log('pendiente sobre $maxPendiente bytes: registro viejo descartado',
+          name: 'historial');
     }
   }
 
@@ -201,10 +230,18 @@ class EscritorSegmento {
     final bytes = lote.takeBytes();
     try {
       final r = _raf ??= archivo.openSync(mode: FileMode.append);
+      // Posición real: si quedó basura tras el último punto bueno se quita; si
+      // el archivo es más corto, el punto bueno se corrige.
+      final real = r.lengthSync();
+      if (real > _bueno) {
+        r.truncateSync(_bueno);
+      } else if (real < _bueno) {
+        _bueno = real;
+      }
       r.setPositionSync(_bueno);
       r.writeFromSync(bytes);
       r.flushSync();
-      _bueno += bytes.length;
+      _bueno = r.lengthSync();
       _pendiente.clear();
       _bytesPendientes = 0;
       return true;

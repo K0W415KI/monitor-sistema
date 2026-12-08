@@ -94,10 +94,24 @@ int? _cuantizar(double? v, double escala) {
   return d.round();
 }
 
-int _campoApp(num v, int div) {
+/// Cuantiza un campo de app; null si no es representable (la fila se descarta).
+int? _campoApp(num v, int div) {
   final x = v.toDouble() * div;
-  if (!x.isFinite || x.abs() > 9e15) return 0;
+  if (!x.isFinite || x.abs() > 9e15) return null;
   return x.round();
+}
+
+/// Fila de app cuantizada [id, cpu, mem, duros, io], o null si algún valor no es finito.
+List<int>? _filaApp(List<num> f) {
+  final id = f[0].toDouble();
+  if (!id.isFinite || id.abs() > 9e15) return null;
+  final q = <int>[id.toInt()];
+  for (var k = 0; k < 4; k++) {
+    final v = _campoApp(f[k + 1], _divApps[k]);
+    if (v == null) return null;
+    q.add(v);
+  }
+  return q;
 }
 
 Uint8List codificarBloque(BloqueCrudo b) {
@@ -148,19 +162,22 @@ Uint8List codificarBloque(BloqueCrudo b) {
   // respecto de la última vez que apareció la misma app.
   final memAnt = <int, int>{};
   for (var i = 0; i < n; i++) {
-    final filas = b.apps[i];
+    final filas = <List<int>>[
+      for (final f in b.apps[i])
+        if (_filaApp(f) case final q?) q
+    ];
     escribirVarint(o, filas.length);
-    for (final f in filas) {
-      final id = f[0].toInt();
+    for (final q in filas) {
+      final id = q[0];
       escribirVarint(o, zigzag(id));
       for (var k = 0; k < 4; k++) {
-        var q = _campoApp(f[k + 1], _divApps[k]);
+        var v = q[k + 1];
         if (k == 1) {
           final a = memAnt[id] ?? 0;
-          memAnt[id] = q;
-          q -= a;
+          memAnt[id] = v;
+          v -= a;
         }
-        escribirVarint(o, zigzag(q));
+        escribirVarint(o, zigzag(v));
       }
     }
   }
