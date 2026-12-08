@@ -1,0 +1,163 @@
+/// Todos los textos visibles de la app, en español neutro. Fuera de este archivo
+/// sólo pueden aparecer datos (nombres de apps, números), nunca frases del producto.
+abstract final class Tx {
+  // Secciones
+  static const resumen = 'Resumen';
+  static const rendimiento = 'Rendimiento';
+  static const disco = 'Disco';
+  static const historial = 'Historial';
+  static const ajustes = 'Ajustes';
+
+  // Encabezado
+  static const miEquipo = 'Mi equipo';
+  static const enTiempoReal = 'En tiempo real';
+  static const enPausa = 'En pausa';
+  static String sinLecturasDesde(String h) => 'Sin lecturas desde $h';
+  static const escritorioRemoto = 'Escritorio remoto · sin animaciones';
+  static const escritorioRemotoAyuda =
+      'Por Escritorio remoto Windows dibuja sin placa de video: las animaciones se apagan para no gastar CPU. Vuelven solas en una sesión local.';
+  static const enVivo = 'En vivo · cada 2 s';
+
+  // Niveles y confianza
+  static const info = 'Información';
+  static const advertencia = 'Advertencia';
+  static const critico = 'Crítico';
+  static String confianza(String n) => 'Confianza: $n';
+  static const alta = 'alta';
+  static const media = 'media';
+  static const baja = 'baja';
+
+  // Resumen
+  static const ultimos15 = 'Últimos 15 minutos';
+  static const mayorConsumo = 'Mayor consumo';
+  static const enAumento = 'en aumento';
+  static const verDetalles = 'Ver detalles';
+  static const cpu = 'CPU';
+  static const memoria = 'Memoria';
+  static const temperatura = 'Temperatura';
+  static const potencia = 'Potencia';
+  static const sinDatosHwinfo =
+      'Sin datos · Abre HWiNFO con memoria compartida activada';
+  static const abrirHwinfo = 'Abrir HWiNFO';
+
+  // Rendimiento
+  static const incidentes = 'Incidentes';
+  static const procesos = 'Procesos';
+  static const equipo = 'Equipo';
+  static const causaProbable = 'Causa probable';
+  static const acciones = 'Acciones';
+  static const procesosInvolucrados = 'Procesos involucrados';
+  static const cargaRepartida = 'Carga repartida';
+  static const causa = 'causa';
+  static const afectado = 'afectado';
+  static const estable = 'estable';
+  static const esperado = 'esperado';
+  static String desde(String h, String d) => 'desde $h · $d';
+  static String yMas(int n) => 'y $n más';
+
+  // Datos de incidentes por regla
+  static String enUso(String pct) => '$pct en uso';
+  static String sostenido(String pct) => '$pct sostenido';
+  static String quedanLibres(String gb) => 'Quedan $gb libres';
+
+  // Explicación de la causa
+  static const aumento = 'Aumento';
+  static const parteDelAumento = 'Parte del aumento total';
+  static String sinApp(String app) => 'Sin $app, la memoria estaría en';
+  static const empezo = 'Empezó';
+  static String antesQueElResto(String d) => '$d antes que el resto';
+
+  // Historial
+  static const periodo1h = '1 h';
+  static const periodo24h = '24 h';
+  static const periodo7d = '7 días';
+  static const periodo30d = '30 días';
+  static String aprendiendo(int d, int de) =>
+      'Aprendiendo lo normal de este equipo · día $d de $de';
+  static const sinTendencia = 'Sin tendencia clara';
+  static const otrasProyecciones = 'Otras proyecciones';
+  static String cadaPunto(int p) => 'cada punto: $p % de probabilidad';
+  static String entreDias(String a, String b) => 'entre $a y $b días';
+  static String masProbable(String d) => 'más probable: $d días';
+  static const metrica = 'Métrica';
+
+  // Disco
+  static const libre = 'Libre';
+  static const actividad = 'Actividad';
+  static const latencia = 'Latencia';
+  static const salud = 'Salud';
+  static const abrirAlmacenamiento = 'Abrir configuración de almacenamiento';
+
+  // Barra
+  static const bateria = 'Batería';
+  static String libres(String gb) => '$gb libres';
+
+  // Bandeja y avisos
+  static const abrir = 'Abrir';
+  static const pausarAvisos = 'Pausar avisos 1 h';
+  static const salir = 'Salir';
+  static const sigueFuncionando = 'La app sigue funcionando junto al reloj';
+  static const leyendo = 'Leyendo el sistema…';
+
+  // Incidentes por regla
+  static const memoriaAlta = 'Uso de memoria alto';
+  static const cpuAlta = 'Uso de CPU alto';
+  static const temperaturaAlta = 'Temperatura alta';
+  static const frenoCpu = 'El procesador está frenando por temperatura';
+  static const frenoGpu = 'La placa de video está frenando por temperatura';
+  static const potenciaRecortada = 'Potencia recortada';
+  static String discoCasiLleno(String u) => 'Disco $u casi lleno';
+  static String saludDisco(String d) =>
+      'El disco $d reporta un problema S.M.A.R.T.';
+
+  // Ajustes
+  static const ajustesNota = 'Los cambios se aplican al instante.';
+  static const listo = 'Listo';
+  static const ajusteNoGuardado = 'No se pudo guardar el ajuste en Windows.';
+  static const hwinfoAdmin =
+      'Al abrirse, HWiNFO pide permiso de administrador para leer las temperaturas.';
+  static const abrirAlIniciar = 'Abrir al iniciar sesión';
+  static const abrirAlIniciarDesc =
+      'Se abre sola cuando inicias sesión en Windows.';
+  static const empezarOculta = 'Empezar oculta';
+  static const empezarOcultaDesc =
+      'Arranca junto al reloj, sin abrir la ventana.';
+  static const buscarAuto = 'Buscar automáticamente';
+  static const buscarAutoDesc =
+      'Al abrir la app y cada 6 horas. Descarga en segundo plano.';
+  static const actualizaciones = 'Actualizaciones';
+  static String version(String v) => 'Versión $v';
+  static const reiniciar = 'Reiniciar';
+  static const buscando = 'Buscando…';
+  static const buscarAhora = 'Buscar ahora';
+  static const actBuscando = 'Buscando actualizaciones…';
+  static const actAlDia = 'Esta es la última versión.';
+  static String actDescargando(String v) => 'Descargando la versión $v…';
+  static String actLista(String v) =>
+      'La versión $v está lista: se aplica al reiniciar.';
+  static String actAplicando(String v) => 'Aplicando la versión $v…';
+  static String actError(String d) => 'No se pudo buscar: $d';
+  static const actErrorDesconocido = 'error desconocido';
+  static const actNoInstalada =
+      'Sólo se actualiza la versión instalada con el instalador.';
+  static const actInactivo = 'Se busca sola cada 6 horas.';
+
+  // Ajustes: tema
+  static const tema = 'Tema';
+  static const temaDesc = 'Sigue al de Windows o fija uno.';
+  static const temaSistema = 'Sistema';
+  static const temaClaro = 'Claro';
+  static const temaOscuro = 'Oscuro';
+
+  // Ajustes: notificaciones
+  static const notificaciones = 'Notificaciones';
+  static const notifActivar = 'Mostrar notificaciones';
+  static const notifActivarDesc =
+      'Avisa cuando algo del equipo necesita atención.';
+  static const notifNivelMinimo = 'Nivel mínimo';
+  static const notifNivelMinimoDesc =
+      'Sólo se notifican los incidentes de este nivel o superior.';
+  static const notifNoMolestar = 'No molestar en pantalla completa';
+  static const notifNoMolestarDesc =
+      'No muestra avisos mientras una app usa toda la pantalla.';
+}
