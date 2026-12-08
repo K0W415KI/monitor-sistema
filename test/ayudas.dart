@@ -88,11 +88,8 @@ Incidente incidente(TipoIncidente t, Nivel n, {String? unidad}) => Incidente(
       unidad: unidad,
     );
 
-/// Envuelve un widget para los tests de UI: MaterialApp con el tema de la paleta
-/// y una caja de tamaño fijo [tam] (el widget recibe esas restricciones; no se
-/// toca `tester.view`; la ventana de test mide 800x600, así que [tam] se recorta a eso
-/// salvo que el test cambie `t.view.physicalSize`). El Align interno suelta las restricciones
-/// para que un SizedBox del test mande sobre su altura. Para dar otra altura, poné un SizedBox adentro.
+/// Envuelve [w] en MaterialApp con el tema de [p], dentro de una caja [tam] (recortada a 800x600, la ventana de test).
+/// Un Align interno suelta las restricciones, así un SizedBox del test manda sobre el tamaño de [w].
 Widget envolver(Widget w, {Paleta p = Paleta.oscura, Size tam = const Size(1100, 720)}) =>
     MaterialApp(
       debugShowCheckedModeBanner: false,

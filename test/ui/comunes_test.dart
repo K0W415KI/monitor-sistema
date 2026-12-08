@@ -82,4 +82,26 @@ void main() {
     expect(find.textContaining('72'), findsOneWidget);
     expect(t.takeException(), isNull);
   });
+
+  for (final alto in [40.0, 60.0, 78.0]) {
+    for (final n in [40, 0]) {
+      testWidgets('TablaPaginada $n filas en $alto px no desborda', (t) async {
+        await t.pumpWidget(envolver(_tabla(n, alto)));
+        expect(t.takeException(), isNull);
+        expect(t.getSize(find.byType(TablaPaginada)).height, lessThanOrEqualTo(alto));
+      });
+    }
+  }
+
+  testWidgets('TablaPaginada recorta celdas largas en una línea', (t) async {
+    await t.pumpWidget(envolver(
+        SizedBox(
+            height: 200,
+            child: TablaPaginada(columnas: const ['A', 'B'], filas: [
+              [Text('x' * 300), Text('y' * 300)]
+            ])),
+        tam: const Size(150, 300)));
+    expect(t.takeException(), isNull);
+    expect(t.getSize(find.text('x' * 300)).height, lessThan(20));
+  });
 }

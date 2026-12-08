@@ -52,7 +52,7 @@ class Tarjeta extends StatelessWidget {
                     )
                   else
                     const Spacer(),
-                  if (accesorio != null) accesorio!,
+                  ?accesorio,
                 ],
               ),
             ),
@@ -114,7 +114,7 @@ class _BotonEstado extends State<Boton> {
       TipoBoton.peligro => p.crit,
     };
     final fondo = principal
-        ? (_encima && activo ? Color.lerp(p.ac, Colors.white, 0.08)! : p.ac)
+        ? (_encima && activo ? Color.lerp(p.ac, p.tx, 0.08)! : p.ac)
         : (_encima && activo ? p.s2 : Colors.transparent);
     final borde = switch (widget.tipo) {
       TipoBoton.principal => null,
@@ -268,15 +268,26 @@ class _TablaPaginadaEstado extends State<TablaPaginada> {
   }
 
   @override
+  void didUpdateWidget(TablaPaginada anterior) {
+    super.didUpdateWidget(anterior);
+    // Si la lista se achicó y la página actual ya no existe, vuelve al inicio.
+    if (_pagina > 0 && _pagina >= widget.filas.length) _pagina = 0;
+  }
+
+  @override
   Widget build(BuildContext context) {
     final p = context.p;
     final n = widget.filas.length;
     return LayoutBuilder(builder: (context, caja) {
-      final disponible = caja.maxHeight.isFinite ? caja.maxHeight - _altoCabecera : double.infinity;
-      final caben = disponible.isFinite ? (disponible / _altoFila).floor() : n;
-      final todas = n <= caben;
-      final porPagina = todas ? n : (caben - 1).clamp(1, n);
-      final paginas = todas || porPagina == 0 ? 1 : (n / porPagina).ceil();
+      final caben = caja.maxHeight.isFinite
+          ? ((caja.maxHeight - _altoCabecera) / _altoFila).floor().clamp(0, n)
+          : n;
+      final todas = n <= caben; // incluye n == 0: sólo la cabecera
+      // Con una sola fila de lugar y más datos, queda sólo «y N más».
+      final soloMas = !todas && caben == 1;
+      final sinLugar = !todas && caben < 1;
+      final porPagina = todas ? n : (soloMas || sinLugar ? 0 : caben - 1);
+      final paginas = porPagina == 0 ? 1 : (n / porPagina).ceil();
       final pagina = _pagina >= paginas ? 0 : _pagina;
       final desde = pagina * porPagina;
       final hasta = todas ? n : (desde + porPagina).clamp(0, n);
@@ -285,30 +296,37 @@ class _TablaPaginadaEstado extends State<TablaPaginada> {
         for (var i = 0; i < widget.columnas.length; i++)
           Text(widget.columnas[i].toUpperCase(),
               overflow: TextOverflow.ellipsis,
+              maxLines: 1,
+              softWrap: false,
               style: TextStyle(
                   fontSize: 10, letterSpacing: 0.8, fontWeight: FontWeight.w600, color: p.t3)),
       ];
       final estilo = TextStyle(fontSize: 12, color: p.t2, fontFeatures: tabulares);
       return DefaultTextStyle.merge(
         style: estilo,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        softWrap: false,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _fila(context, cabecera, cabecera: true),
             for (var i = desde; i < hasta; i++) _fila(context, widget.filas[i], cabecera: false),
-            if (!todas)
+            if (!todas && !sinLugar)
               MouseRegion(
                 cursor: SystemMouseCursors.click,
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
-                  onTap: () => setState(() => _pagina = restantes > 0 ? pagina + 1 : 0),
+                  onTap: () => setState(() => _pagina = restantes > 0 && !soloMas ? pagina + 1 : 0),
                   child: SizedBox(
                     height: _altoFila,
                     child: Align(
                       alignment: Alignment.centerLeft,
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 6),
+                        // En la última página «restantes» es 0: se muestran las filas
+                        // de las otras páginas, que es lo que queda por ver al volver.
                         child: Text(Tx.yMas(restantes > 0 ? restantes : n - (hasta - desde)),
                             style: TextStyle(fontSize: 11, color: p.t3)),
                       ),
