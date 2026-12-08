@@ -18,6 +18,12 @@ temperaturas, potencia del procesador, batería y salud de los discos.
 - **Avisos**: disco casi lleno, freno térmico, potencia recortada, batería baja, fallas S.M.A.R.T.
 - Historial de 2 minutos, 15 minutos y 1 hora.
 
+## Hacia la versión 2
+
+La próxima versión suma una capa de inteligencia (detecta sobrecargas, nombra culpables y proyecta), acciones sobre
+procesos que decide el usuario, análisis y limpieza de disco, y una ventana nueva que vive en la bandeja. El plan, las
+decisiones y la investigación que lo sostiene están en [`docs/`](docs/README.md).
+
 ## Instalar
 
 Bajar `MonitorDelSistema-win-Setup.exe` del último [release](../../releases) y ejecutarlo. Crea accesos directos

@@ -1,0 +1,39 @@
+# Registro de decisiones
+
+Cada entrada: fecha, decisión, motivo. Las más nuevas arriba.
+
+## 2026-12-08 — Rumbo de la versión 2
+
+1. **La app detecta y recomienda; el usuario decide.** Nunca cierra, pausa ni limpia nada por su cuenta.
+   *Motivo:* cerrar o pausar un proceso puede hacer perder trabajo; el usuario es quien sabe qué está usando.
+
+2. **No se implementa un «liberador de RAM».** Vaciar working sets o purgar la lista standby baja el número de
+   memoria usada pero obliga a recargar páginas y suele empeorar el rendimiento (ver
+   [investigación de memoria](investigacion/02-memoria.md)). Lo que se ofrece es detectar la presión real, señalar al
+   culpable y dejar que el usuario baje su prioridad, lo pause o lo cierre.
+
+3. **Para el calor y la batería, la acción principal es EcoQoS (modo eficiencia), no la prioridad.** Bajar la prioridad
+   hace que el equipo responda, pero la CPU sigue al 100 % y no enfría (ver [investigación de CPU](investigacion/01-cpu.md)).
+
+4. **Cerrar la ventana la oculta junto al reloj.** La app sigue vigilando y avisa con notificaciones de Windows.
+   Una sola instancia. Todo en el runner C++, sin plugins de terceros
+   (ver [bandeja y notificaciones](investigacion/04-bandeja-y-notificaciones.md)).
+
+5. **Sin permisos de administrador por defecto.** Lo que los necesita (escaneo rápido del disco, limpieza de sistema,
+   actuar sobre procesos elevados) se ofrece como «hacerlo como administrador» en el momento.
+
+6. **Sin dependencias nativas de terceros** (se mantiene la política de la v1). Historial en archivos propios, no SQLite.
+
+7. **Orden de trabajo (opción C):** primero el rediseño visual completo pensando en todo; después se construye por
+   tandas: **inteligencia → rendimiento (CPU/RAM) → disco**. La inteligencia va primero porque genera las métricas
+   que después sostienen las decisiones de las otras tandas. La interfaz nueva y la bandeja se construyen dentro de la
+   tanda de inteligencia, porque la inteligencia tiene que verse y seguir vigilando con la app minimizada.
+
+8. **La tanda de inteligencia incluye las capas 1 a 6** (historial, señales derivadas, líneas base, detección,
+   culpables con explicación, proyecciones). Quedan para después la batería por proceso (necesita días de historial)
+   y el aprendizaje de las decisiones del usuario (necesita las acciones de la tanda de rendimiento).
+
+9. **Interfaz:** una sola ventana redimensionable, sin scroll, con una barra de estadísticas chica siempre visible abajo
+   y toda la operación dentro de la ventana. Diseño visual con la skill ui-ux-pro-max.
+
+10. **El proyecto es público.** Todo el trabajo (investigación, decisiones, backlog) queda documentado en el repo.
