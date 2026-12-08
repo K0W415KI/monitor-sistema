@@ -50,6 +50,16 @@ class _RendimientoEstado extends State<Rendimiento> {
   }
 
   @override
+  void didUpdateWidget(Rendimiento anterior) {
+    super.didUpdateWidget(anterior);
+    if (anterior.estado != widget.estado) {
+      anterior.estado.removeListener(_sincronizar);
+      widget.estado.addListener(_sincronizar);
+      _ultimoSel = widget.estado.incidenteSeleccionado;
+    }
+  }
+
+  @override
   void dispose() {
     widget.estado.removeListener(_sincronizar);
     super.dispose();
@@ -57,6 +67,7 @@ class _RendimientoEstado extends State<Rendimiento> {
 
   /// Un «Ver detalles» nuevo con la sección ya abierta lleva al incidente pedido.
   void _sincronizar() {
+    if (!mounted) return;
     final pedido = widget.estado.incidenteSeleccionado;
     if (pedido == _ultimoSel) return;
     _ultimoSel = pedido;
@@ -259,6 +270,12 @@ class _Causa extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(bottom: 4),
               child: Text(Tx.cargaRepartida, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: p.tx)),
+            ),
+          if (inc.cargaRepartida)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 2),
+              child: Text(Tx.mayorConsumo.toUpperCase(),
+                  style: TextStyle(fontSize: 10, letterSpacing: 1, fontWeight: FontWeight.w600, color: p.t2)),
             ),
           for (final (n, v) in filas) FilaDato(n, v),
         ],

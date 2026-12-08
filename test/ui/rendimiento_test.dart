@@ -128,7 +128,8 @@ void main() {
     await _montar(t, _estado(_Fijo([Incidente(id: 'cpu:', tipo: TipoIncidente.cpu, nivel: Nivel.advertencia, desde: DateTime(2026, 12, 8, 8), titulo: 'cpu alta', dato: '', cargaRepartida: true)]), topCpu: [['Zoom', 2, 33.0]]));
     expect(find.text(Tx.cargaRepartida), findsOneWidget);
     expect(find.text('Zoom'), findsOneWidget); // los mayores consumos, sin nombrarlos como causa
-    expect(find.text(Tx.mayorConsumo.toUpperCase()), findsNothing);
+    expect(find.text(Tx.mayorConsumo.toUpperCase()), findsOneWidget); // subrótulo sobre las filas
+    expect(find.text(Tx.causaProbable.toUpperCase()), findsOneWidget);
     final inc2 = Incidente(id: 'cpu:', tipo: TipoIncidente.cpu, nivel: Nivel.advertencia, desde: DateTime(2026, 12, 8, 8), titulo: 'cpu alta', dato: '');
     await _montar(t, _estado(_Fijo([inc2]), topCpu: [['Zoom', 2, 33.0]]));
     expect(find.text(Tx.mayorConsumo.toUpperCase()), findsOneWidget);
@@ -228,6 +229,21 @@ void main() {
       await t.pump();
       _sinAcciones();
     }
+  });
+
+  testWidgets('al cambiar de estado el listener pasa al nuevo y el viejo no falla', (t) async {
+    final a = _estado(_Fijo(const [])), b = _estado(ProveedorSimulado());
+    t.view.physicalSize = const Size(1100, 720);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    Widget con(EstadoApp e) => envolver(Rendimiento(estado: e, anim: const AlwaysStoppedAnimation(1.0)));
+    await t.pumpWidget(con(a));
+    await t.pumpWidget(con(b));
+    a.verIncidente('memoria:'); // notifica al estado viejo: ya no hay listener
+    b.verIncidente('memoria:');
+    await t.pump();
+    expect(t.takeException(), isNull);
+    expect(find.text(Tx.causaProbable.toUpperCase()), findsOneWidget);
   });
 
   testWidgets('Segmentado cambia de opción', (t) async {
