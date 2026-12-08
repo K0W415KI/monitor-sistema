@@ -184,18 +184,43 @@ class _ListaIncidentes extends StatefulWidget {
 
 class _ListaIncidentesEstado extends State<_ListaIncidentes> {
   static const _filas = 3;
+  // Con «y N más» quedan 2 incidentes y la fila de paso.
+  static const _porPagina = _filas - 1;
   int _desde = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _mostrarElegido();
+  }
+
+  @override
+  void didUpdateWidget(_ListaIncidentes anterior) {
+    super.didUpdateWidget(anterior);
+    final mismos = anterior.lista.length == widget.lista.length &&
+        [for (var i = 0; i < widget.lista.length; i++) anterior.lista[i].id == widget.lista[i].id].every((b) => b);
+    // La regla «el elegido se ve» sólo corre cuando cambia la elección o la lista, no en cada cuadro.
+    if (anterior.idSel != widget.idSel || !mismos) _mostrarElegido();
+  }
+
+  void _mostrarElegido() {
+    final n = widget.lista.length;
+    if (n <= _filas) {
+      _desde = 0;
+      return;
+    }
+    _desde = _desde.clamp(0, n - 1);
+    final i = widget.lista.indexWhere((x) => x.id == widget.idSel);
+    if (i >= 0 && (i < _desde || i >= _desde + _porPagina)) _desde = i - i % _porPagina;
+  }
 
   @override
   Widget build(BuildContext context) {
     final p = context.p;
     final n = widget.lista.length;
     final todas = n <= _filas;
-    // Con «y N más» quedan 2 incidentes y la fila de paso; el elegido siempre se ve.
-    final porPagina = todas ? n : _filas - 1;
-    var desde = todas ? 0 : _desde.clamp(0, n - 1);
-    final i = widget.lista.indexWhere((x) => x.id == widget.idSel);
-    if (!todas && i >= 0 && (i < desde || i >= desde + porPagina)) desde = i - i % porPagina;
+    final porPagina = todas ? n : _porPagina;
+    final desde = todas ? 0 : _desde.clamp(0, n - 1);
     final hasta = todas ? n : (desde + porPagina).clamp(0, n);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

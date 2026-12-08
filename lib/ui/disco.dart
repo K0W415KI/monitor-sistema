@@ -162,13 +162,13 @@ class _SelectorDisco extends StatelessWidget {
         double suma(int a, int b) => [for (var i = a; i < b; i++) _ancho(etiquetas[i], escala)].fold(0.0, (x, y) => x + y);
         // Se reserva lugar para el «+N» apenas no entran todas.
         if (suma(0, n) + 8 > caja.maxWidth) {
-          k = 1;
+          k = 0; // si no entra ni una etiqueta con el «+N», queda sólo el «+N»
           while (k < n && suma(0, k + 1) + _ancho('+$n', escala) + 8 <= caja.maxWidth) {
             k++;
           }
         }
-        final desde = idx < k ? 0 : idx - k + 1;
-        final hasta = (desde + k).clamp(0, n);
+        final desde = k == 0 ? 0 : (idx < k ? 0 : idx - k + 1);
+        final hasta = k == 0 ? 0 : (desde + k).clamp(0, n);
         return Align(
           alignment: Alignment.centerLeft,
           child: ClipRect(

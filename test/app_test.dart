@@ -140,12 +140,17 @@ void main() {
             // La fila «y N más» pasa a los siguientes incidentes.
             await t.tap(find.text(Tx.incidentesN(4)).first);
             await t.pump();
+            final antes = estado.incidentes.where((i) => seccionDe(i.tipo) == Seccion.rendimiento).toList();
             final mas = find.textContaining(RegExp(r'^y \d+ más$'));
-            if (mas.evaluate().isNotEmpty) {
-              await t.tap(mas.first);
-              await t.pump();
-              expect(t.takeException(), isNull);
-            }
+            expect(mas, findsOneWidget);
+            expect(find.text(antes.first.titulo), findsNWidgets(2));
+            await t.tap(mas);
+            await t.pump();
+            expect(t.takeException(), isNull);
+            _sinScroll(t, 'y N más ${tema.name}');
+            expect(find.text(antes[2].titulo), findsOneWidget, reason: 'un incidente posterior queda a la vista');
+            // El primero sigue elegido (aparece en el encabezado del detalle) pero ya no como fila de la lista.
+            expect(find.text(antes.first.titulo), findsOneWidget, reason: 'el primero ya no está como fila');
           }
           expect(t.takeException(), isNull, reason: '${s.name} ${tema.name}');
           _sinScroll(t, '${s.name} ${tema.name}');
