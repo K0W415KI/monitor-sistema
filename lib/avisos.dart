@@ -88,9 +88,17 @@ class Avisos {
     final toast = await _ventana.notificar(id: i.id, titulo: i.titulo, cuerpo: i.dato, botones: const [
       {'id': botonVer, 'texto': Tx.verDetalles},
     ]);
-    if (toast) {
-      _anotar('aviso ${i.id}: toast');
-      return;
+    switch (toast) {
+      case ResultadoToast.mostrado:
+        _anotar('aviso ${i.id}: toast');
+        return;
+      case ResultadoToast.deshabilitado:
+        // Los apagó el usuario en Windows: se respeta, sin globo.
+        devolverLugar();
+        _anotar('no avisa ${i.id}: avisos de la app desactivados en Windows');
+        return;
+      case ResultadoToast.noDisponible:
+        break;
     }
     final globo = await _ventana.globo(titulo: i.titulo, cuerpo: i.dato, id: i.id);
     if (!globo) devolverLugar();

@@ -12,6 +12,8 @@
 #include <cwchar>
 #include <optional>
 #include <thread>
+#include <utility>
+#include <vector>
 
 #include "utils.h"
 
@@ -138,7 +140,7 @@ bool HayAccesoDirecto() {
       }
     }
     ::CoTaskMemFree(ruta);
-    if (hay) {
+    if (hay.value_or(false)) {
       Anotar(L"acceso directo con el AUMID: sí (el de Velopack)");
       return true;
     }
@@ -327,12 +329,12 @@ Activacion LeerArgumentos(const std::wstring& argumentos) {
   return r;
 }
 
-bool Notificar(HWND ventana, const std::wstring& id, const std::wstring& titulo,
-               const std::wstring& cuerpo,
-               const std::vector<std::pair<std::wstring, std::wstring>>& botones) {
+Resultado Notificar(HWND ventana, const std::wstring& id, const std::wstring& titulo,
+                    const std::wstring& cuerpo,
+                    const std::vector<std::pair<std::wstring, std::wstring>>& botones) {
   if (!HayAccesoDirecto()) {
     Anotar(L"notificar " + id + L" sin acceso directo con el AUMID");
-    return false;
+    return Resultado::kNoDisponible;
   }
   try {
     const auto notificador = ToastNotificationManager::CreateToastNotifier(kAumid);
@@ -344,7 +346,7 @@ bool Notificar(HWND ventana, const std::wstring& id, const std::wstring& titulo,
       if (ajuste != NotificationSetting::Enabled) {
         Anotar(L"notificar " + id + L" desactivado setting=" +
                std::to_wstring(static_cast<int>(ajuste)));
-        return false;
+        return Resultado::kDeshabilitado;
       }
     } catch (const winrt::hresult_error& e) {
       if (e.code() != HRESULT_FROM_WIN32(ERROR_NOT_FOUND)) throw;
@@ -401,14 +403,14 @@ bool Notificar(HWND ventana, const std::wstring& id, const std::wstring& titulo,
     if (guardados.size() >= kMaxGuardados) guardados.erase(guardados.begin());
     guardados.emplace_back(id, toast);
     Anotar(L"notificar " + id + L" ok");
-    return true;
+    return Resultado::kMostrado;
   } catch (const winrt::hresult_error& e) {
     Anotar(L"notificar " + id + L" error " + Hex(e.code().value) + L" " +
            std::wstring(e.message().c_str()));
   } catch (...) {
     Anotar(L"notificar " + id + L" error desconocido");
   }
-  return false;
+  return Resultado::kNoDisponible;
 }
 
 bool PantallaCompleta() {

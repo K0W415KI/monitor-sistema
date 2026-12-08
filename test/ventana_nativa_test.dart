@@ -71,27 +71,28 @@ void main() {
   test('envía el resto de los métodos con sus argumentos', () async {
     final v = VentanaNativa();
     await v.mostrar();
-    await v.ocultar();
     await v.salir();
     await v.bandeja(tooltip: 'Monitor', nivel: 'critico');
     await v.textosBandeja(abrir: 'Abrir', pausar: 'Pausar', salir: 'Salir');
     await v.globo(titulo: 'Hola', cuerpo: 'Chau');
-    expect(llamadas.map((c) => c.method), ['mostrar', 'ocultar', 'salir', 'bandeja', 'textosBandeja', 'globo']);
-    expect(llamadas[3].arguments, {'tooltip': 'Monitor', 'nivel': 'critico'});
-    expect(llamadas[4].arguments, {'abrir': 'Abrir', 'pausar': 'Pausar', 'salir': 'Salir'});
-    expect(llamadas[5].arguments, {'titulo': 'Hola', 'cuerpo': 'Chau'});
+    expect(llamadas.map((c) => c.method), ['mostrar', 'salir', 'bandeja', 'textosBandeja', 'globo']);
+    expect(llamadas[2].arguments, {'tooltip': 'Monitor', 'nivel': 'critico'});
+    expect(llamadas[3].arguments, {'abrir': 'Abrir', 'pausar': 'Pausar', 'salir': 'Salir'});
+    expect(llamadas[4].arguments, {'titulo': 'Hola', 'cuerpo': 'Chau'});
   });
 
-  test('notificar devuelve true sólo si C++ mostró el toast', () async {
+  test('notificar: mostrado sólo si C++ mostró el toast; deshabilitado si el usuario apagó los avisos', () async {
     final v = VentanaNativa();
     respuesta = (_) => true;
-    expect(await v.notificar(id: 'a', titulo: 't', cuerpo: 'c'), isTrue);
+    expect(await v.notificar(id: 'a', titulo: 't', cuerpo: 'c'), ResultadoToast.mostrado);
     respuesta = (_) => false;
-    expect(await v.notificar(id: 'a', titulo: 't', cuerpo: 'c'), isFalse);
+    expect(await v.notificar(id: 'a', titulo: 't', cuerpo: 'c'), ResultadoToast.noDisponible);
+    respuesta = (_) => 'deshabilitado';
+    expect(await v.notificar(id: 'a', titulo: 't', cuerpo: 'c'), ResultadoToast.deshabilitado);
     respuesta = (_) => throw PlatformException(code: 'error');
-    expect(await v.notificar(id: 'a', titulo: 't', cuerpo: 'c'), isFalse);
+    expect(await v.notificar(id: 'a', titulo: 't', cuerpo: 'c'), ResultadoToast.noDisponible);
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_canal, null);
-    expect(await v.notificar(id: 'a', titulo: 't', cuerpo: 'c'), isFalse);
+    expect(await v.notificar(id: 'a', titulo: 't', cuerpo: 'c'), ResultadoToast.noDisponible);
   });
 
   test('globo de un incidente manda el id', () async {

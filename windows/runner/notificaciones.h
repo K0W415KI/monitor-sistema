@@ -34,10 +34,19 @@ constexpr UINT kMsgToast = WM_APP + 11;
 // (el usuario lo descartó o falló). Lo libera quien lo recibe.
 constexpr UINT kMsgToastFin = WM_APP + 12;
 
+enum class Resultado {
+  kMostrado,
+  // Windows no lo va a mostrar (sin AUMID registrado o error de WinRT): Dart
+  // usa el globo de la bandeja.
+  kNoDisponible,
+  // El usuario o una directiva apagó los avisos de la app: no se avisa por
+  // ningún otro lado.
+  kDeshabilitado,
+};
+
 // Muestra un toast ToastGeneric con |titulo|, |cuerpo| y |botones| (id, texto).
-// Devuelve false si Windows no lo va a mostrar (sin AUMID registrado, avisos
-// de la app desactivados o error de WinRT). Sólo desde el hilo de la ventana.
-bool Notificar(HWND ventana, const std::wstring& id, const std::wstring& titulo,
+// Sólo desde el hilo de la ventana.
+Resultado Notificar(HWND ventana, const std::wstring& id, const std::wstring& titulo,
                const std::wstring& cuerpo,
                const std::vector<std::pair<std::wstring, std::wstring>>& botones);
 

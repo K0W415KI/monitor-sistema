@@ -202,9 +202,6 @@ bool FlutterWindow::OnCreate() {
         if (metodo == "mostrar") {
           Mostrar();
           resultado->Success();
-        } else if (metodo == "ocultar") {
-          Ocultar();
-          resultado->Success();
         } else if (metodo == "salir") {
           resultado->Success();
           ::PostMessageW(GetHandle(), kMsgSalir, 0, 0);
@@ -230,12 +227,20 @@ bool FlutterWindow::OnCreate() {
             resultado->Error("globo", "Shell_NotifyIcon no mostró el globo");
           }
         } else if (metodo == "notificar") {
-          // false: Windows no lo va a mostrar y Dart usa el globo.
-          resultado->Success(flutter::EncodableValue(notificaciones::Notificar(
+          // true: se mostró; false: Windows no lo va a mostrar y Dart usa el
+          // globo; "deshabilitado": el usuario apagó los avisos de la app y Dart
+          // no usa el globo.
+          const notificaciones::Resultado r = notificaciones::Notificar(
               GetHandle(), Texto(llamada.arguments(), "id"),
               Texto(llamada.arguments(), "titulo"),
               Texto(llamada.arguments(), "cuerpo"),
-              Botones(llamada.arguments()))));
+              Botones(llamada.arguments()));
+          if (r == notificaciones::Resultado::kDeshabilitado) {
+            resultado->Success(flutter::EncodableValue(std::string("deshabilitado")));
+          } else {
+            resultado->Success(
+                flutter::EncodableValue(r == notificaciones::Resultado::kMostrado));
+          }
         } else if (metodo == "pantallaCompleta") {
           resultado->Success(
               flutter::EncodableValue(notificaciones::PantallaCompleta()));
@@ -315,9 +320,9 @@ void FlutterWindow::Ocultar() {
   if (ventana == nullptr) return;
   GuardarPosicion();
   ::ShowWindow(ventana, SW_HIDE);
-  // Cada vez y por cualquier camino (X, canal, bandeja): el motor no avisa
-  // onHide al ocultar con SW_HIDE, así que Dart se entera por acá para bajar
-  // la lectura a 10 s. El globo de «sigue funcionando» sale una sola vez
+  // Cada vez y por cualquier camino (X o bandeja): el motor no avisa onHide al
+  // ocultar con SW_HIDE, así que Dart se entera por acá para dejar de animar
+  // (la lectura sigue cada 2 s). El globo de «sigue funcionando» sale una sola vez
   // (preferencia AvisoCerrar).
   if (canal_) {
     canal_->InvokeMethod("cerrada", nullptr);

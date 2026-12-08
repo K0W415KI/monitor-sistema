@@ -159,7 +159,7 @@ HICON CargarIcono(int lado) {
   using Funcion = HRESULT(WINAPI*)(HINSTANCE, PCWSTR, int, int, HICON*);
   HINSTANCE exe = ::GetModuleHandleW(nullptr);
   HICON icono = nullptr;
-  if (HMODULE comctl = ::LoadLibraryW(L"comctl32.dll")) {
+  if (HMODULE comctl = ::LoadLibraryExW(L"comctl32.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32)) {
     auto cargar = reinterpret_cast<Funcion>(
         ::GetProcAddress(comctl, "LoadIconWithScaleDown"));
     if (cargar == nullptr ||

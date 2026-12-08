@@ -15,7 +15,7 @@ sealed class EventoVentana {
   const EventoVentana();
 }
 
-/// La ventana se ocultó (con la X, por [VentanaNativa.ocultar] o desde la bandeja). Llega cada vez:
+/// La ventana se ocultó (con la X o desde la bandeja). Llega cada vez:
 /// el motor no avisa onHide al ocultar con SW_HIDE.
 final class Cerrada extends EventoVentana {
   const Cerrada();
@@ -35,6 +35,17 @@ final class ClicNotificacion extends EventoVentana {
 /// La ventana volvió a mostrarse (desde la bandeja, otra instancia o [VentanaNativa.mostrar]).
 final class Mostrada extends EventoVentana {
   const Mostrada();
+}
+
+/// Qué pasó con un toast.
+enum ResultadoToast {
+  mostrado,
+
+  /// Windows no lo va a mostrar (sin el acceso directo con el AUMID, como en desarrollo, o un error): usar el globo.
+  noDisponible,
+
+  /// El usuario (o una directiva) apagó los avisos de la app en Windows: no se avisa por otro lado.
+  deshabilitado,
 }
 
 class VentanaNativa {
@@ -73,8 +84,6 @@ class VentanaNativa {
 
   Future<void> mostrar() => _llamar('mostrar');
 
-  Future<void> ocultar() => _llamar('ocultar');
-
   /// Única forma de terminar la app: el runner saca el ícono, guarda la posición y destruye la ventana.
   Future<void> salir() => _llamar('salir');
 
@@ -84,10 +93,13 @@ class VentanaNativa {
   Future<void> textosBandeja({required String abrir, required String pausar, required String salir}) =>
       _llamar('textosBandeja', {'abrir': abrir, 'pausar': pausar, 'salir': salir});
 
-  /// Notificación de Windows (toast). [botones]: mapas `{id, texto}`. Devuelve false si Windows no la va a mostrar
-  /// (sin el acceso directo con el AUMID, como en desarrollo, o avisos de la app apagados): usar [globo].
-  Future<bool> notificar({required String id, required String titulo, required String cuerpo, List<Map<String, String>> botones = const []}) async =>
-      await _llamar('notificar', {'id': id, 'titulo': titulo, 'cuerpo': cuerpo, 'botones': botones}) == true;
+  /// Notificación de Windows (toast). [botones]: mapas `{id, texto}`.
+  Future<ResultadoToast> notificar({required String id, required String titulo, required String cuerpo, List<Map<String, String>> botones = const []}) async =>
+      switch (await _llamar('notificar', {'id': id, 'titulo': titulo, 'cuerpo': cuerpo, 'botones': botones})) {
+        true => ResultadoToast.mostrado,
+        'deshabilitado' => ResultadoToast.deshabilitado,
+        _ => ResultadoToast.noDisponible,
+      };
 
   /// Devuelve true sólo si el runner mostró el globo (false si no está implementado o falló). Con [id], el clic en el
   /// globo llega como [ClicNotificacion] de ese incidente; sin id, abre la ventana.

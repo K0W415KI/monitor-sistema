@@ -29,6 +29,7 @@ class _Ventana extends VentanaNativa {
   final globos = <Map<String, Object?>>[];
   var mostradas = 0;
   var toastDisponible = true;
+  var toastDeshabilitado = false;
   var globoDisponible = true;
   final _ev = StreamController<EventoVentana>.broadcast();
 
@@ -37,9 +38,10 @@ class _Ventana extends VentanaNativa {
   void emitir(EventoVentana e) => _ev.add(e);
 
   @override
-  Future<bool> notificar({required String id, required String titulo, required String cuerpo, List<Map<String, String>> botones = const []}) async {
+  Future<ResultadoToast> notificar({required String id, required String titulo, required String cuerpo, List<Map<String, String>> botones = const []}) async {
     notificados.add({'id': id, 'titulo': titulo, 'cuerpo': cuerpo, 'botones': botones});
-    return toastDisponible;
+    if (toastDeshabilitado) return ResultadoToast.deshabilitado;
+    return toastDisponible ? ResultadoToast.mostrado : ResultadoToast.noDisponible;
   }
 
   @override
@@ -222,6 +224,14 @@ void main() {
     expect(ventana.globos, [
       {'id': 'memoria:', 'titulo': 'Uso de memoria alto', 'cuerpo': 'Chrome aumentó 2,1 GB en 20 min'}
     ]);
+  });
+
+  test('con los avisos de la app apagados en Windows no usa el globo', () async {
+    estado.oculto = true;
+    ventana.toastDeshabilitado = true;
+    await abrir([_inc(TipoIncidente.memoria, Nivel.advertencia)]);
+    expect(ventana.notificados, hasLength(1));
+    expect(ventana.globos, isEmpty);
   });
 
   test('si no salió ni el toast ni el globo, no gasta los 5 min', () async {
