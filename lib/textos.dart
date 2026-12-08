@@ -209,4 +209,13 @@ abstract final class Tx {
   static const notifNoMolestar = 'No molestar en pantalla completa';
   static const notifNoMolestarDesc =
       'No muestra avisos mientras una app usa toda la pantalla.';
+
+  // Ajustes: secciones y créditos
+  static const apariencia = 'Apariencia';
+  static const inicioTitulo = 'Inicio';
+  static const acercaDe = 'Acerca de';
+  static const creditoHwinfo =
+      'Las lecturas de temperaturas y potencia vienen de HWiNFO (memoria compartida).';
+  static const creditoIconos =
+      'Íconos: Material Symbols, de Google, con licencia Apache 2.0.';
 }

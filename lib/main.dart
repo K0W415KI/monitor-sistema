@@ -10,7 +10,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'actualizador.dart';
 import 'graficos.dart';
-import 'inicio.dart';
+import 'preferencias.dart';
 import 'lector.dart';
 import 'modelo.dart';
 import 'nativo.dart' show mhzBase, registro;

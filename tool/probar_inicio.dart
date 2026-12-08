@@ -1,6 +1,6 @@
 // ignore_for_file: avoid_print
 // Prueba de la entrada de inicio: activa, lee, cambia y deja todo como estaba.
-import 'package:monitor_sistema/inicio.dart';
+import 'package:monitor_sistema/preferencias.dart';
 import 'package:monitor_sistema/nativo.dart';
 
 void main() {
