@@ -1,0 +1,324 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../formato.dart';
+import '../iconos.dart';
+import '../incidentes.dart';
+import '../paleta.dart';
+import '../textos.dart';
+
+/// Tarjeta con etiqueta opcional en mayúsculas (spec: .card / .lab).
+class Tarjeta extends StatelessWidget {
+  const Tarjeta({
+    super.key,
+    this.etiqueta,
+    this.accesorio,
+    required this.child,
+    this.borde,
+    this.padding = const EdgeInsets.fromLTRB(12, 10, 12, 10),
+  });
+
+  final String? etiqueta;
+  final Widget? accesorio;
+  final Widget child;
+  final Color? borde;
+  final EdgeInsets padding;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    return Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        color: p.s1,
+        border: Border.all(color: borde ?? p.ln),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (etiqueta != null || accesorio != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Row(
+                children: [
+                  if (etiqueta != null)
+                    Expanded(
+                      child: Text(
+                        etiqueta!.toUpperCase(),
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            fontSize: 10, letterSpacing: 1, fontWeight: FontWeight.w600, color: p.t2),
+                      ),
+                    )
+                  else
+                    const Spacer(),
+                  if (accesorio != null) accesorio!,
+                ],
+              ),
+            ),
+          child,
+        ],
+      ),
+    );
+  }
+}
+
+/// Etiqueta redondeada (.chip / .tag): neutra o tintada por nivel.
+class Pildora extends StatelessWidget {
+  const Pildora(this.texto, {super.key, this.nivel});
+
+  final String texto;
+  final Nivel? nivel;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    final color = nivel == null ? p.t2 : colorDeNivel(p, nivel);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
+      decoration: BoxDecoration(
+        color: nivel == null ? p.s2 : p.tinte(color),
+        borderRadius: BorderRadius.circular(99),
+      ),
+      child: Text(texto,
+          style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: color)),
+    );
+  }
+}
+
+enum TipoBoton { principal, secundario, peligro }
+
+class Boton extends StatefulWidget {
+  const Boton(this.texto, {super.key, this.icono, this.tipo = TipoBoton.secundario, this.onTap});
+
+  final String texto;
+  final IconData? icono;
+  final TipoBoton tipo;
+  final VoidCallback? onTap;
+
+  @override
+  State<Boton> createState() => _BotonEstado();
+}
+
+class _BotonEstado extends State<Boton> {
+  bool _encima = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    final activo = widget.onTap != null;
+    final principal = widget.tipo == TipoBoton.principal;
+    final colorTexto = switch (widget.tipo) {
+      TipoBoton.principal => p.acTx,
+      TipoBoton.secundario => p.tx,
+      TipoBoton.peligro => p.crit,
+    };
+    final fondo = principal
+        ? (_encima && activo ? Color.lerp(p.ac, Colors.white, 0.08)! : p.ac)
+        : (_encima && activo ? p.s2 : Colors.transparent);
+    final borde = switch (widget.tipo) {
+      TipoBoton.principal => null,
+      TipoBoton.secundario => Border.all(color: p.ln),
+      TipoBoton.peligro => Border.all(color: Color.lerp(p.ln, p.crit, 0.5)!),
+    };
+    return MouseRegion(
+      cursor: activo ? SystemMouseCursors.click : SystemMouseCursors.basic,
+      onEnter: (_) => setState(() => _encima = true),
+      onExit: (_) => setState(() => _encima = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        child: Opacity(
+          opacity: activo ? 1 : 0.5,
+          child: Container(
+            padding: EdgeInsets.symmetric(horizontal: principal ? 12 : 10, vertical: 5),
+            decoration: BoxDecoration(
+              color: fondo,
+              border: borde,
+              borderRadius: BorderRadius.circular(7),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (widget.icono != null) ...[
+                  Icono(widget.icono!, tam: 15, color: colorTexto),
+                  const SizedBox(width: 6),
+                ],
+                Text(widget.texto,
+                    style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: principal ? FontWeight.w600 : FontWeight.w500,
+                        color: colorTexto)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Fila etiqueta / valor (.kv).
+class FilaDato extends StatelessWidget {
+  const FilaDato(this.etiqueta, this.valor, {super.key, this.color});
+
+  final String etiqueta;
+  final String valor;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Flexible(
+              child: Text(etiqueta,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12, color: p.t2))),
+          const SizedBox(width: 8),
+          Text(valor,
+              style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  color: color ?? p.tx,
+                  fontFeatures: tabulares)),
+        ],
+      ),
+    );
+  }
+}
+
+/// Número grande con unidad a la mitad de tamaño.
+class Valor extends StatelessWidget {
+  const Valor(this.numero, this.unidad, {super.key, this.tam = 22, this.color});
+
+  final String numero;
+  final String unidad;
+  final double tam;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    return Text.rich(
+      TextSpan(children: [
+        TextSpan(
+            text: numero,
+            style: TextStyle(
+                fontSize: tam,
+                fontWeight: FontWeight.w600,
+                color: color ?? p.tx,
+                fontFeatures: tabulares)),
+        if (unidad.isNotEmpty)
+          TextSpan(
+              text: ' $unidad',
+              style: TextStyle(fontSize: tam * 0.5, color: p.t2, fontWeight: FontWeight.w400)),
+      ]),
+      maxLines: 1,
+      overflow: TextOverflow.clip,
+    );
+  }
+}
+
+/// Tabla que nunca desborda: muestra las filas que entran y una última fila
+/// «y N más» que avanza de página (la última vuelve al inicio).
+class TablaPaginada extends StatefulWidget {
+  const TablaPaginada({
+    super.key,
+    required this.columnas,
+    required this.filas,
+    this.derecha = const {},
+  });
+
+  final List<String> columnas;
+  final List<List<Widget>> filas;
+  final Set<int> derecha;
+
+  @override
+  State<TablaPaginada> createState() => _TablaPaginadaEstado();
+}
+
+class _TablaPaginadaEstado extends State<TablaPaginada> {
+  static const double _altoFila = 28;
+  static const double _altoCabecera = 22;
+  int _pagina = 0;
+
+  Widget _fila(BuildContext c, List<Widget> celdas, {required bool cabecera}) {
+    final p = c.p;
+    return Container(
+      height: cabecera ? _altoCabecera : _altoFila,
+      decoration: BoxDecoration(border: Border(bottom: BorderSide(color: p.ln))),
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      child: Row(
+        children: [
+          for (var i = 0; i < celdas.length; i++)
+            Expanded(
+              flex: i == 0 ? 2 : 1,
+              child: Align(
+                alignment: widget.derecha.contains(i) ? Alignment.centerRight : Alignment.centerLeft,
+                child: celdas[i],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    final n = widget.filas.length;
+    return LayoutBuilder(builder: (context, caja) {
+      final disponible = caja.maxHeight.isFinite ? caja.maxHeight - _altoCabecera : double.infinity;
+      final caben = disponible.isFinite ? (disponible / _altoFila).floor() : n;
+      final todas = n <= caben;
+      final porPagina = todas ? n : (caben - 1).clamp(1, n);
+      final paginas = todas || porPagina == 0 ? 1 : (n / porPagina).ceil();
+      final pagina = _pagina >= paginas ? 0 : _pagina;
+      final desde = pagina * porPagina;
+      final hasta = todas ? n : (desde + porPagina).clamp(0, n);
+      final restantes = n - hasta;
+      final cabecera = [
+        for (var i = 0; i < widget.columnas.length; i++)
+          Text(widget.columnas[i].toUpperCase(),
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                  fontSize: 10, letterSpacing: 0.8, fontWeight: FontWeight.w600, color: p.t3)),
+      ];
+      final estilo = TextStyle(fontSize: 12, color: p.t2, fontFeatures: tabulares);
+      return DefaultTextStyle.merge(
+        style: estilo,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _fila(context, cabecera, cabecera: true),
+            for (var i = desde; i < hasta; i++) _fila(context, widget.filas[i], cabecera: false),
+            if (!todas)
+              MouseRegion(
+                cursor: SystemMouseCursors.click,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => setState(() => _pagina = restantes > 0 ? pagina + 1 : 0),
+                  child: SizedBox(
+                    height: _altoFila,
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        child: Text(Tx.yMas(restantes > 0 ? restantes : n - (hasta - desde)),
+                            style: TextStyle(fontSize: 11, color: p.t3)),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
+    });
+  }
+}

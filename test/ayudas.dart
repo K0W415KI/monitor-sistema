@@ -1,4 +1,6 @@
+import 'package:material_ui/material_ui.dart';
 import 'package:monitor_sistema/incidentes.dart';
+import 'package:monitor_sistema/paleta.dart';
 import 'package:monitor_sistema/modelo.dart';
 
 const _gb = 1 << 30;
@@ -84,4 +86,24 @@ Incidente incidente(TipoIncidente t, Nivel n, {String? unidad}) => Incidente(
       titulo: t.name,
       dato: '',
       unidad: unidad,
+    );
+
+/// Envuelve un widget para los tests de UI: MaterialApp con el tema de la paleta
+/// y una caja de tamaño fijo [tam] (el widget recibe esas restricciones; no se
+/// toca `tester.view`; la ventana de test mide 800x600, así que [tam] se recorta a eso
+/// salvo que el test cambie `t.view.physicalSize`). El Align interno suelta las restricciones
+/// para que un SizedBox del test mande sobre su altura. Para dar otra altura, poné un SizedBox adentro.
+Widget envolver(Widget w, {Paleta p = Paleta.oscura, Size tam = const Size(1100, 720)}) =>
+    MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: temaDe(p, identical(p, Paleta.clara) ? Brightness.light : Brightness.dark),
+      home: Scaffold(
+        body: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+              width: tam.width,
+              height: tam.height,
+              child: Align(alignment: Alignment.topLeft, child: w)),
+        ),
+      ),
     );
