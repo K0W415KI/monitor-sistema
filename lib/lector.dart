@@ -280,7 +280,8 @@ class Lector {
   bool lanzarHwinfo() => File(hwinfoExe).existsSync() && abrir(hwinfoExe);
 }
 
-/// Mensajes de la interfaz al lector: int = intervalo en ms; 'hwinfo' = abrirlo; String con ':' = URI a abrir.
+/// Lee cada 2 s, con la ventana visible u oculta (spec §9). Mensajes de la interfaz al lector: 'hwinfo' = abrirlo;
+/// String con ':' = URI a abrir.
 Future<(Stream<Map<String, Object?>>, SendPort)> iniciarLector(String hwinfoExe) async {
   final entrada = ReceivePort();
   await Isolate.spawn(_principal, (entrada.sendPort, hwinfoExe), debugName: 'lector');
@@ -301,22 +302,12 @@ void _principal((SendPort, String) args) {
   final comandos = ReceivePort();
   salida.send(comandos.sendPort);
   final lector = Lector(exe);
-  var intervalo = 2000;
   lector.leer(); // primera lectura: inicializa los acumulados
   if (!lector.hw.abrir()) lector.lanzarHwinfo();
-  Timer? t;
-  void programar() {
-    t?.cancel();
-    t = Timer.periodic(Duration(milliseconds: intervalo), (_) => salida.send(lector.leer()));
-  }
-
   Timer(const Duration(milliseconds: 400), () => salida.send(lector.leer()));
-  programar();
+  Timer.periodic(const Duration(seconds: 2), (_) => salida.send(lector.leer()));
   comandos.listen((m) {
-    if (m is int && m != intervalo) {
-      intervalo = m;
-      programar();
-    } else if (m == 'hwinfo') {
+    if (m == 'hwinfo') {
       lector.lanzarHwinfo();
     } else if (m is String) {
       abrir(m, mostrar: 1);

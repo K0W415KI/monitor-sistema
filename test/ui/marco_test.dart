@@ -100,6 +100,33 @@ void main() {
     });
   }
 
+  testWidgets('insignia de un incidente informativo: neutra (t2 sobre s2)', (t) async {
+    _ventana(t, const Size(1200, 800));
+    final e = EstadoApp(proveedor: _Fijo([incidente(TipoIncidente.fuga, Nivel.info)]));
+    e.recibir(muestra());
+    await t.pumpWidget(_app(Marco(estado: e, equipo: 'PC', secciones: _placeholders()), Paleta.oscura));
+    expect(t.widget<Pildora>(find.byType(Pildora)).nivel, isNull);
+    expect(t.widget<Text>(find.text('1')).style!.color, Paleta.oscura.t2);
+  });
+
+  testWidgets('clic en el estado del encabezado pausa y reanuda la vista, con tooltip', (t) async {
+    _ventana(t, const Size(1200, 800));
+    final e = EstadoApp(proveedor: _Fijo(const []));
+    e.recibir(muestra());
+    await t.pumpWidget(_app(Marco(estado: e, equipo: 'PC', secciones: _placeholders()), Paleta.oscura));
+    expect(find.byTooltip(Tx.pausarVista), findsOneWidget);
+    await t.tap(find.text(Tx.enTiempoReal));
+    await t.pump();
+    expect(e.pausado, isTrue);
+    expect(find.text(Tx.enPausa), findsOneWidget);
+    expect(find.byTooltip(Tx.reanudarVista), findsOneWidget);
+    await t.tap(find.text(Tx.enPausa));
+    await t.pump();
+    expect(e.pausado, isFalse);
+    final cursor = find.ancestor(of: find.text(Tx.enTiempoReal), matching: find.byType(MouseRegion));
+    expect(t.widgetList<MouseRegion>(cursor).any((m) => m.cursor == SystemMouseCursors.click), isTrue);
+  });
+
   testWidgets('Ajustes es el último ítem, abajo del espacio flexible', (t) async {
     _ventana(t, const Size(1200, 800));
     final e = EstadoApp(proveedor: _Fijo(const []));

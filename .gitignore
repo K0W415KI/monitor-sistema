@@ -58,3 +58,6 @@ app.*.map.json
 
 # Fuente completa de íconos (15 MB, sólo local; ver tool/subsetear_iconos.ps1)
 tool/fuentes/
+
+# Salida de tool/medir_oculta.ps1
+tool/medir_oculta.txt

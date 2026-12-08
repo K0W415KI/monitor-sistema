@@ -64,6 +64,33 @@ void main() {
     expect(e.atrasada, isTrue);
   });
 
+  test('revisarAtraso avisa sólo cuando atrasada cambia', () {
+    var ahora = DateTime(2026, 12, 8, 9);
+    final e = EstadoApp(proveedor: ProveedorSimulado(), reloj: () => ahora);
+    e.recibir(muestra());
+    var avisos = 0;
+    e.addListener(() => avisos++);
+    e.revisarAtraso();
+    expect(avisos, 0);
+    ahora = ahora.add(const Duration(seconds: 11));
+    e.revisarAtraso();
+    e.revisarAtraso();
+    expect(avisos, 1);
+    e.recibir(muestra());
+    expect(avisos, 2);
+    e.revisarAtraso();
+    expect(avisos, 2, reason: 'la muestra ya avisó que dejó de estar atrasada');
+  });
+
+  test('verIncidente cuenta cada pedido, aunque sea el mismo incidente', () {
+    final e = EstadoApp(proveedor: ProveedorSimulado());
+    e.recibir(muestra());
+    final id = e.incidentes.first.id;
+    e.verIncidente(id);
+    e.verIncidente(id);
+    expect(e.pedidoVer, 2);
+  });
+
   test('nuevos emite una sola vez por incidente', () async {
     final e = EstadoApp(proveedor: ProveedorSimulado());
     final vistos = <String>[];

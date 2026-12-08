@@ -5,7 +5,6 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../actualizador.dart';
-import '../estado.dart';
 import '../formato.dart';
 import '../incidentes.dart';
 import '../paleta.dart';
@@ -22,7 +21,6 @@ const _anchoDosColumnas = 700.0;
 class AjustesPantalla extends StatefulWidget {
   const AjustesPantalla({
     super.key,
-    required this.estado,
     required this.tema,
     required this.controlAct,
     required this.act,
@@ -30,7 +28,6 @@ class AjustesPantalla extends StatefulWidget {
     this.almacenRun,
   });
 
-  final EstadoApp estado;
   final ValueNotifier<TemaElegido> tema;
   final SendPort controlAct;
   final ValueListenable<EstadoAct> act;

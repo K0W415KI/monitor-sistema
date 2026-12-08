@@ -121,6 +121,20 @@ void main() {
     expect(find.text('cpu'), findsOneWidget); // sólo en la lista compacta
   });
 
+  testWidgets('un segundo «Ver detalles» del mismo incidente vuelve de Procesos a Incidentes', (t) async {
+    final a = incidente(TipoIncidente.cpu, Nivel.advertencia);
+    final e = _estado(_Fijo([a]));
+    e.verIncidente(a.id);
+    await _montar(t, e);
+    await t.tap(find.text(Tx.procesos));
+    await t.pump();
+    expect(find.text(Tx.proceso.toUpperCase()), findsOneWidget);
+    e.verIncidente(a.id);
+    await t.pump();
+    expect(find.text(Tx.proceso.toUpperCase()), findsNothing);
+    expect(find.text('cpu'), findsWidgets);
+  });
+
   testWidgets('sin causa: carga repartida o mayor consumo', (t) async {
     final inc = Incidente(id: 'cpu:', tipo: TipoIncidente.cpu, nivel: Nivel.advertencia, desde: DateTime(2026, 12, 8, 8), titulo: 'cpu alta', dato: '', cargaRepartida: true);
     await _montar(t, _estado(_Fijo([inc])));

@@ -123,13 +123,26 @@ class _Encabezado extends StatelessWidget {
               ),
             ],
             const SizedBox(width: 10),
-            Container(
-              width: 6,
-              height: 6,
-              decoration: BoxDecoration(color: atrasada ? p.t3 : p.ok, shape: BoxShape.circle),
+            // El estado es también el control de pausa de la vista (la lectura y los avisos siguen).
+            Tooltip(
+              message: estado.pausado ? Tx.reanudarVista : Tx.pausarVista,
+              child: MouseRegion(
+                cursor: SystemMouseCursors.click,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: estado.alternarPausa,
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Container(
+                      width: 6,
+                      height: 6,
+                      decoration: BoxDecoration(color: atrasada ? p.t3 : p.ok, shape: BoxShape.circle),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(estadoTxt, maxLines: 1, softWrap: false),
+                  ]),
+                ),
+              ),
             ),
-            const SizedBox(width: 6),
-            Text(estadoTxt, maxLines: 1, softWrap: false),
           ],
         ),
       ),
@@ -198,7 +211,10 @@ class _ItemMenu extends StatelessWidget {
     final activo = estado.seccion == seccion;
     final n = estado.insignia(seccion);
     final abiertos = estado.incidentes.where((i) => seccionDe(i.tipo) == seccion);
-    final nivel = abiertos.any((i) => i.nivel == Nivel.critico) ? Nivel.critico : Nivel.advertencia;
+    // Sólo informativos: insignia neutra (t2 sobre s2).
+    final Nivel? nivel = abiertos.any((i) => i.nivel == Nivel.critico)
+        ? Nivel.critico
+        : (abiertos.any((i) => i.nivel == Nivel.advertencia) ? Nivel.advertencia : null);
     final ico = Icono(icono, activo: activo, color: activo ? p.ac : p.t2);
     final Widget fila = soloIconos
         ? Stack(

@@ -30,7 +30,7 @@ class Rendimiento extends StatefulWidget {
 class _RendimientoEstado extends State<Rendimiento> {
   late VistaRendimiento _vista;
   String? _idSel;
-  String? _ultimoSel;
+  int _ultimoPedido = 0;
 
   List<Incidente> get _propios => [for (final i in widget.estado.incidentes) if (seccionDe(i.tipo) == Seccion.rendimiento) i];
 
@@ -39,8 +39,8 @@ class _RendimientoEstado extends State<Rendimiento> {
     super.initState();
     widget.estado.addListener(_sincronizar);
     final propios = _propios;
-    _ultimoSel = widget.estado.incidenteSeleccionado;
-    final sel = _ultimoSel;
+    _ultimoPedido = widget.estado.pedidoVer;
+    final sel = widget.estado.incidenteSeleccionado;
     if (sel != null && propios.any((i) => i.id == sel)) {
       _idSel = sel;
       _vista = VistaRendimiento.incidentes;
@@ -55,7 +55,7 @@ class _RendimientoEstado extends State<Rendimiento> {
     if (anterior.estado != widget.estado) {
       anterior.estado.removeListener(_sincronizar);
       widget.estado.addListener(_sincronizar);
-      _ultimoSel = widget.estado.incidenteSeleccionado;
+      _ultimoPedido = widget.estado.pedidoVer;
     }
   }
 
@@ -65,12 +65,12 @@ class _RendimientoEstado extends State<Rendimiento> {
     super.dispose();
   }
 
-  /// Un «Ver detalles» nuevo con la sección ya abierta lleva al incidente pedido.
+  /// Un «Ver detalles» nuevo con la sección ya abierta lleva al incidente pedido, aunque sea el mismo de antes.
   void _sincronizar() {
     if (!mounted) return;
+    if (widget.estado.pedidoVer == _ultimoPedido) return;
+    _ultimoPedido = widget.estado.pedidoVer;
     final pedido = widget.estado.incidenteSeleccionado;
-    if (pedido == _ultimoSel) return;
-    _ultimoSel = pedido;
     if (pedido != null && _propios.any((i) => i.id == pedido)) {
       setState(() {
         _idSel = pedido;
@@ -112,7 +112,7 @@ class _RendimientoEstado extends State<Rendimiento> {
                       alElegir: (id) => setState(() => _idSel = id),
                     ),
                   VistaRendimiento.procesos => m == null ? const SizedBox.shrink() : _Procesos(m: m),
-                  VistaRendimiento.equipo => m == null ? const SizedBox.shrink() : Equipo(m: m, compacto: ModoMarco.de(context) == ModoMarco.compacto),
+                  VistaRendimiento.equipo => m == null ? const SizedBox.shrink() : Equipo(m: m, compacto: ModoMarco.de(context) == ModoMarco.compacto, abiertos: e.incidentes),
                 },
               ),
             ],

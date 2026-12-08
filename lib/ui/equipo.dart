@@ -12,10 +12,13 @@ import '../textos.dart';
 import 'comunes.dart';
 
 class Equipo extends StatelessWidget {
-  const Equipo({super.key, required this.m, required this.compacto});
+  const Equipo({super.key, required this.m, required this.compacto, this.abiertos = const []});
 
   final Muestra m;
   final bool compacto;
+
+  /// Incidentes abiertos: el rojo de una temperatura exige un incidente crítico de temperatura (spec §8).
+  final List<Incidente> abiertos;
 
   @override
   Widget build(BuildContext context) {
@@ -23,8 +26,8 @@ class Equipo extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Expanded(flex: 3, child: _Nucleos(m: m, compacto: compacto)),
-        if (g != null) ...[const SizedBox(width: 10), Expanded(flex: 2, child: _Gpu(g: g))],
+        Expanded(flex: 3, child: _Nucleos(m: m, compacto: compacto, abiertos: abiertos)),
+        if (g != null) ...[const SizedBox(width: 10), Expanded(flex: 2, child: _Gpu(g: g, abiertos: abiertos))],
         if (m.tieneBateria) ...[const SizedBox(width: 10), Expanded(flex: 2, child: _Bateria(m: m))],
       ],
     );
@@ -50,16 +53,20 @@ class _Barra extends StatelessWidget {
       );
 }
 
-Color _colorPorTemp(Paleta p, double v) => switch (nivelDe(Metrica.temperatura, v)) {
+/// Barras de uso: sin incidente que las respalde llegan a advertencia, nunca a rojo.
+Color _colorPorUso(Paleta p, double v) => nivelDe(Metrica.cpu, v) == null ? p.chart : p.warn;
+
+Color _colorPorTemp(Paleta p, double v, List<Incidente> abiertos) => switch (nivelBarra(Metrica.temperatura, v, abiertos)) {
       Nivel.critico => p.crit,
       Nivel.advertencia => p.warn,
       _ => p.tx,
     };
 
 class _Nucleos extends StatelessWidget {
-  const _Nucleos({required this.m, required this.compacto});
+  const _Nucleos({required this.m, required this.compacto, required this.abiertos});
   final Muestra m;
   final bool compacto;
+  final List<Incidente> abiertos;
 
   @override
   Widget build(BuildContext context) {
@@ -70,7 +77,7 @@ class _Nucleos extends StatelessWidget {
         ? Pildora(Tx.frenandoPorCalor, nivel: Nivel.critico)
         : maxT == null
             ? Pildora(Tx.sinTemperaturas)
-            : switch (nivelDe(Metrica.temperatura, maxT)) {
+            : switch (nivelBarra(Metrica.temperatura, maxT, abiertos)) {
                 null => Pildora(Tx.sinFrenoTermico),
                 final n => Pildora(textoNivel(n), nivel: n),
               };
@@ -97,15 +104,15 @@ class _Nucleos extends StatelessWidget {
                       Expanded(child: Text(c.nombre, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.t2, fontSize: 11))),
                       if (c.uso != null) Text(pct(c.uso!), maxLines: 1, softWrap: false, style: TextStyle(color: p.t2, fontSize: 11, fontFeatures: tabulares)),
                     ]),
-                    Text(c.temp == null ? sinDato : '${c.temp!.round()}°', maxLines: 1, softWrap: false,
+                    Text(c.temp == null ? sinDato : '${c.temp!.round()}$uGrado', maxLines: 1, softWrap: false,
                         style: TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.w600,
-                            color: c.temp == null ? p.t3 : _colorPorTemp(p, c.temp!),
+                            color: c.temp == null ? p.t3 : _colorPorTemp(p, c.temp!, abiertos),
                             fontFeatures: tabulares)),
-                    _Barra(c.uso ?? 0, (c.uso ?? 0) >= 85 ? p.crit : ((c.uso ?? 0) >= 60 ? p.warn : p.chart), alto: 4),
+                    _Barra(c.uso ?? 0, _colorPorUso(p, c.uso ?? 0), alto: 4),
                     if (!compacto)
-                      Text(c.ghz == null ? ' ' : '${f1(c.ghz!)} GHz', maxLines: 1, softWrap: false, overflow: TextOverflow.clip, style: TextStyle(color: p.t3, fontSize: 11, fontFeatures: tabulares)),
+                      Text(c.ghz == null ? ' ' : '${f1(c.ghz!)} $uGhz', maxLines: 1, softWrap: false, overflow: TextOverflow.clip, style: TextStyle(color: p.t3, fontSize: 11, fontFeatures: tabulares)),
                   ],
                 ),
               ),
@@ -151,15 +158,17 @@ class _Rejilla extends StatelessWidget {
 }
 
 class _Gpu extends StatelessWidget {
-  const _Gpu({required this.g});
+  const _Gpu({required this.g, required this.abiertos});
   final Gpu g;
+  final List<Incidente> abiertos;
 
   @override
   Widget build(BuildContext context) {
     final p = context.p;
     final t = g.temp;
-    // Sólo se avisa cuando hay freno: en una tarjeta angosta no cabe un rótulo de estado normal.
-    final estado = g.freno ? Pildora(Tx.frenandoPorCalor, nivel: Nivel.critico) : null;
+    // Sólo se avisa cuando hay freno: en una tarjeta angosta no cabe un rótulo de estado normal. Es advertencia, como
+    // el incidente de freno de la tarjeta gráfica (reglas.dart).
+    final estado = g.freno ? Pildora(Tx.frenandoPorCalor, nivel: Nivel.advertencia) : null;
     final carga = g.carga ?? 0;
     final mem = g.memTotalMB;
     return Tarjeta(
@@ -173,10 +182,10 @@ class _Gpu extends StatelessWidget {
             Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
               Valor(g.carga == null ? sinDato : g.carga!.round().toString(), uPct, tam: 24),
               const Spacer(),
-              if (t != null) Valor(t.round().toString(), uGrados, tam: 18, color: _colorPorTemp(p, t)),
+              if (t != null) Valor(t.round().toString(), uGrados, tam: 18, color: _colorPorTemp(p, t, abiertos)),
             ]),
             const SizedBox(height: 6),
-            _Barra(carga, carga >= 85 ? p.crit : (carga >= 60 ? p.warn : p.chart)),
+            _Barra(carga, _colorPorUso(p, carga)),
             const SizedBox(height: 4),
             FilaDato(Tx.puntoCaliente, g.caliente == null ? sinDato : grados(g.caliente!)),
             FilaDato(Tx.potencia, g.potencia == null ? sinDato : vatios(g.potencia!)),
@@ -210,7 +219,8 @@ class _Bateria extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.p;
     final pc = m.batPct.toDouble();
-    final col = pc < 20 ? p.crit : (pc < 40 ? p.warn : p.ok);
+    // Batería baja es advertencia: ninguna regla abre un incidente crítico por ella.
+    final col = pc < 40 ? p.warn : p.ok;
     final estado = !m.enchufada
         ? Pildora(Tx.descargando, nivel: Nivel.advertencia)
         : Pildora(pc >= 100 ? Tx.enchufada : Tx.cargando);

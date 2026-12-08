@@ -22,6 +22,8 @@ class EstadoApp extends ChangeNotifier {
   Seccion _seccion = Seccion.resumen;
   String? _incidenteSeleccionado;
   bool _pausado = false, _oculto = false;
+  bool _atrasadaVista = false;
+  int _pedidoVer = 0;
   Muestra? _ultimaMuestra;
   List<Incidente> _ultimosIncidentes = const [];
 
@@ -39,6 +41,9 @@ class EstadoApp extends ChangeNotifier {
   DateTime? get ultimaLectura => _ultimaLectura;
   Seccion get seccion => _seccion;
   String? get incidenteSeleccionado => _incidenteSeleccionado;
+
+  /// Cuenta los «Ver detalles» pedidos: una pantalla ya abierta reacciona aunque el id sea el mismo de antes.
+  int get pedidoVer => _pedidoVer;
   bool get pausado => _pausado;
   bool get oculto => _oculto;
 
@@ -56,6 +61,15 @@ class EstadoApp extends ChangeNotifier {
 
   bool get atrasada => _ultimaLectura != null && reloj().difference(_ultimaLectura!) > const Duration(seconds: 10);
 
+  /// Lo llama un temporizador de 1 s mientras la ventana está visible: avisa sólo cuando [atrasada] cambia, así el
+  /// encabezado y la barra pasan a «Sin lecturas desde…» aunque no llegue ninguna muestra.
+  void revisarAtraso() {
+    final a = atrasada;
+    if (a == _atrasadaVista) return;
+    _atrasadaVista = a;
+    notifyListeners();
+  }
+
   int insignia(Seccion s) => _incidentes.where((i) => seccionDe(i.tipo) == s).length;
 
   void ir(Seccion s) {
@@ -68,6 +82,7 @@ class EstadoApp extends ChangeNotifier {
     final i = _incidentes.where((i) => i.id == id).firstOrNull;
     if (i == null) return;
     _incidenteSeleccionado = id;
+    _pedidoVer++;
     _seccion = seccionDe(i.tipo);
     notifyListeners();
   }
@@ -98,6 +113,7 @@ class EstadoApp extends ChangeNotifier {
     _muestra = m;
     _incidentes = lista;
     _cerrarSeleccionSiCorresponde();
+    _atrasadaVista = atrasada;
     notifyListeners();
   }
 

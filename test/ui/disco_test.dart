@@ -117,6 +117,23 @@ void main() {
     expect(find.text('de 500 GB · 60 % usado'), findsOneWidget);
   });
 
+  testWidgets('«Ver detalles» de un incidente de disco elige ese disco, también con la sección abierta', (t) async {
+    final ds = [
+      discoMap(nombre: 'Sistema', letras: ['C']),
+      discoMap(nombre: 'Datos', letras: ['D'], libre: 100 * _gb, total: 1000 * _gb),
+    ];
+    final e = _estado(_Fijo([incidente(TipoIncidente.espacio, Nivel.critico, unidad: 'D')]), ds);
+    e.verIncidente('espacio:D');
+    await _montar(t, e);
+    expect(find.text('de 1000 GB · 90 % usado'), findsOneWidget);
+    await t.tap(find.text('C:').first);
+    await t.pump();
+    expect(find.text('de 500 GB · 60 % usado'), findsOneWidget);
+    e.verIncidente('espacio:D');
+    await t.pump();
+    expect(find.text('de 1000 GB · 90 % usado'), findsOneWidget);
+  });
+
   testWidgets('tocar una fila de la lista elige ese disco', (t) async {
     final ds = [
       discoMap(nombre: 'Sistema', letras: ['C']),

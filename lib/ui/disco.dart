@@ -33,6 +33,20 @@ class _DiscoPantallaEstado extends State<DiscoPantalla> {
   /// Nombre del disco elegido; null = el de sistema.
   String? _nombre;
 
+  /// Último «Ver detalles» atendido (EstadoApp.pedidoVer).
+  int _pedidoVisto = -1;
+
+  /// Un «Ver detalles» de un incidente de disco elige ese disco.
+  void _atenderPedido(List<Disco> ds) {
+    final e = widget.estado;
+    if (e.pedidoVer == _pedidoVisto) return;
+    _pedidoVisto = e.pedidoVer;
+    final inc = e.incidentes.where((i) => i.id == e.incidenteSeleccionado).firstOrNull;
+    if (inc == null || inc.unidad == null || seccionDe(inc.tipo) != Seccion.disco) return;
+    final d = ds.where((d) => _unidadDe(d) == inc.unidad).firstOrNull;
+    if (d != null) _nombre = d.nombre;
+  }
+
   Disco? _elegido(List<Disco> ds, Muestra m) {
     if (ds.isEmpty) return null;
     for (final d in ds) {
@@ -48,6 +62,7 @@ class _DiscoPantallaEstado extends State<DiscoPantalla> {
           final p = context.p;
           final m = widget.estado.muestra;
           final ds = m?.discos ?? const <Disco>[];
+          _atenderPedido(ds);
           final sel = m == null ? null : _elegido(ds, m);
           if (m == null || sel == null) {
             return Center(child: Text(Tx.sinDiscos, style: TextStyle(fontSize: 12, color: p.t2)));
@@ -110,7 +125,7 @@ class _DiscoPantallaEstado extends State<DiscoPantalla> {
         );
     final mal = d.fallo || d.adv;
     final uso = d.usoPct;
-    final colorUso = switch (nivelDe(Metrica.espacio, uso)) {
+    final colorUso = switch (nivelBarra(Metrica.espacio, uso, widget.estado.incidentes, unidad: _unidadDe(d))) {
       Nivel.critico => p.crit,
       Nivel.advertencia => p.warn,
       _ => p.ac,
@@ -200,7 +215,8 @@ class _Tarjetas extends StatelessWidget {
       Nivel.advertencia => p.warn,
       _ => p.tx,
     };
-    final mal = d.fallo || d.adv || (d.vida != null && d.vida! < 20);
+    // Rojo sólo con el incidente crítico de salud (fallo o advertencia SMART); poca vida restante es advertencia.
+    final colorSalud = d.fallo || d.adv ? p.crit : (d.vida != null && d.vida! < 20 ? p.warn : p.tx);
     final subSalud = [
       if (d.temp != null) grados(d.temp!),
       if (d.escritoGB != null) Tx.escritos('${f1(d.escritoGB! / 1000)} $uTb'),
@@ -219,7 +235,7 @@ class _Tarjetas extends StatelessWidget {
         Expanded(
           child: _TarjetaValor(
             etiqueta: Tx.salud,
-            valor: d.vida != null ? Valor('${d.vida!.round()}', uPct, color: mal ? p.crit : p.tx) : Valor(sinDato, '', color: p.t3),
+            valor: d.vida != null ? Valor('${d.vida!.round()}', uPct, color: colorSalud) : Valor(sinDato, '', color: p.t3),
             sub: subSalud,
             borde: d.fallo || d.adv ? p.crit : null,
           ),

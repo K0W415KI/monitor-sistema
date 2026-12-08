@@ -27,10 +27,10 @@ $clase = 'MonitorDelSistemaVentana'
 $clave = 'HKCU:\Software\MonitorDelSistema'
 
 if (@(Get-Process monitor_sistema -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $Exe }).Count -gt 0) {
-  throw "Ya hay un monitor_sistema de $Exe corriendo; cerralo antes."
+  throw "Ya hay un monitor_sistema de $Exe corriendo; ciérralo antes."
 }
 if ([W.U]::FindWindowW($clase, [NullString]::Value) -ne [IntPtr]::Zero) {
-  throw "Ya hay una ventana de Monitor del sistema abierta (quizás la app instalada); cerrala antes de medir."
+  throw "Ya hay una ventana de Monitor del sistema abierta (quizás la app instalada); ciérrala antes de medir."
 }
 
 $claveExistia = Test-Path $clave

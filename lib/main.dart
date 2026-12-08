@@ -136,6 +136,9 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
   late final Avisos _avisos;
   Timer? _salirDiag;
 
+  /// Revisa cada segundo si la lectura se atrasó (sólo con la ventana visible).
+  Timer? _vigia;
+
   EstadoApp get _estado => widget.estado;
 
   /// Diagnóstico: con MONITOR_LOG_VENTANA=ruta anota los cambios de visibilidad.
@@ -150,14 +153,19 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
     if (ruta != null) File(ruta).writeAsStringSync('${DateTime.now().toIso8601String()} [avisos] $que\n', mode: FileMode.append);
   }
 
-  /// Oculta: leer cada 10 s y no dibujar. Visible: cada 2 s.
+  /// La lectura sigue cada 2 s siempre (spec §9); oculta sólo deja de animar y de revisar el atraso.
   void _visible(bool visible, String motivo) {
     _estado.oculto = !visible;
     // Ocultar le saca el foco (EstadoApp). Al volver se toma el estado actual del ciclo de vida: si el motor no ve
     // cambio (seguía en resumed), onStateChange no llega.
     if (visible) _estado.enfocada = WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
-    widget.control.send(visible ? 2000 : 10000);
+    _vigilarAtraso(visible);
     _anotar('${visible ? 'visible' : 'oculta'} ($motivo)');
+  }
+
+  void _vigilarAtraso(bool activo) {
+    _vigia?.cancel();
+    _vigia = activo ? Timer.periodic(const Duration(seconds: 1), (_) => _estado.revisarAtraso()) : null;
   }
 
   @override
@@ -215,7 +223,11 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
       onStateChange: (s) => _estado.enfocada = s == AppLifecycleState.resumed,
     );
     // Con --minimizada la ventana nunca se mostró: el motor no avisa onHide, así que se arranca oculta.
-    if (widget.minimizada) _visible(false, 'minimizada');
+    if (widget.minimizada) {
+      _visible(false, 'minimizada');
+    } else {
+      _vigilarAtraso(true);
+    }
     _ventana.textosBandeja(abrir: Tx.abrir, pausar: Tx.pausarAvisos, salir: Tx.salir);
     _suscripciones.add(_ventana.eventos.listen((e) {
       switch (e) {
@@ -242,6 +254,7 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
     _primeraBusqueda?.cancel();
     _buscarAct?.cancel();
     _salirDiag?.cancel();
+    _vigia?.cancel();
     for (final s in _suscripciones) {
       s.cancel();
     }
@@ -262,7 +275,7 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
         Seccion.rendimiento: (_) => Rendimiento(estado: _estado, anim: _anim),
         Seccion.disco: (_) => DiscoPantalla(estado: _estado, onAbrirUri: (u) => widget.control.send(u)),
         Seccion.historial: (_) => HistorialPantalla(estado: _estado),
-        Seccion.ajustes: (_) => AjustesPantalla(estado: _estado, tema: _tema, controlAct: widget.controlAct, act: _act),
+        Seccion.ajustes: (_) => AjustesPantalla(tema: _tema, controlAct: widget.controlAct, act: _act),
       };
 
   @override

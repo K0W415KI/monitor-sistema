@@ -42,7 +42,8 @@ class _Variable implements ProveedorIncidentes {
   (int, int)? get aprendiendo => null;
 }
 
-Future<(StreamController<Map<String, Object?>>, EstadoApp)> _armar(WidgetTester t, Size tam, TemaElegido tema, {ProveedorIncidentes? proveedor}) async {
+Future<(StreamController<Map<String, Object?>>, EstadoApp)> _armar(WidgetTester t, Size tam, TemaElegido tema,
+    {ProveedorIncidentes? proveedor, DateTime Function()? reloj, SendPort? control, bool minimizada = false}) async {
   t.view.physicalSize = tam;
   t.view.devicePixelRatio = 1;
   addTearDown(t.view.reset);
@@ -50,15 +51,16 @@ Future<(StreamController<Map<String, Object?>>, EstadoApp)> _armar(WidgetTester 
   final act = StreamController<EstadoAct>();
   addTearDown(datos.close);
   addTearDown(act.close);
-  final estado = EstadoApp(proveedor: proveedor ?? proveedorPorEntorno({'MONITOR_SIMULAR': '1'}));
+  final estado = EstadoApp(proveedor: proveedor ?? proveedorPorEntorno({'MONITOR_SIMULAR': '1'}), reloj: reloj ?? DateTime.now);
   await t.pumpWidget(MonitorApp(
     datos: datos.stream,
-    control: ReceivePort().sendPort,
+    control: control ?? ReceivePort().sendPort,
     actualizaciones: act.stream,
     controlAct: ReceivePort().sendPort,
     equipo: 'Fabricante Modelo · CPU',
     estado: estado,
     temaInicial: tema,
+    minimizada: minimizada,
   ));
   return (datos, estado);
 }
@@ -229,6 +231,52 @@ void main() {
       {'tooltip': 'CPU 18 % · RAM 86 % · 61 °C', 'nivel': ''},
       {'tooltip': 'CPU 30 % · RAM 86 %', 'nivel': 'advertencia'},
     ]);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('sin muestras durante más de 10 s el encabezado pasa a «Sin lecturas desde» y los puntos a t3', (t) async {
+    var ahora = DateTime(2026, 12, 8, 8, 42, 16);
+    final (datos, _) = await _armar(t, const Size(1100, 720), TemaElegido.oscuro, reloj: () => ahora);
+    datos.add(mapaMuestra());
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    expect(find.text(Tx.enTiempoReal), findsOneWidget);
+    ahora = ahora.add(const Duration(seconds: 11));
+    await t.pump(const Duration(seconds: 1));
+    expect(find.text(Tx.sinLecturasDesde('08:42')), findsOneWidget);
+    final puntos = t.widgetList<Container>(find.byWidgetPredicate((x) =>
+        x is Container && x.decoration is BoxDecoration && (x.decoration as BoxDecoration).shape == BoxShape.circle &&
+        (x.constraints?.maxWidth == 6 || x.constraints?.maxWidth == 5)));
+    expect(puntos.length, 2);
+    for (final c in puntos) {
+      expect((c.decoration as BoxDecoration).color, Paleta.oscura.t3);
+    }
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('oculta: sigue leyendo cada 2 s (no cambia el intervalo) y no revisa el atraso', (t) async {
+    final puerto = ReceivePort();
+    addTearDown(puerto.close);
+    final recibido = <Object?>[];
+    puerto.listen(recibido.add);
+    var ahora = DateTime(2026, 12, 8, 8, 42, 16);
+    final (datos, estado) = await _armar(t, const Size(1100, 720), TemaElegido.oscuro, reloj: () => ahora, control: puerto.sendPort, minimizada: true);
+    expect(estado.oculto, isTrue);
+    datos.add(mapaMuestra());
+    await t.pump();
+    var avisos = 0;
+    estado.addListener(() => avisos++);
+    ahora = ahora.add(const Duration(seconds: 11));
+    await t.pump(const Duration(seconds: 3));
+    expect(avisos, 0, reason: 'oculta no hay temporizador de atraso');
+    // Se muestra: vuelve a revisar el atraso.
+    await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.handlePlatformMessage(
+        'monitor/ventana', const StandardMethodCodec().encodeMethodCall(const MethodCall('mostrada')), (_) {});
+    await t.pump(const Duration(seconds: 1));
+    expect(estado.oculto, isFalse);
+    expect(avisos, greaterThan(0));
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    expect(recibido.whereType<int>(), isEmpty, reason: 'el lector lee siempre cada 2 s');
     await t.pumpWidget(const SizedBox());
   });
 

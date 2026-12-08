@@ -13,6 +13,8 @@ abstract final class Tx {
   static const nombreApp = 'Monitor del sistema';
   static const enTiempoReal = 'En tiempo real';
   static const enPausa = 'En pausa';
+  static const pausarVista = 'Pausar la vista';
+  static const reanudarVista = 'Reanudar la vista';
   static String sinLecturasDesde(String h) => 'Sin lecturas desde $h';
   static const escritorioRemoto = 'Escritorio remoto · sin animaciones';
   static const escritorioRemotoAyuda =
