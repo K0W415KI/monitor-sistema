@@ -341,3 +341,30 @@ class Anillo extends CustomPainter {
   @override
   bool shouldRepaint(covariant Anillo old) => old.f != f || old.color != color || old.pista != pista;
 }
+
+/// Reduce [v] a como máximo [max] valores sin perder picos (M4 simplificado): conserva el primero y el último
+/// y, de lo que queda en medio, el mínimo y el máximo de cada cubo en orden temporal.
+List<double> reducirConPicos(List<double> v, int max) {
+  if (v.length <= max || max < 4) return v.length <= max ? v : v.sublist(v.length - max);
+  final cubos = (max - 2) ~/ 2;
+  final medio = v.length - 2;
+  final out = <double>[v.first];
+  for (var c = 0; c < cubos; c++) {
+    final a = 1 + c * medio ~/ cubos, b = 1 + (c + 1) * medio ~/ cubos;
+    if (b <= a) continue;
+    var iMin = a, iMax = a;
+    for (var i = a; i < b; i++) {
+      if (v[i] < v[iMin]) iMin = i;
+      if (v[i] > v[iMax]) iMax = i;
+    }
+    if (iMin == iMax) {
+      out.add(v[iMin]);
+    } else if (iMin < iMax) {
+      out..add(v[iMin])..add(v[iMax]);
+    } else {
+      out..add(v[iMax])..add(v[iMin]);
+    }
+  }
+  out.add(v.last);
+  return out;
+}
