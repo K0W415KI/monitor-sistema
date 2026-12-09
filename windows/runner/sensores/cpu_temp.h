@@ -40,6 +40,15 @@ int16_t DecodificarIntel(uint64_t msr19C_o_1B1, uint8_t tjmax);
 // encendido o si bits 17:16 (TJ_SEL) == 3.
 int16_t DecodificarAmdTctl(uint32_t reg);
 
+// AMD Tctl → Tdie: décimas de °C que hay que restar al Tctl según la marca
+// (CPUID 0x80000002–4) en la familia 17h (tctl_offset_table de k10temp.c:
+// 1600X/1700X/1800X 20 °C, 2700X 10 °C, Threadripper 19xx/29xx 27 °C).
+// 0 si no está en la tabla, en otra familia o sin marca.
+int16_t OffsetTctl(uint32_t familia, const char* marca);
+
+// Tctl − offset, conservando kSinDato.
+int16_t RestarOffsetTctl(int16_t tctlDc, int16_t offsetDc);
+
 // AMD CCD: (reg & 0x7FF) × 0,125 − 49 °C; kSinDato si el bit 11 (válido) es 0.
 int16_t DecodificarAmdCcd(uint32_t reg);
 

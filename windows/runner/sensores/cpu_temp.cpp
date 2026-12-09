@@ -1,5 +1,7 @@
 #include "cpu_temp.h"
 
+#include <cstring>
+
 namespace sensores {
 
 namespace {
@@ -80,6 +82,29 @@ int16_t DecodificarAmdTctl(uint32_t reg) {
     octavos -= 49 * 8;
   }
   return OctavosADecimas(octavos);
+}
+
+int16_t OffsetTctl(uint32_t familia, const char* marca) {
+  struct Offset {
+    const char* id;
+    int16_t decimas;
+  };
+  // k10temp.c: se busca el id como subcadena de la marca, sólo en 17h.
+  static constexpr Offset kTabla[] = {
+      {"AMD Ryzen 5 1600X", 200},          {"AMD Ryzen 7 1700X", 200},
+      {"AMD Ryzen 7 1800X", 200},          {"AMD Ryzen 7 2700X", 100},
+      {"AMD Ryzen Threadripper 19", 270},  {"AMD Ryzen Threadripper 29", 270},
+  };
+  if (familia != 0x17 || marca == nullptr) return 0;
+  for (const Offset& o : kTabla) {
+    if (std::strstr(marca, o.id) != nullptr) return o.decimas;
+  }
+  return 0;
+}
+
+int16_t RestarOffsetTctl(int16_t tctlDc, int16_t offsetDc) {
+  if (tctlDc == kSinDato) return kSinDato;
+  return static_cast<int16_t>(tctlDc - offsetDc);
 }
 
 int16_t DecodificarAmdCcd(uint32_t reg) {

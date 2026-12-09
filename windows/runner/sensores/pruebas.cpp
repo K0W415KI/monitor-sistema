@@ -90,6 +90,20 @@ int main() {
   VERIFICAR(DecodificarAmdTctl((600u << 21) | (3u << 16)) == 260);  // TJ_SEL=3
   VERIFICAR(DecodificarAmdTctl((600u << 21) | (1u << 16)) == 750);  // TJ_SEL=1
 
+  // Offset de Tctl a Tdie (tctl_offset_table de k10temp.c), en décimas.
+  VERIFICAR(OffsetTctl(0x17, "AMD Ryzen 5 1600X Six-Core Processor") == 200);
+  VERIFICAR(OffsetTctl(0x17, "AMD Ryzen 7 1700X Eight-Core Processor") == 200);
+  VERIFICAR(OffsetTctl(0x17, "AMD Ryzen 7 1800X Eight-Core Processor") == 200);
+  VERIFICAR(OffsetTctl(0x17, "AMD Ryzen 7 2700X Eight-Core Processor") == 100);
+  VERIFICAR(OffsetTctl(0x17, "AMD Ryzen Threadripper 1950X 16-Core Processor") == 270);
+  VERIFICAR(OffsetTctl(0x17, "AMD Ryzen Threadripper 2990WX 32-Core Processor") == 270);
+  VERIFICAR(OffsetTctl(0x17, "AMD Ryzen 7 1700 Eight-Core Processor") == 0);
+  VERIFICAR(OffsetTctl(0x17, "AMD Ryzen 7 3700X 8-Core Processor") == 0);
+  VERIFICAR(OffsetTctl(0x19, "AMD Ryzen 7 1800X Eight-Core Processor") == 0);  // sólo 17h
+  VERIFICAR(OffsetTctl(0x17, nullptr) == 0);
+  VERIFICAR(RestarOffsetTctl(750, 200) == 550);
+  VERIFICAR(RestarOffsetTctl(kSinDato, 200) == kSinDato);
+
   // AMD CCD.
   VERIFICAR(DecodificarAmdCcd(0x800 | 600) == 260);
   VERIFICAR(DecodificarAmdCcd(600) == kSinDato);

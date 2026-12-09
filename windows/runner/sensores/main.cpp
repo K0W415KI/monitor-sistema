@@ -374,6 +374,7 @@ struct Cpu {
   const wchar_t* modulo = nullptr;  // nullptr: no soportada
   bool dts = false;  // Intel: CPUID.06H:EAX bit 0 (MSR 0x19C)
   bool ptm = false;  // Intel: CPUID.06H:EAX bit 6 (MSR 0x1B1)
+  int16_t offsetTctl = 0;  // AMD: décimas a restar al Tctl (Tdie)
 };
 
 Cpu DetectarCpu() {
@@ -407,6 +408,16 @@ Cpu DetectarCpu() {
     cpu.fabricante = kFabricanteAmd;
     // AMDFamily17 acepta las familias 17h a 1Ah (main() del módulo).
     if (cpu.familia >= 0x17 && cpu.familia <= 0x1A) cpu.modulo = kModuloAmd;
+    // Marca (CPUID 0x80000002–4) para el offset de Tctl a Tdie de k10temp.
+    __cpuid(r, static_cast<int>(0x80000000u));
+    if (static_cast<uint32_t>(r[0]) >= 0x80000004u) {
+      char marca[49] = {};
+      for (uint32_t i = 0; i < 3; ++i) {
+        __cpuid(r, static_cast<int>(0x80000002u + i));
+        memcpy(marca + 16 * i, r, 16);
+      }
+      cpu.offsetTctl = OffsetTctl(cpu.familia, marca);
+    }
   }
   return cpu;
 }
@@ -508,6 +519,7 @@ class Lector {
       AbrirMutexPci();
       baseCcd_ = BaseCcd(cpu.familia, cpu.modelo);
       maxCcd_ = MaxCcd(cpu.familia, cpu.modelo);
+      offsetTctl_ = cpu.offsetTctl;
     }
     return kEstadoBien;
   }
@@ -612,7 +624,7 @@ class Lector {
     uint32_t reg = 0;
     bool ok = LeerSmn(kSmnTctl, &reg);
     if (ok) {
-      lectura->paqueteDc = DecodificarAmdTctl(reg);
+      lectura->paqueteDc = RestarOffsetTctl(DecodificarAmdTctl(reg), offsetTctl_);
     } else {
       ultimoError_ = ::GetLastError();
     }
@@ -636,6 +648,7 @@ class Lector {
   HANDLE mutexPci_ = nullptr;
   uint32_t baseCcd_ = 0;
   uint32_t maxCcd_ = 0;
+  int16_t offsetTctl_ = 0;
   DWORD ultimoError_ = ERROR_SUCCESS;
   Lectura ultimaBuena_;
 };
