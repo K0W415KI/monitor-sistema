@@ -344,6 +344,9 @@ class Anillo extends CustomPainter {
 
 /// Reduce [v] a como máximo [max] valores sin perder picos (M4 simplificado): conserva el primero y el último
 /// y, de lo que queda en medio, el mínimo y el máximo de cada cubo en orden temporal.
+/// Muestras (2 s) que necesita un gráfico de tiempo antes de dibujarse: un minuto. Antes dice «Juntando datos…».
+const minimoGrafico = 30;
+
 List<double> reducirConPicos(List<double> v, int max) {
   if (v.length <= max || max < 4) return v.length <= max ? v : v.sublist(v.length - max);
   final cubos = (max - 2) ~/ 2;

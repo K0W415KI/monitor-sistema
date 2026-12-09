@@ -1,5 +1,7 @@
 // Sección Historial (spec §7.3): gráfico de la última hora (o de 24 h, 7 y 30 días desde el historial persistente),
 // proyección destacada y otras proyecciones.
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../estado.dart';
@@ -108,12 +110,14 @@ class _HistorialEstado extends State<HistorialPantalla> {
               Segmentado<Periodo>(opciones: periodos, valor: periodo, onCambio: (x) => setState(() => _periodo = x)),
               const SizedBox(width: 8),
               Segmentado<_Metrica>(opciones: metricas, valor: metrica, onCambio: (m) => setState(() => _metrica = m)),
-              const Spacer(),
-              if (aprendiendo != null)
-                Flexible(
-                  child: Text(Tx.aprendiendo(aprendiendo.$1, aprendiendo.$2),
-                      maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: p.t3)),
-                ),
+              const SizedBox(width: 12),
+              // Todo el espacio que sobra, con el texto pegado a la derecha (se corta con elipsis si no entra).
+              Expanded(
+                child: aprendiendo == null
+                    ? const SizedBox.shrink()
+                    : Text(Tx.aprendiendo(aprendiendo.$1, aprendiendo.$2),
+                        textAlign: TextAlign.right, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: p.t3)),
+              ),
             ]),
             const SizedBox(height: 10),
             Expanded(
@@ -165,21 +169,27 @@ class _HistorialEstado extends State<HistorialPantalla> {
     );
   }
 
+  /// Última hora anclada a la ventana: con menos de una hora de datos, la curva queda a la derecha (la izquierda es
+  /// «−1 h»). Con menos de [minimoGrafico] muestras, «Juntando datos…».
   Widget _grafico(Paleta p, _Metrica m, String nombre) {
-    final (crudo, _) = _serie(m).ventana(Serie.cap - 1, maxPuntos: Serie.cap);
+    final serie = _serie(m);
+    final (crudo, _) = serie.ventana(Serie.cap - 1, maxPuntos: Serie.cap);
     final datos = reducirConPicos(crudo, 300);
+    // Puntos de la hora entera en la escala de [datos] (reducidos en la misma proporción que lo que hay).
+    final total = crudo.isEmpty ? Serie.cap : math.max(datos.length, (Serie.cap * datos.length / crudo.length).round());
     return Tarjeta(
       etiqueta: '$nombre$sepPunto${Tx.ultimaHora}',
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
       child: Expanded(
-        child: datos.isEmpty
-            ? const SizedBox.expand()
+        child: serie.largo < minimoGrafico
+            ? Center(child: Text(Tx.juntandoDatos, style: TextStyle(fontSize: 12, color: p.t3)))
             : Grafico(
                 // La proyección punteada sólo se dibuja cuando haya serie del recurso proyectado (tarea 1.8).
                 key: ValueKey('hist:${m.name}:false'),
                 datos: datos,
-                total: datos.length,
-                version: Object.hash(datos.length, datos.last),
+                total: total,
+                version: serie.version,
+                izquierda: Tx.hace1h,
                 lo: m == _Metrica.temperatura ? 30 : 0,
                 hi: 100,
                 linea: p.chart,

@@ -36,6 +36,10 @@ abstract final class Tx {
   // Resumen
   static const ultimos15 = 'Últimos 15 minutos';
   static const hace15 = '−15 min';
+  static const hace1h = '−1 h';
+
+  /// Gráfico con menos de 30 muestras (un minuto).
+  static const juntandoDatos = 'Juntando datos…';
   static const mayorConsumo = 'Mayor consumo';
   static const enAumento = 'en aumento';
   static const verDetalles = 'Ver detalles';

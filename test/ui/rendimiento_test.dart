@@ -52,6 +52,16 @@ App _app(String n, double cpu, int priv, {double io = 0, int procesos = 1}) => A
     cpuSeg: 0,
     primerPlano: false);
 
+class _Mut implements ProveedorIncidentes {
+  List<Incidente> lista = const [];
+  @override
+  List<Incidente> actualizar(Muestra m) => lista;
+  @override
+  List<Proyeccion> get proyecciones => const [];
+  @override
+  (int, int)? get aprendiendo => null;
+}
+
 class _Fijo implements ProveedorIncidentes {
   _Fijo(this.lista);
   final List<Incidente> lista;
@@ -142,6 +152,19 @@ void main() {
     await _montar(t, _estado(_Fijo([inc])));
     final g = t.widget<Grafico>(find.byType(Grafico));
     expect(g.hi, 1500);
+  });
+
+  testWidgets('la caché del gráfico del incidente cambia con cada serie nueva, aunque largo y último coincidan', (t) async {
+    Incidente inc(List<double> serie) =>
+        Incidente(id: 'cpu:', tipo: TipoIncidente.cpu, nivel: Nivel.advertencia, desde: DateTime(2026, 12, 8, 8, 22), titulo: 'CPU', dato: '', serie: serie);
+    final prov = _Mut()..lista = [inc([10, 20, 30])];
+    final e = _estado(prov);
+    await _montar(t, e);
+    final v1 = t.widget<Grafico>(find.byType(Grafico)).version;
+    prov.lista = [inc([50, 60, 30])];
+    e.recibir(muestra());
+    await t.pump();
+    expect(t.widget<Grafico>(find.byType(Grafico)).version, isNot(v1));
   });
 
   testWidgets('el papel causa va en advertencia y el resto neutro', (t) async {

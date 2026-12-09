@@ -18,7 +18,7 @@ import '../ayudas.dart';
 
 const _gb = 1 << 30;
 
-EstadoApp _estado(ProveedorIncidentes prov, {Presion presion = Presion.normal, double? limiteRend, int n = 5, double ramPct = 40, double? temp = 61, double? potencia = 9.4, List<List<Object>>? topMem}) {
+EstadoApp _estado(ProveedorIncidentes prov, {Presion presion = Presion.normal, double? limiteRend, int n = 30, double ramPct = 40, double? temp = 61, double? potencia = 9.4, List<List<Object>>? topMem}) {
   final e = EstadoApp(proveedor: prov);
   for (var i = 0; i < n; i++) {
     e.recibir(muestra(ramPct: ramPct, temp: temp, potencia: potencia, hwOk: temp != null, presion: presion, limiteRend: limiteRend, topMem: topMem ?? const []));
@@ -210,6 +210,18 @@ void main() {
     }
   }
 
+  testWidgets('con menos de 30 muestras Últimos 15 minutos dice «Juntando datos…»; minicurvas con 2 puntos o más', (t) async {
+    await _montar(t, _estado(ReglasDePiso(), n: 1));
+    expect(find.text(Tx.juntandoDatos), findsOneWidget);
+    expect(find.byType(Grafico), findsNothing, reason: 'con 1 punto tampoco hay minicurvas');
+    await _montar(t, _estado(ReglasDePiso(), n: 2));
+    expect(find.text(Tx.juntandoDatos), findsOneWidget);
+    expect(find.byType(Grafico), findsNWidgets(4));
+    await _montar(t, _estado(ReglasDePiso(), n: 30));
+    expect(find.text(Tx.juntandoDatos), findsNothing);
+    expect(find.byType(Grafico), findsNWidgets(5));
+  });
+
   testWidgets('modo compacto: sin minigráficos y tarjetas bajas', (t) async {
     await _montar(t, _estado(ReglasDePiso()), tam: const Size(800, 520), compacto: true);
     final alto = t.getSize(find.byType(Tarjeta).first).height;
@@ -225,7 +237,7 @@ void main() {
   testWidgets('el gráfico de 15 minutos sigue al tipo de incidente y no reutiliza el caché', (t) async {
     final prov = _Mut();
     final e = EstadoApp(proveedor: prov);
-    for (var i = 0; i < 5; i++) {
+    for (var i = 0; i < 30; i++) {
       e.recibir(muestra(cpu: 10.0 + i * 10, ramPct: 40.0 + i));
     }
     await _montar(t, e);
@@ -262,8 +274,8 @@ void main() {
   testWidgets('incidente de potencia: el gráfico de 15 minutos resalta la potencia en W', (t) async {
     final prov = _Mut();
     final e = EstadoApp(proveedor: prov);
-    for (var i = 0; i < 5; i++) {
-      e.recibir(muestra(potencia: 10.0 + 5 * i));
+    for (var i = 0; i < 30; i++) {
+      e.recibir(muestra(potencia: i < 25 ? 10 : 10.0 + 5 * (i - 25)));
     }
     prov.lista = [
       Incidente(

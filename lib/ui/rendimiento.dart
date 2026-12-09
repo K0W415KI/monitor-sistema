@@ -387,7 +387,8 @@ class _Detalle extends StatelessWidget {
                 key: ValueKey(inc.id),
                 datos: inc.serie,
                 total: inc.serie.length,
-                version: Object.hash(inc.serie.length, inc.serie.last),
+                // Cada tick trae una lista nueva: su identidad es la versión (largo y último pueden repetirse).
+                version: identityHashCode(inc.serie),
                 lo: lo,
                 hi: hi,
                 linea: colorDeNivel(p, inc.nivel),

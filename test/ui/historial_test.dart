@@ -8,6 +8,7 @@ import 'package:monitor_sistema/modelo.dart';
 import 'package:monitor_sistema/reglas.dart';
 import 'package:monitor_sistema/simulacion.dart';
 import 'package:monitor_sistema/textos.dart';
+import 'package:monitor_sistema/ui/comunes.dart';
 import 'package:monitor_sistema/ui/historial.dart';
 import 'package:monitor_sistema/ui/marco.dart';
 
@@ -24,19 +25,28 @@ class _Prov implements ProveedorIncidentes {
   (int, int)? get aprendiendo => null;
 }
 
-EstadoApp _estado(ProveedorIncidentes prov) {
+/// 30 muestras: lo mínimo para que el gráfico de 1 h deje de decir «Juntando datos…».
+EstadoApp _estado(ProveedorIncidentes prov, {int n = 30}) {
   final e = EstadoApp(proveedor: prov);
-  for (var i = 0; i < 3; i++) {
+  for (var i = 0; i < n; i++) {
     e.recibir(muestra());
   }
   return e;
 }
 
-Future<void> _montar(WidgetTester t, EstadoApp e) async {
-  t.view.physicalSize = const Size(1100, 720);
+Future<void> _montar(WidgetTester t, EstadoApp e, {Size tam = const Size(1100, 720), ModoMarco? modo}) async {
+  t.view.physicalSize = tam;
   t.view.devicePixelRatio = 1;
   addTearDown(t.view.reset);
-  await t.pumpWidget(envolver(HistorialPantalla(estado: e)));
+  Widget w = HistorialPantalla(estado: e);
+  if (modo != null) w = AlcanceModo(modo: modo, child: w);
+  await t.pumpWidget(envolver(w, tam: tam));
+}
+
+class _Aprende extends _Prov {
+  _Aprende() : super(const []);
+  @override
+  (int, int)? get aprendiendo => (1, 3);
 }
 
 final _puntos = find.byWidgetPredicate((w) => w.key is ValueKey<String> && (w.key! as ValueKey<String>).value.startsWith('punto:'));
@@ -123,6 +133,48 @@ void main() {
     await t.tap(find.text(Tx.memoria));
     await t.pump();
     expect(find.byKey(const ValueKey('hist:memoria:false')), findsOneWidget);
+  });
+
+  for (final (tam, modo) in [
+    (const Size(926, 648), ModoMarco.normal),
+    (const Size(880, 568), ModoMarco.iconos),
+    (const Size(720, 448), ModoMarco.compacto),
+  ]) {
+    testWidgets('«Aprendiendo…» alineado a la derecha y sin desbordar en ${tam.width.toInt()}x${tam.height.toInt()}', (t) async {
+      await _montar(t, _estado(_Aprende()), tam: tam, modo: modo);
+      expect(t.takeException(), isNull);
+      final texto = find.text(Tx.aprendiendo(1, 3));
+      expect(texto, findsOneWidget);
+      // Ocupa todo lo que sobra a la derecha de los selectores (no la mitad, como con Spacer + Flexible).
+      final r = t.getRect(texto);
+      expect(r.right, closeTo(tam.width, 0.5));
+      expect(r.left, closeTo(t.getRect(find.byWidgetPredicate((w) => w is Segmentado).last).right + 12, 0.5));
+      expect(t.widget<Text>(texto).textAlign, TextAlign.right);
+    });
+  }
+
+  testWidgets('1 h anclado a la ventana: pocos datos quedan a la derecha, «−1 h» a la izquierda y caché por versión', (t) async {
+    final e = _estado(ReglasDePiso(), n: 40);
+    await _montar(t, e);
+    final g = t.widget<Grafico>(find.byKey(const ValueKey('hist:cpu:false')));
+    expect(g.datos.length, 40);
+    expect(g.total, Serie.cap);
+    expect(g.izquierda, Tx.hace1h);
+    expect(g.version, e.historial.cpu.version);
+    // Con la hora llena se reduce, y la ventana sigue siendo la hora entera.
+    for (var i = 0; i < 2000; i++) {
+      e.recibir(muestra(cpu: (i % 7).toDouble()));
+    }
+    await t.pump();
+    final g2 = t.widget<Grafico>(find.byKey(const ValueKey('hist:cpu:false')));
+    expect(g2.total, g2.datos.length);
+    expect(g2.version, e.historial.cpu.version);
+  });
+
+  testWidgets('con menos de 30 muestras el gráfico de 1 h dice «Juntando datos…»', (t) async {
+    await _montar(t, _estado(ReglasDePiso(), n: 29));
+    expect(find.text(Tx.juntandoDatos), findsOneWidget);
+    expect(find.byType(Grafico), findsNothing);
   });
 
   testWidgets('en tamaño mínimo y compacto no desborda', (t) async {

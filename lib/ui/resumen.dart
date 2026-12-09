@@ -189,7 +189,7 @@ class _Kpi extends StatelessWidget {
               Expanded(
                 child: Padding(
                   padding: const EdgeInsets.only(top: 2),
-                  child: serie.vacia
+                  child: serie.largo < 2
                       ? const SizedBox.expand()
                       : Grafico(
                           datos: serie.ventana(60).$1,
@@ -286,8 +286,8 @@ class _Ultimos15 extends StatelessWidget {
       etiqueta: Tx.ultimos15,
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
       child: Expanded(
-        child: principal.vacia
-            ? const SizedBox.expand()
+        child: principal.largo < minimoGrafico
+            ? Center(child: Text(Tx.juntandoDatos, style: TextStyle(fontSize: 12, color: p.t3)))
             : Grafico(
                 // Otra serie, otro caché: ram y cpu comparten versión y el trazado viejo se reutilizaría.
                 key: ValueKey(id),

@@ -416,6 +416,9 @@ class Serie {
   int version = 0;
 
   bool get vacia => _d.isEmpty;
+
+  /// Puntos guardados (como mucho [cap]).
+  int get largo => _d.length;
   double get ultimo => _d.isEmpty ? double.nan : _d.last;
 
   void agregar(double? v) {
