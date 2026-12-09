@@ -103,6 +103,9 @@ int main() {
   printf("IOCTL_STORAGE_QUERY_PROPERTY=0x%lX\n", (unsigned long)IOCTL_STORAGE_QUERY_PROPERTY);
   printf("IOCTL_DISK_PERFORMANCE=0x%lX\n", (unsigned long)IOCTL_DISK_PERFORMANCE);
   printf("StorageDeviceTemperatureProperty=%d\n", (int)StorageDeviceTemperatureProperty);
+  printf("StorageDeviceSeekPenaltyProperty=%d\n", (int)StorageDeviceSeekPenaltyProperty);
+  TAM(DEVICE_SEEK_PENALTY_DESCRIPTOR);
+  CAMPO(DEVICE_SEEK_PENALTY_DESCRIPTOR, IncursSeekPenalty);
   printf("StorageDeviceProtocolSpecificProperty=%d\n", (int)StorageDeviceProtocolSpecificProperty);
   printf("BusTypeNvme=%d BusTypeSata=%d BusTypeRAID=%d BusTypeUsb=%d\n", (int)BusTypeNvme, (int)BusTypeSata, (int)BusTypeRAID, (int)BusTypeUsb);
   // Tarea 8: topología de núcleos (PawnIO por núcleo, P/E en híbridos)

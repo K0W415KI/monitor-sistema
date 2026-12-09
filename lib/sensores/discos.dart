@@ -5,6 +5,7 @@
 // STORAGE_PROTOCOL_SPECIFIC_DATA sizeof 40 (dentro de la consulta a +8): DataType 4, RequestValue 8, SubValue 12, DataOffset 16, DataLength 20.
 // STORAGE_PROTOCOL_DATA_DESCRIPTOR sizeof 48: ProtocolSpecificData 8.
 // STORAGE_TEMPERATURE_DATA_DESCRIPTOR: InfoCount 12, TemperatureInfo 24 (Temperature +2).
+// StorageDeviceSeekPenaltyProperty 7; DEVICE_SEEK_PENALTY_DESCRIPTOR sizeof 12: IncursSeekPenalty 8.
 // DISK_PERFORMANCE sizeof 88: BytesRead 0, BytesWritten 8, ReadTime 16, WriteTime 24, IdleTime 32, ReadCount 40,
 // WriteCount 44, QueueDepth 48, QueryTime 56.
 import 'dart:typed_data';
@@ -13,7 +14,7 @@ import '../nativo.dart' show unidadesFijas;
 import 'dispositivos.dart';
 
 const _ioctlNumero = 0x2D1080, _ioctlConsulta = 0x2D1400, _ioctlRendimiento = 0x70020;
-const _propDispositivo = 0, _propProtocolo = 50, _propTemperatura = 52;
+const _propDispositivo = 0, _propSeek = 7, _propProtocolo = 50, _propTemperatura = 52;
 
 /// Períodos de lectura (investigación 11): el health log cambia lento, la temperatura más rápido.
 const saludCada = Duration(seconds: 30);
@@ -143,6 +144,9 @@ class _EstadoDisco {
   DateTime? saludEn, saludOkEn;
   double? tempC;
   DateTime? tempEn;
+
+  /// Sin partes móviles (DEVICE_SEEK_PENALTY_DESCRIPTOR.IncursSeekPenalty == false); null si no se sabe.
+  bool? sinPartesMoviles;
   ContadoresDisco? previo;
   RendimientoDisco? rend;
 }
@@ -245,7 +249,9 @@ class LectorDiscos {
           e.salud = null;
         }
       }
-      if ((e.bus == 'nvme' || e.bus == 'sata') && (e.tempEn == null || ahora.difference(e.tempEn!) >= tempCada)) {
+      // La temperatura cada 4 s podría no dejar dormir a un disco rotativo: en SATA, sólo sin partes móviles (SSD).
+      final conTemp = e.bus == 'nvme' || (e.bus == 'sata' && e.sinPartesMoviles == true);
+      if (conTemp && (e.tempEn == null || ahora.difference(e.tempEn!) >= tempCada)) {
         e.tempEn = ahora;
         e.tempC = _temperatura(h);
       }
@@ -274,7 +280,20 @@ class LectorDiscos {
       final m = '${texto(b.getUint32(12, Endian.little))} ${texto(b.getUint32(16, Endian.little))}'.trim();
       e.modelo = m.isEmpty ? 'Disco' : m;
       e.bus = _nombreBus(b.getUint32(28, Endian.little));
+      if (e.bus == 'sata') e.sinPartesMoviles = _sinPartesMoviles(h);
     } catch (_) {}
+  }
+
+  /// StorageDeviceSeekPenaltyProperty: DEVICE_SEEK_PENALTY_DESCRIPTOR (Version, Size, IncursSeekPenalty en +8). null
+  /// si la consulta falla.
+  bool? _sinPartesMoviles(int h) {
+    try {
+      final r = io.ioctl(h, _ioctlConsulta, _consulta(_propSeek), 12);
+      if (r == null || r.length < 9) return null;
+      return r[8] == 0;
+    } catch (_) {
+      return null;
+    }
   }
 
   SaludNvme? _saludNvme(int h) {

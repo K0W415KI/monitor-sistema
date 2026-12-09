@@ -55,6 +55,8 @@ class _FalsoIo implements Dispositivos {
   int numeroConsultas = 0;
   bool fallaNumero = false;
   final Set<int> ausentes = {}; // discos físicos que ya no se pueden abrir
+  final Set<int> rotativos = {}; // discos con partes móviles (IncursSeekPenalty)
+  final Set<int> sinSeek = {}; // la consulta de seek penalty falla
   _FalsoIo({required this.discos, required this.fallaNvmeEn, required this.bus});
 
   @override
@@ -93,6 +95,13 @@ class _FalsoIo implements Dispositivos {
           ByteData.sublistView(r).setUint32(8 + 16, 40, Endian.little); // ProtocolDataOffset
           r.setRange(48, 48 + 512, _log(tempK: 318, usado: 3));
           return r;
+        }
+        if (id == 7) {
+          if (sinSeek.contains(n)) return null;
+          final r = ByteData(12);
+          r.setUint32(4, 12, Endian.little); // Size
+          r.setUint8(8, rotativos.contains(n) ? 1 : 0); // IncursSeekPenalty
+          return r.buffer.asUint8List();
         }
         if (id == 52) {
           final r = ByteData(40);
@@ -167,6 +176,23 @@ void main() {
     expect(d.rend, isNotNull);
     expect(d.tempC, 41);
     expect(io.abiertos, 0);
+  });
+
+  test('SATA rotativo: nunca se consulta la temperatura (no lo despierta); SATA SSD sí', () {
+    final io = _FalsoIo(discos: 2, fallaNvmeEn: {}, bus: {0: 11, 1: 11})..rotativos.add(0);
+    final l = LectorDiscos(io: io, letras: () => ['C', 'D']);
+    final t0 = DateTime(2026, 12, 8, 10);
+    for (var i = 0; i < 5; i++) {
+      final d = l.leer(t0.add(Duration(seconds: 5 * i)));
+      expect(d.firstWhere((x) => x.numero == 0).tempC, isNull);
+      expect(d.firstWhere((x) => x.numero == 1).tempC, 41);
+    }
+    expect(io.llamadas[52], 5, reason: 'sólo el SSD');
+    expect(io.llamadas[7], 2, reason: 'el seek penalty se consulta una vez por disco');
+    // Sin saber si tiene partes móviles, tampoco se consulta.
+    final io2 = _FalsoIo(discos: 1, fallaNvmeEn: {}, bus: {0: 11})..sinSeek.add(0);
+    expect(LectorDiscos(io: io2, letras: () => ['C']).leer(t0).single.tempC, isNull);
+    expect(io2.llamadas[52], isNull);
   });
 
   test('cadencia: dos ticks dentro de 4 s no repiten las consultas 50 y 52', () {
