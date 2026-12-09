@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io' show ZLibCodec;
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -69,10 +72,14 @@ void main() {
       _alimentar(b, _lunes.add(Duration(days: d, hours: 9)), 60);
     }
     expect(b.aprendiendo, (2, 3));
-    for (var d = 30; d < 72; d++) {
+    for (var d = 30; d < 71; d++) {
       _alimentar(b, _lunes.add(Duration(days: d, hours: 9)), 60);
     }
-    expect(b.aprendiendo, isNull);
+    expect(b.aprendiendo, (3, 3)); // ~71 h: todavía aprende (sólo 2 franjas)
+    for (var d = 71; d < 73; d++) {
+      _alimentar(b, _lunes.add(Duration(days: d, hours: 9)), 60);
+    }
+    expect(b.aprendiendo, isNull); // ~73 h: pasa el máximo aunque haya pocas franjas
   });
 
   test('aprendiendo: null a las 24 h si se cubren 24 franjas', () {
@@ -99,6 +106,42 @@ void main() {
     expect(e, greaterThan(45));
     expect(e, closeTo(50 * 300 / 330 + global * 30 / 330, 0.5));
     expect(b.esperado('nada', _ctx, 18), isNull);
+  });
+
+  test('el bin recibe el valor crudo: un contexto raro con valores altos se refleja enseguida', () {
+    final b = LineasBase();
+    _alimentar(b, _lunes.add(const Duration(hours: 9)), 59, cpu: 10);
+    const juego = ContextoBase(activo: true, bateria: false, pantallaCompleta: true);
+    for (var i = 1; i <= 5; i++) {
+      final m = mapaMuestra(cpu: 80, hora: _lunes.add(Duration(hours: 10, minutes: i)));
+      m['ctx'] = {'activo': true, 'pantallaCompleta': true};
+      b.agregar(Muestra.desde(m), _s());
+    }
+    expect(b.mediaBin('cpu', juego, 20), 80);
+    expect(b.media('cpu'), lessThan(20)); // La EWMA global sí recorta.
+  });
+
+  test('minutos: cuántos datos tiene la serie', () {
+    final b = LineasBase();
+    expect(b.minutos('cpu'), isNull);
+    _alimentar(b, _lunes, 10);
+    expect(b.minutos('cpu'), closeTo(10 + 2 / 60, 1e-9));
+  });
+
+  test('valor: unidades únicas por serie', () {
+    final m = _m(_lunes, cpu: 33, apps: [_app('x', cpu: 12, privMb: 256), _app('q', cpu: 0.2)]);
+    final s = _s(commit: 0.4, memStall: 0.02, hard: 70);
+    expect(LineasBase.valor('cpu', m, s), 33);
+    expect(LineasBase.valor('commit', m, s), closeTo(40, 1e-9));
+    expect(LineasBase.valor('memStall', m, s), closeTo(2, 1e-9));
+    expect(LineasBase.valor('hardRate', m, s), 70);
+    expect(LineasBase.valor('temp', m, s), 61);
+    expect(LineasBase.valor('commit', m, _s(commit: null)), isNull);
+    expect(LineasBase.valor('app:x:cpu', m, s), 12);
+    expect(LineasBase.valor('app:x:priv', m, s), 256);
+    expect(LineasBase.valor('app:q:cpu', m, s), isNull); // quieta: no comparable
+    expect(LineasBase.valor('app:z:cpu', m, s), isNull);
+    expect(LineasBase.valor('otra', m, s), isNull);
   });
 
   test('commitRatio null se salta, nunca es 0', () {
@@ -148,17 +191,68 @@ void main() {
     expect(c.media('app:x:priv'), closeTo(200, 1e-9));
   });
 
-  test('sketch por hora: guarda las últimas 168 h', () {
-    final b = LineasBase();
+  test('sketch por hora: guarda las últimas 168 h; una hora futura no poda', () {
+    final b = LineasBase(reloj: () => _lunes.add(const Duration(hours: 199)));
     for (var h = 0; h < 200; h++) {
       b.agregar(_m(_lunes.add(Duration(hours: h))), _s());
     }
     expect(b.historia('cpu')!.n, U.horasSketch);
     expect(b.historia('cpu')!.cuantil(0.5), closeTo(20, 0.4));
+    b.agregar(_m(_lunes.add(const Duration(days: 400))), _s());
+    expect(b.historia('cpu')!.n, U.horasSketch);
   });
 
-  test('guardar → cargar conserva esperado y aprendiendo', () {
+  test('apps: una nueva entra tras 3 min en el top y desplaza a una que no está', () {
     final b = LineasBase();
+    var t = _lunes;
+    List<List<Object?>> base() => [for (var i = 0; i < 30; i++) _app('a$i', cpu: 5, privMb: 100)];
+    for (var i = 0; i < 30; i++) {
+      t = t.add(const Duration(seconds: 2));
+      b.agregar(_m(t, apps: base()), _s());
+    }
+    expect(b.apps.length, 30);
+    // a0 se va; llega una pesada.
+    for (var i = 0; i < 60; i++) {
+      t = t.add(const Duration(seconds: 2));
+      b.agregar(_m(t, apps: [...base().skip(1), _app('nueva', cpu: 50, privMb: 900)]), _s());
+    }
+    expect(b.apps, isNot(contains('nueva'))); // 2 min: todavía no
+    for (var i = 0; i < 40; i++) {
+      t = t.add(const Duration(seconds: 2));
+      b.agregar(_m(t, apps: [...base().skip(1), _app('nueva', cpu: 50, privMb: 900)]), _s());
+    }
+    expect(b.apps, contains('nueva'));
+    expect(b.apps, isNot(contains('a0')));
+    expect(b.apps.length, 30);
+  });
+
+  test('apps: sin recambio con procesos quietos ruidosos', () {
+    final r = math.Random(3);
+    final b = LineasBase();
+    var t = _lunes;
+    List<List<Object?>> apps() => [
+          for (var i = 0; i < 25; i++) _app('p$i', cpu: 20 + r.nextDouble() * 5, privMb: 500 + r.nextInt(50)),
+          for (var i = 0; i < 15; i++) _app('q$i', cpu: r.nextDouble(), privMb: 40 + r.nextInt(20)),
+        ];
+    b.agregar(_m(t, apps: apps()), _s());
+    final inicial = b.apps.toSet();
+    expect(inicial.length, 30);
+    var cambios = 0;
+    var antes = inicial;
+    for (var i = 0; i < 3600; i++) {
+      t = t.add(const Duration(seconds: 2));
+      b.agregar(_m(t, apps: apps()), _s());
+      final ahora = b.apps.toSet();
+      if (!ahora.containsAll(antes)) cambios++;
+      antes = ahora;
+    }
+    expect(cambios, 0);
+    expect(b.apps.toSet(), inicial);
+  });
+
+  test('guardar → cargar conserva esperado, aprendiendo y lo congelado', () {
+    final b = LineasBase(reloj: () => _lunes.add(const Duration(days: 5)));
+    b.congelar('temp', true);
     for (var d = 0; d < 3; d++) {
       _alimentar(b, _lunes.add(Duration(days: d, hours: 9)), 59, cpu: 50);
     }
@@ -171,6 +265,10 @@ void main() {
     expect(c.z('cpu', 30), b.z('cpu', 30));
     expect(c.aprendiendo, b.aprendiendo);
     expect(c.historia('cpu')!.n, b.historia('cpu')!.n);
+    expect(c.minutos('cpu'), b.minutos('cpu'));
+    final antes = c.media('temp');
+    _alimentar(c, _lunes.add(const Duration(days: 5)), 10, s: _s());
+    expect(c.media('temp'), antes); // sigue congelada
   });
 
   test('versión desconocida o bytes rotos: vuelve a aprender', () {
@@ -182,5 +280,14 @@ void main() {
     expect(c.aprendiendo, (1, 3));
     final d = LineasBase()..cargar(Uint8List.fromList([LineasBase.version, 1, 2, 3]));
     expect(d.media('cpu'), isNull);
+    // JSON válido con un bin fuera de rango: se descarta todo.
+    final malo = {
+      'seg': 10, 'franjas': List.filled(48, 0), 'ultima': null, 'horaMax': null, 'cong': [], 'apps': {},
+      'series': {
+        'cpu': {'e': {'m': 1, 'v': 0, 'n': 1, 's': 2}, 'b': {'9999': [1, 1]}, 'h': {}},
+      },
+    };
+    final e = LineasBase()..cargar(Uint8List.fromList([LineasBase.version, ...ZLibCodec().encode(utf8.encode(jsonEncode(malo)))]));
+    expect(e.media('cpu'), isNull);
   });
 }

@@ -57,4 +57,18 @@ abstract final class U {
 
   /// Tope de minutos por bin de contexto y franja: al pasarlo, el bin se reescala y olvida lo más viejo.
   static const topeMinutosBin = 600.0;
+
+  /// Calentamiento de la EWMA robusta: hasta juntar estos datos, media de Welford sin recorte.
+  static const calentamientoBase = Duration(minutes: 30);
+
+  /// Elección de apps con línea base: constante de la EWMA de consumo, tiempo seguido en el top para entrar, protección
+  /// de las ya elegidas (vista hace poco o con base larga) y ventaja en el ranking de las que ya tienen base.
+  static const tauSeleccionApps = Duration(minutes: 5);
+  static const admisionApp = Duration(minutes: 3);
+  static const protegidaVista = Duration(minutes: 30);
+  static const protegidaBaseMin = 60.0;
+  static const ventajaIncumbente = 1.5;
+
+  /// Cubos máximos por DDSketch horario (techo ~1 KB por hora y serie).
+  static const maxCubosSketch = 128;
 }

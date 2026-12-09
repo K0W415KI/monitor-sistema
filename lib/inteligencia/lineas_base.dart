@@ -40,26 +40,41 @@ class _Serie {
   _Serie(this.e);
 }
 
+/// App con línea base.
 class _App {
   double frac = 0;
   int fracN = 0;
+
+  /// Última muestra en la que estuvo (ms desde la época).
   int vista = 0;
 }
 
-/// Líneas base robustas por serie (EWMA con Huber y piso de σ), por contexto y franja (con shrinkage), DDSketch por
-/// hora (últimas 168) y estado «aprendiendo». Estado acotado y serializable (`guardar`/`cargar`).
-class LineasBase {
-  static const version = 1;
-  static const _msHora = 3600000;
-  static const _sistema = ['cpu', 'commit', 'memStall', 'potencia', 'temp', 'hardRate'];
+/// Consumo suavizado de una app presente en la muestra (para elegir las que tienen línea base).
+class _Candidata {
+  double cpu = 0, priv = 0, enTopSeg = 0;
+  int n = 0;
+}
 
-  /// Reloj para descartar al cargar los sketches de más de 168 h. Las franjas, el dt y las horas de los sketches salen
-  /// de la hora de cada muestra (reproducible al reprocesar lo grabado).
+/// Líneas base robustas por serie (EWMA con calentamiento, Huber y piso de σ), por contexto y franja (con shrinkage),
+/// DDSketch por hora (últimas 168) y estado «aprendiendo». Estado acotado y serializable (`guardar`/`cargar`).
+///
+/// Unidades (las de [valor]; `z` y `esperado` esperan x en las mismas): `cpu` y `app:<clave>:cpu` en % (la de la app sólo
+/// con la app activa: CPU > U.appActivaCpu; con la app quieta no es comparable), `commit` y `memStall` en puntos
+/// (fracción × 100), `potencia` en W, `temp` en °C, `hardRate` en fallos/s, `app:<clave>:priv` en MB.
+class LineasBase {
+  static const version = 2;
+  static const _msHora = 3600000;
+  static const _mb = 1 << 20;
+  static const sistema = ['cpu', 'commit', 'memStall', 'potencia', 'temp', 'hardRate'];
+
+  /// Reloj: tope para las horas de los sketches (una muestra con hora futura no los poda) y, al cargar, descarte de los
+  /// de más de 168 h. Las franjas y el dt salen de la hora de cada muestra (reproducible al reprocesar lo grabado).
   final DateTime Function() reloj;
   LineasBase({this.reloj = DateTime.now});
 
   final _series = <String, _Serie>{};
   final _apps = <String, _App>{};
+  final _candidatas = <String, _Candidata>{};
   final _congeladas = <String>{};
   final _minFranja = List<double>.filled(48, 0);
   double _segObs = 0;
@@ -69,6 +84,9 @@ class LineasBase {
   /// Nombres de las series con línea base.
   Iterable<String> get series => _series.keys;
 
+  /// Claves de las apps con línea base (como mucho U.appsConBase).
+  Iterable<String> get apps => _apps.keys;
+
   static double _piso(String serie) {
     if (serie.startsWith('app:')) return serie.endsWith(':priv') ? U.pisoSigma['priv']! : U.pisoSigma['cpu']!;
     return U.pisoSigma[serie] ?? U.pisoSigma['cpu']!;
@@ -76,8 +94,41 @@ class LineasBase {
 
   static String _sApp(String clave, String que) => 'app:$clave:$que';
 
-  _Serie _serie(String nombre) =>
-      _series.putIfAbsent(nombre, () => _Serie(EwmaRobusta(tau: U.tauBase, pisoSigma: _piso(nombre))..congelada = _congeladas.contains(nombre)));
+  static double? _fin(double? x) => x == null || !x.isFinite ? null : x;
+
+  /// Valor de [serie] en la muestra, en las unidades de la línea base; null si no hay dato (o la app no está activa,
+  /// para `app:<clave>:cpu`). Es la única conversión: la usan `agregar` y quien compare contra `z`/`esperado`.
+  static double? valor(String serie, Muestra m, Senales s) {
+    switch (serie) {
+      case 'cpu':
+        return _fin(m.cpu);
+      case 'commit':
+        final c = s.commitRatio;
+        return c == null ? null : _fin(c * 100);
+      case 'memStall':
+        return _fin(s.memStall * 100);
+      case 'potencia':
+        return _fin(m.potencia);
+      case 'temp':
+        return _fin(m.cpuTemp);
+      case 'hardRate':
+        return _fin(s.hardRate);
+    }
+    if (!serie.startsWith('app:')) return null;
+    final fin = serie.lastIndexOf(':');
+    if (fin <= 4) return null;
+    final clave = serie.substring(4, fin), que = serie.substring(fin + 1);
+    final a = m.apps.where((x) => x.clave == clave).firstOrNull;
+    if (a == null) return null;
+    if (que == 'cpu') return a.cpuPct.isFinite && a.cpuPct > U.appActivaCpu ? a.cpuPct : null;
+    if (que == 'priv') return a.privBytes / _mb;
+    return null;
+  }
+
+  _Serie _serie(String nombre) => _series.putIfAbsent(
+      nombre,
+      () => _Serie(EwmaRobusta(tau: U.tauBase, pisoSigma: _piso(nombre), calentamiento: U.calentamientoBase)
+        ..congelada = _congeladas.contains(nombre)));
 
   void agregar(Muestra m, Senales s) {
     final ult = _ultima;
@@ -94,77 +145,109 @@ class LineasBase {
     final f = franja(m.hora);
     _minFranja[f] += minutos;
     final bin = ContextoBase.de(m).indice * 48 + f;
+    // Una hora futura (reloj del lector adelantado) no entra a los sketches: podaría las 168 h buenas.
     final hora = m.hora.millisecondsSinceEpoch ~/ _msHora;
-    if (_horaMax == null || hora > _horaMax!) _horaMax = hora;
+    final conSketch = hora <= reloj().millisecondsSinceEpoch ~/ _msHora + 1;
+    if (conSketch && (_horaMax == null || hora > _horaMax!)) _horaMax = hora;
 
     void alimentar(String nombre, double? x) {
       if (x == null || !x.isFinite || _congeladas.contains(nombre)) return;
       final se = _serie(nombre);
-      final xr = se.e.recortar(x);
-      se.e.agregar(x, dt);
+      se.e.agregar(x, dt); // El recorte de Huber es sólo de la EWMA.
       final b = se.bins.putIfAbsent(bin, _Bin.new);
-      b.suma += xr * minutos;
+      b.suma += x * minutos; // El bin recibe el valor crudo: un contexto raro con valores altos se refleja enseguida.
       b.minutos += minutos;
       if (b.minutos > U.topeMinutosBin) {
         final k = U.topeMinutosBin / b.minutos;
         b.suma *= k;
         b.minutos = U.topeMinutosBin;
       }
-      _sketch(se, hora).agregar(x);
+      if (conSketch) _sketch(se, hora).agregar(x);
     }
 
-    final commit = s.commitRatio;
-    final valores = <String, double?>{
-      'cpu': m.cpu,
-      'commit': commit == null ? null : commit * 100,
-      'memStall': s.memStall * 100,
-      'potencia': m.potencia,
-      'temp': m.cpuTemp,
-      'hardRate': s.hardRate,
-    };
-    for (final n in _sistema) {
-      alimentar(n, valores[n]);
+    for (final n in sistema) {
+      alimentar(n, valor(n, m, s));
     }
 
     final vista = m.hora.millisecondsSinceEpoch;
-    for (final a in _elegirApps(m.apps, vista)) {
-      final ind = a.cpuPct > U.appActivaCpu ? 1.0 : 0.0;
+    _elegirApps(m.apps, dt, vista);
+    final aFrac = 1 - math.exp(-dt.inMicroseconds / U.tauBase.inMicroseconds);
+    for (final a in m.apps) {
+      final ap = _apps[a.clave];
+      if (ap == null) continue;
+      ap.vista = vista;
       final cpu = _sApp(a.clave, 'cpu');
-      final ap = _apps[a.clave]!..vista = vista;
       if (a.cpuPct.isFinite && !_congeladas.contains(cpu)) {
-        if (ap.fracN == 0) {
-          ap.frac = ind;
-        } else {
-          ap.frac += (1 - math.exp(-dt.inMicroseconds / U.tauBase.inMicroseconds)) * (ind - ap.frac);
-        }
+        final ind = a.cpuPct > U.appActivaCpu ? 1.0 : 0.0;
+        ap.frac = ap.fracN == 0 ? ind : ap.frac + aFrac * (ind - ap.frac);
         ap.fracN++;
-        if (ind > 0) alimentar(cpu, a.cpuPct);
       }
-      alimentar(_sApp(a.clave, 'priv'), a.privBytes / (1 << 20));
+      alimentar(cpu, valor(cpu, m, s));
+      final priv = _sApp(a.clave, 'priv');
+      alimentar(priv, valor(priv, m, s));
     }
   }
 
-  /// Las U.appsConBase de más consumo (alternando el ranking por CPU y por privados). Las que ya tienen línea base
-  /// se conservan; para hacer lugar se quita la que hace más que no está entre las elegidas.
-  List<App> _elegirApps(List<App> apps, int vista) {
-    double c(App a) => a.cpuPct.isFinite ? a.cpuPct : 0;
-    final porCpu = [...apps]..sort((a, b) => c(b).compareTo(c(a)) != 0 ? c(b).compareTo(c(a)) : b.privBytes.compareTo(a.privBytes));
-    final porPriv = [...apps]..sort((a, b) => b.privBytes != a.privBytes ? b.privBytes.compareTo(a.privBytes) : c(b).compareTo(c(a)));
-    final elegidas = <String, App>{};
-    for (var i = 0; i < apps.length && elegidas.length < U.appsConBase; i++) {
-      elegidas.putIfAbsent(porCpu[i].clave, () => porCpu[i]);
-      if (elegidas.length < U.appsConBase) elegidas.putIfAbsent(porPriv[i].clave, () => porPriv[i]);
+  /// Elige las apps con línea base (como mucho U.appsConBase) con histéresis: ranking por la EWMA de consumo (CPU y
+  /// privados, alternados) con ventaja para las que ya tienen base; con lugar libre entra enseguida; si no, una nueva
+  /// entra sólo tras U.admisionApp seguidos en el top y desplaza a una que no esté en el top: primero las no protegidas
+  /// (vistas hace más de U.protegidaVista y con menos de U.protegidaBaseMin de base), la vista hace más tiempo; si
+  /// todas están protegidas, igual la vista hace más tiempo.
+  void _elegirApps(List<App> apps, Duration dt, int vista) {
+    final seg = dt.inMicroseconds / 1e6;
+    final a = 1 - math.exp(-dt.inMicroseconds / U.tauSeleccionApps.inMicroseconds);
+    final presentes = <String>{};
+    for (final x in apps) {
+      presentes.add(x.clave);
+      final c = _candidatas.putIfAbsent(x.clave, _Candidata.new);
+      final cpu = x.cpuPct.isFinite ? x.cpuPct : 0.0, priv = x.privBytes / _mb;
+      if (c.n == 0) {
+        c.cpu = cpu;
+        c.priv = priv;
+      } else {
+        c.cpu += a * (cpu - c.cpu);
+        c.priv += a * (priv - c.priv);
+      }
+      c.n++;
     }
-    for (final k in elegidas.keys) {
+    _candidatas.removeWhere((k, _) => !presentes.contains(k)); // Acotado a las apps de la muestra.
+
+    double ventaja(String k) => _apps.containsKey(k) ? U.ventajaIncumbente : 1.0;
+    final claves = _candidatas.keys.toList();
+    double cpu(String k) => _candidatas[k]!.cpu * ventaja(k);
+    double priv(String k) => _candidatas[k]!.priv * ventaja(k);
+    // Empates: decide la otra medida.
+    final porCpu = [...claves]..sort((x, y) => cpu(y) != cpu(x) ? cpu(y).compareTo(cpu(x)) : priv(y).compareTo(priv(x)));
+    final porPriv = [...claves]..sort((x, y) => priv(y) != priv(x) ? priv(y).compareTo(priv(x)) : cpu(y).compareTo(cpu(x)));
+    final top = <String>{};
+    for (var i = 0; i < claves.length && top.length < U.appsConBase; i++) {
+      top.add(porCpu[i]);
+      if (top.length < U.appsConBase) top.add(porPriv[i]);
+    }
+    _candidatas.forEach((k, c) => c.enTopSeg = top.contains(k) ? c.enTopSeg + seg : 0);
+
+    for (final k in top) {
       if (_apps.containsKey(k)) continue;
       if (_apps.length >= U.appsConBase) {
-        final fuera = _apps.entries.where((e) => !elegidas.containsKey(e.key)).toList()..sort((a, b) => a.value.vista.compareTo(b.value.vista));
-        if (fuera.isEmpty) continue;
-        _olvidarApp(fuera.first.key);
+        if (_candidatas[k]!.enTopSeg < U.admisionApp.inSeconds) continue;
+        final v = _victima(top, vista);
+        if (v == null) continue;
+        _olvidarApp(v);
       }
       _apps[k] = _App()..vista = vista;
     }
-    return [for (final a in elegidas.values) if (_apps.containsKey(a.clave)) a];
+  }
+
+  String? _victima(Set<String> top, int vista) {
+    final fuera = _apps.entries.where((e) => !top.contains(e.key)).toList();
+    if (fuera.isEmpty) return null;
+    bool protegida(MapEntry<String, _App> e) =>
+        vista - e.value.vista < U.protegidaVista.inMilliseconds || (minutos(_sApp(e.key, 'priv')) ?? 0) >= U.protegidaBaseMin;
+    final libres = fuera.where((e) => !protegida(e)).toList();
+    final lista = libres.isEmpty ? fuera : libres;
+    double consumo(String k) => (_candidatas[k]?.cpu ?? 0) + (_candidatas[k]?.priv ?? 0);
+    lista.sort((x, y) => x.value.vista != y.value.vista ? x.value.vista.compareTo(y.value.vista) : consumo(x.key).compareTo(consumo(y.key)));
+    return lista.first.key;
   }
 
   void _olvidarApp(String clave) {
@@ -177,7 +260,7 @@ class LineasBase {
     if (se.horaActual != hora || se.actual == null) {
       _cerrarHora(se);
       se.horaActual = hora;
-      se.actual = DDSketch();
+      se.actual = DDSketch(maxCubos: U.maxCubosSketch);
       _podar(se);
     }
     return se.actual!;
@@ -200,10 +283,11 @@ class LineasBase {
   }
 
   /// Fusión de los sketches de las últimas [horas] horas; null si la serie no existe o no tiene datos.
+  /// Decodifica hasta 168 sketches: no llamarla en cada tick (sí al armar un informe o una vez por minuto).
   DDSketch? historia(String serie, {int horas = U.horasSketch}) {
     final se = _series[serie], max = _horaMax;
     if (se == null || max == null) return null;
-    final out = DDSketch();
+    final out = DDSketch(maxCubos: U.maxCubosSketch);
     se.horas.forEach((h, b) {
       if (h > max - horas) out.fusionar(DDSketch.deBytes(b));
     });
@@ -217,28 +301,41 @@ class LineasBase {
     return e == null || e.n == 0 ? null : e.media;
   }
 
+  /// Minutos de datos de la serie (null si no existe): una serie con pocos minutos es inmadura y no debería alertar.
+  double? minutos(String serie) {
+    final e = _series[serie]?.e;
+    return e == null ? null : e.segundos / 60;
+  }
+
+  /// Media cruda del bin de contexto y franja; null si no tiene datos.
+  double? mediaBin(String serie, ContextoBase c, int franja) {
+    final b = franja >= 0 && franja < 48 ? _series[serie]?.bins[c.indice * 48 + franja] : null;
+    return b == null || b.minutos <= 0 ? null : b.suma / b.minutos;
+  }
+
   /// Fracción del tiempo con la app activa (CPU > U.appActivaCpu); null si no tiene línea base.
   double? fraccionActiva(String clave) {
     final a = _apps[clave];
     return a == null || a.fracN == 0 ? null : a.frac;
   }
 
-  /// Valor esperado por contexto y franja: media_bin·n/(n + n₀) + media_global·n₀/(n + n₀), n en minutos.
+  /// Valor esperado por contexto y franja, en las unidades de [valor]:
+  /// media_bin·n/(n + n₀) + media_global·n₀/(n + n₀), n en minutos. Sin bin, la media global; null sin datos.
   double? esperado(String serie, ContextoBase c, int franja) {
     final se = _series[serie];
     if (se == null || se.e.n == 0) return null;
     final g = se.e.media;
-    final b = franja >= 0 && franja < 48 ? se.bins[c.indice * 48 + franja] : null;
-    if (b == null || b.minutos <= 0) return g;
+    final mb = mediaBin(serie, c, franja);
+    if (mb == null) return g;
     const n0 = U.shrinkN0;
-    final n = b.minutos;
-    return (b.suma / n) * n / (n + n0) + g * n0 / (n + n0);
+    final n = se.bins[c.indice * 48 + franja]!.minutos;
+    return mb * n / (n + n0) + g * n0 / (n + n0);
   }
 
-  /// Puntaje z de [x] contra la línea base global de la serie (0 sin datos).
+  /// Puntaje z de [x] (en las unidades de [valor]) contra la línea base global de la serie (0 sin datos).
   double z(String serie, double x) => _series[serie]?.e.z(x) ?? 0;
 
-  /// Congela (o descongela) la serie: mientras hay una alerta abierta no aprende. No se guarda.
+  /// Congela (o descongela) la serie: mientras hay una alerta abierta no aprende. Se guarda con el estado.
   void congelar(String serie, bool si) {
     si ? _congeladas.add(serie) : _congeladas.remove(serie);
     _series[serie]?.e.congelada = si;
@@ -256,26 +353,30 @@ class LineasBase {
   void _vaciar() {
     _series.clear();
     _apps.clear();
+    _candidatas.clear();
     _minFranja.fillRange(0, 48, 0);
     _segObs = 0;
     _ultima = null;
     _horaMax = null;
   }
 
-  /// Versión (1 byte) + JSON comprimido con zlib.
+  /// Versión (1 byte) + JSON comprimido con zlib. Serializa y comprime todo el estado (cientos de KB a pocos MB):
+  /// llamarla una vez por hora (y al cerrar), no en cada tick; la escritura a disco, fuera del isolate de la interfaz.
   Uint8List guardar() {
     final j = <String, Object?>{
       'seg': _segObs,
       'franjas': _minFranja,
       'ultima': _ultima?.millisecondsSinceEpoch,
       'horaMax': _horaMax,
+      'cong': _congeladas.toList(),
       'series': {
         for (final e in _series.entries)
           e.key: {
             'e': e.value.e.toJson(),
             'b': {for (final b in e.value.bins.entries) '${b.key}': [b.value.suma, b.value.minutos]},
             'h': {
-              for (final h in e.value.horas.entries) '${h.key}': base64Encode(h.value),
+              for (final h in e.value.horas.entries)
+                if (h.key != e.value.horaActual || e.value.actual == null) '${h.key}': base64Encode(h.value),
               if (e.value.actual != null) '${e.value.horaActual}': base64Encode(_actualConPrevia(e.value)),
             },
           },
@@ -300,19 +401,24 @@ class LineasBase {
     try {
       final j = jsonDecode(utf8.decode(ZLibCodec().decode(b.sublist(1)))) as Map<String, Object?>;
       double n(Object? x) => x is num && x.isFinite ? x.toDouble() : throw const FormatException('número');
-      final franjas = (j['franjas'] as List).map(n).toList();
+      double noNeg(Object? x) => n(x) >= 0 ? n(x) : throw const FormatException('negativo');
+      final franjas = (j['franjas'] as List).map(noNeg).toList();
       if (franjas.length != 48) throw const FormatException('franjas');
       final series = <String, _Serie>{};
+      final cong = {for (final c in j['cong'] as List) c as String};
       final limite = reloj().millisecondsSinceEpoch ~/ _msHora - U.horasSketch;
       (j['series'] as Map<String, Object?>).forEach((nombre, v) {
         final x = v as Map<String, Object?>;
-        final se = _Serie(EwmaRobusta.deJson((x['e'] as Map).cast<String, Object?>(), tau: U.tauBase, pisoSigma: _piso(nombre))
-          ..congelada = _congeladas.contains(nombre));
+        final se = _Serie(EwmaRobusta.deJson((x['e'] as Map).cast<String, Object?>(),
+            tau: U.tauBase, pisoSigma: _piso(nombre), calentamiento: U.calentamientoBase)
+          ..congelada = cong.contains(nombre) || _congeladas.contains(nombre));
         (x['b'] as Map<String, Object?>).forEach((k, p) {
-          final l = p as List;
-          se.bins[int.parse(k)] = _Bin()
+          final clave = int.parse(k), l = p as List;
+          final minutos = noNeg(l[1]);
+          if (clave < 0 || clave >= 8 * 48 || minutos > U.topeMinutosBin) throw const FormatException('bin');
+          se.bins[clave] = _Bin()
             ..suma = n(l[0])
-            ..minutos = n(l[1]);
+            ..minutos = minutos;
         });
         (x['h'] as Map<String, Object?>).forEach((k, s) {
           final h = int.parse(k);
@@ -333,10 +439,11 @@ class LineasBase {
       if (apps.length > U.appsConBase) throw const FormatException('apps');
       // Series de apps sin su app (estado inconsistente): se descartan.
       series.removeWhere((k, _) => k.startsWith('app:') && !apps.keys.any((a) => k == _sApp(a, 'cpu') || k == _sApp(a, 'priv')));
-      final seg = n(j['seg']);
+      final seg = noNeg(j['seg']);
       final ultima = j['ultima'] as int?;
       _series.addAll(series);
       _apps.addAll(apps);
+      _congeladas.addAll(cong);
       _minFranja.setAll(0, franjas);
       _segObs = seg;
       _ultima = ultima == null ? null : DateTime.fromMillisecondsSinceEpoch(ultima);

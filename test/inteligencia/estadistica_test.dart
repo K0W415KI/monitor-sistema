@@ -54,6 +54,24 @@ void main() {
       expect(e.z(double.nan), 0);
     });
 
+    test('calentamiento: Welford sin recorte hasta 30 min, después EWMA con Huber', () {
+      final e = EwmaRobusta(tau: tau, pisoSigma: 0.5)..agregar(0, dt);
+      for (var i = 0; i < 149; i++) {
+        e.agregar(100, dt);
+      }
+      // Media exacta de 150 muestras (sin recorte: la primera no fija la media).
+      expect(e.media, closeTo(100 * 149 / 150, 1e-9));
+      expect(e.calentando, isTrue);
+      expect(e.segundos, closeTo(300, 1e-9));
+      for (var i = 0; i < 800; i++) {
+        e.agregar(100, dt);
+      }
+      expect(e.calentando, isFalse);
+      final antes = e.media;
+      e.agregar(1e6, dt); // Ya con Huber: un pico no la mueve.
+      expect((e.media - antes).abs(), lessThan(1));
+    });
+
     test('toJson y deJson conservan el estado', () {
       final e = EwmaRobusta(tau: tau, pisoSigma: 0.5)
         ..agregar(10, dt)
@@ -61,6 +79,8 @@ void main() {
       final f = EwmaRobusta.deJson(e.toJson(), tau: tau, pisoSigma: 0.5);
       expect(f.media, e.media);
       expect(f.sigma, e.sigma);
+      expect(f.segundos, e.segundos);
+      expect(() => EwmaRobusta.deJson({'m': double.nan, 'v': 0, 'n': 1, 's': 0}, tau: tau, pisoSigma: 0.5), throwsFormatException);
     });
   });
 
@@ -68,6 +88,12 @@ void main() {
     test('reemplaza un pico aislado por la mediana', () {
       final v = <double>[5, 5, 5, 5, 500, 5, 5, 5, 5];
       expect(hampel(v), <double>[5, 5, 5, 5, 5, 5, 5, 5, 5]);
+    });
+
+    test('con piso de MAD, un escalón chico en una serie constante queda', () {
+      final v = <double>[5, 5, 5, 6, 5, 5, 5];
+      expect(hampel(v)[3], 5);
+      expect(hampel(v, pisoMad: 0.5), v);
     });
 
     test('deja una rampa igual', () {
@@ -98,6 +124,19 @@ void main() {
       for (final q in [0.0, 0.1, 0.5, 0.9, 1.0]) {
         expect(a.cuantil(q), u.cuantil(q));
       }
+    });
+
+    test('tope de cubos: junta los más bajos y la cola alta conserva el error', () {
+      final s = DDSketch(maxCubos: 64);
+      for (var i = 1; i <= 1000; i++) {
+        s.agregar(i.toDouble());
+      }
+      expect(s.cubos, lessThanOrEqualTo(64));
+      expect(s.n, 1000);
+      expect((s.cuantil(0.99) - 990).abs() / 990, lessThanOrEqualTo(0.02));
+      final t = DDSketch.deBytes(s.aBytes());
+      expect(t.maxCubos, 64);
+      expect(t.cuantil(0.9), s.cuantil(0.9));
     });
 
     test('deBytes(aBytes()) es igual, con ceros y sin NaN', () {
