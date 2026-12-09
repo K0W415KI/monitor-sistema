@@ -1,7 +1,11 @@
 import 'dart:math' as math;
 
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:monitor_sistema/formato.dart';
+import 'package:monitor_sistema/historial/almacen.dart';
+import 'package:monitor_sistema/historial/apps_guardadas.dart';
 import 'package:monitor_sistema/incidentes.dart';
 import 'package:monitor_sistema/inteligencia/cargas_conocidas.dart';
 import 'package:monitor_sistema/inteligencia/culpables.dart';
@@ -17,13 +21,13 @@ const _mb = 1 << 20;
 const _gb = 1 << 30;
 const _paso = Duration(seconds: 2);
 
-App _app(String n, {double cpu = 0, int mb = 200, double duros = 0, bool pp = false, String? padre, int procesos = 1}) => App(
+App _app(String n, {double cpu = 0, int mb = 200, int? wsMb, double duros = 0, bool pp = false, String? padre, int procesos = 1}) => App(
       clave: '${n.toLowerCase()}|00000000',
       nombre: n,
       padre: padre,
       procesos: procesos,
       privBytes: mb * _mb,
-      wsPrivBytes: mb * _mb,
+      wsPrivBytes: (wsMb ?? mb) * _mb,
       cpuPct: cpu,
       fallosDurosSeg: duros,
       fallosBlandosSeg: 0,
@@ -32,8 +36,9 @@ App _app(String n, {double cpu = 0, int mb = 200, double duros = 0, bool pp = fa
       primerPlano: pp,
     );
 
-Muestra _m(DateTime t, List<App> apps, {double? cpu, double ramPct = 60}) {
+Muestra _m(DateTime t, List<App> apps, {double? cpu, double ramPct = 60, double commit = 0.33}) {
   final m = mapaMuestra(cpu: cpu ?? apps.fold<double>(0, (s, a) => s + a.cpuPct), hora: t, ramPct: ramPct);
+  m['com'] = [(24 * _gb * commit).round(), 24 * _gb];
   m['apps'] = [for (final a in apps) a.toList()];
   m['ctx'] = {'activo': true, 'pantallaCompleta': false};
   return Muestra.desde(m);
@@ -47,9 +52,9 @@ class _Escena {
   DateTime t = DateTime(2026, 12, 10, 10);
   Muestra? ultima;
 
-  void tick(List<App> apps, {double? cpu, double ramPct = 60, Duration paso = _paso}) {
+  void tick(List<App> apps, {double? cpu, double ramPct = 60, double commit = 0.33, Duration paso = _paso}) {
     t = t.add(paso);
-    final m = ultima = _m(t, apps, cpu: cpu, ramPct: ramPct);
+    final m = ultima = _m(t, apps, cpu: cpu, ramPct: ramPct, commit: commit);
     final s = calc.calcular(m);
     d.agregar(m, s, lb);
     lb.agregar(m, s);
@@ -81,6 +86,13 @@ void main() {
       expect(cargaConocida(_app('SearchIndexer')), Tx.cargaIndexacion);
       expect(cargaConocida(_app('msbuild')), Tx.cargaCompilacion);
       expect(cargaConocida(_app('node', padre: 'msbuild')), Tx.cargaCompilacion);
+      expect(cargaConocida(_app('java', padre: 'gradle')), Tx.cargaCompilacion);
+      expect(cargaConocida(_app('java')), isNull);
+      expect(cargaConocida(_app('dart', padre: 'Code')), Tx.cargaCompilacion);
+      expect(cargaConocida(_app('dartaotruntime', padre: 'dart')), Tx.cargaCompilacion);
+      expect(cargaConocida(_app('dart')), isNull);
+      expect(cargaConocida(_app('dart', padre: 'explorer')), isNull);
+      expect(cargaConocida(_app('wuauserv')), isNull); // servicio dentro de svchost: nunca es la imagen
       expect(cargaConocida(_app('node')), isNull);
       expect(cargaConocida(_app('chrome')), isNull);
       expect(nuncaCulpable(_app('Memory Compression')), isTrue);
@@ -91,6 +103,7 @@ void main() {
       expect(nombreVisible('msedge'), 'Microsoft Edge');
       expect(nombreVisible('Code'), 'Visual Studio Code');
       expect(nombreVisible('rara'), 'rara');
+      expect(Tx.cargaDefender, contains(nombreVisible('MsMpEng'))); // «Microsoft Defender» en los dos
     });
   });
 
@@ -197,8 +210,12 @@ void main() {
         final a = e.d.atribuir(TipoIncidente.cpu, e.t);
         expect(a.cuota, closeTo(0.4, 0.01));
         if (pp) {
+          // Sin anomalía en su propia base (z = 0, como mientras aprende): no es causa ni se reparte; va primera.
           expect(a.app, isNull, reason: 'primer plano');
-          expect(a.repartida, isTrue);
+          expect(a.repartida, isFalse);
+          expect(a.causa(TipoIncidente.cpu), isNull);
+          expect(a.involucrados.first.app, 'juego');
+          expect(a.involucrados.first.papel, Papel.estable);
         } else {
           expect(a.app, 'juego');
           expect(a.confianza, Confianza.media);
@@ -334,6 +351,204 @@ void main() {
         medianas.add(tiempos[tiempos.length ~/ 2]);
       }
       expect(medianas.reduce(math.min), lessThan(400));
+    });
+  });
+
+  group('evidencia (ronda 1)', () {
+    test('privados quietos y una app que sube 10 MB (ruido bajo el piso de σ): repartida', () {
+      final e = _Escena();
+      for (var i = 0; i <= 150; i++) {
+        e.tick([_app('chrome', mb: 2000 + (i * 10 ~/ 150)), _app('Code', mb: 1500), _app('ms-teams', mb: 900)], ramPct: 90);
+      }
+      final a = e.d.atribuir(TipoIncidente.memoria, e.t);
+      expect(a.app, isNull);
+      expect(a.repartida, isTrue);
+    });
+
+    test('Chrome +2 GB y Memory Compression +1,5 GB: las del sistema no entran en las sumas, Chrome es causa', () {
+      final e = _Escena();
+      for (var i = 0; i <= 300; i++) {
+        e.tick([
+          _app('chrome', cpu: 5, mb: 4096 + 2048 * i ~/ 300),
+          _app('Memory Compression', mb: 1024 + 1536 * i ~/ 300),
+          _app('Code', cpu: 2, mb: 1200),
+          _app('ms-teams', cpu: 1, mb: 800),
+        ], ramPct: 92);
+      }
+      final a = e.d.atribuir(TipoIncidente.memoria, e.t.subtract(const Duration(minutes: 5)));
+      expect(a.app, 'Chrome');
+      expect(a.repartida, isFalse);
+      expect(a.cuota, closeTo(6144 / (6144 + 1200 + 800), 0.01));
+    });
+
+    test('tormenta de interrupciones (CPU 95 %, apps 25 %): la cuota es contra el total y no hay causa', () {
+      final e = _Escena();
+      for (var i = 0; i < 20; i++) {
+        e.tick([_app('chrome', cpu: 15), _app('Code', cpu: 6), _app('ms-teams', cpu: 4)], cpu: 95);
+      }
+      final a = e.d.atribuir(TipoIncidente.cpu, e.t);
+      expect(a.cuota, closeTo(15 / 95, 0.01));
+      expect(a.app, isNull);
+      expect(a.repartida, isTrue);
+      expect(a.confianza, isNot(Confianza.alta));
+    });
+
+    test('calor con la CPU al 30 %: no se culpa a ninguna app («base del sistema»)', () {
+      final e = _Escena();
+      for (var i = 0; i < 20; i++) {
+        e.tick([_app('chrome', cpu: 25), _app('Code', cpu: 5)], cpu: 30);
+      }
+      final a = e.d.atribuir(TipoIncidente.temperatura, e.t);
+      expect(a.app, isNull);
+      expect(a.repartida, isTrue);
+      expect(a.motivo, Tx.baseDelSistema);
+      expect(e.d.atribuir(TipoIncidente.cpu, e.t).app, 'Chrome'); // la misma CPU sí explica un incidente de CPU
+    });
+
+    test('MsMpEng con el 12 % de la CPU: no alcanza para «esperado», es carga repartida', () {
+      final e = _Escena();
+      for (var i = 0; i < 20; i++) {
+        e.tick([_app('MsMpEng', cpu: 12), for (final n in ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']) _app(n, cpu: 11)]);
+      }
+      final a = e.d.atribuir(TipoIncidente.cpu, e.t);
+      expect(a.cuota, closeTo(0.12, 0.01));
+      expect(a.esperado, isNull);
+      expect(a.repartida, isTrue);
+    });
+
+    test('«Parte de la CPU» es la cuota del tick, coherente con el consumo y el contrafactual', () {
+      final e = _Escena();
+      for (var i = 0; i < 3; i++) {
+        e.tick([_app('chrome', cpu: 60), _app('Code', cpu: 20)], cpu: 80);
+      }
+      final a = e.d.atribuir(TipoIncidente.cpu, e.t);
+      final c = a.causa(TipoIncidente.cpu)!;
+      expect(c.consumo, pct(60));
+      expect(c.explicacion, contains((Tx.parteDeLaCpu, pct(75)))); // 60 / 80, aunque la EWMA todavía no llegó
+      expect(c.explicacion, contains((Tx.sinAppCpu('Chrome'), Tx.aproximado(pct(20)))));
+    });
+
+    test('contrafactual de memoria: commit contra el límite de commit; RAM con lo residente (mín. privados, working set)', () {
+      final e = _Escena();
+      for (var i = 0; i <= 300; i++) {
+        e.tick([_app('chrome', mb: 4096 + 2048 * i ~/ 300, wsMb: 3072), _app('Code', mb: 1000)], ramPct: 80, commit: 0.9);
+      }
+      final m = e.ultima!;
+      final desde = e.t.subtract(const Duration(minutes: 5));
+      final commit = e.d.atribuir(TipoIncidente.memoria, desde, commit: true);
+      expect(commit.contrafactual, closeTo((m.comUsada - 6144 * _mb) / m.comTotal * 100, 0.01));
+      expect(commit.causa(TipoIncidente.memoria, commit: true)!.explicacion.map((x) => x.$1), contains(Tx.sinAppCommit('Chrome')));
+      final ram = e.d.atribuir(TipoIncidente.memoria, desde);
+      expect(ram.contrafactual, closeTo((m.ramUsada - 3072 * _mb) / m.ramTotal * 100, 0.01));
+    });
+
+    test('motor aprendiendo: la app en primer plano sin anomalía va primera, sin causa ni «carga repartida»', () {
+      var t = DateTime(2026, 12, 10, 10);
+      final mo = MotorInteligente(reloj: () => t);
+      var ult = const <Incidente>[];
+      for (var i = 0; i < 90; i++) {
+        t = t.add(_paso);
+        ult = mo.actualizar(_m(t, [_app('juego', cpu: 60, pp: true), _app('Code', cpu: 20), _app('ms-teams', cpu: 17)], cpu: 97));
+      }
+      final i = ult.firstWhere((x) => x.id == 'cpu:');
+      expect(i.causa, isNull);
+      expect(i.cargaRepartida, isFalse);
+      expect(i.involucrados.first.app, 'juego');
+      expect(i.involucrados.first.papel, Papel.estable);
+    });
+  });
+
+  group('reproducción', () {
+    /// Lector simulado: 14 apps (más que las que se guardan por tick), Chrome crece, Teams termina a mitad, el juego en
+    /// primer plano, un `node` hijo de `msbuild` que compila y CPU que varía.
+    List<Map<String, Object?>> grabacion() {
+      final r = math.Random(11);
+      var t = DateTime(2026, 12, 10, 10, 0, 1);
+      final out = <Map<String, Object?>>[];
+      for (var i = 0; i < 420; i++) {
+        t = t.add(_paso);
+        final apps = <App>[
+          _app('chrome', cpu: 30 + r.nextDouble() * 20, mb: 3000 + i * 5 + r.nextInt(3), wsMb: 2000 + i * 2, procesos: 12),
+          _app('juego', cpu: 10 + r.nextDouble() * 5, mb: 1500, pp: true),
+          if (i < 200) _app('ms-teams', cpu: r.nextDouble() * 2, mb: 900, duros: 600 + r.nextDouble() * 50, procesos: 6),
+          _app('node', cpu: 8 + r.nextDouble() * 4, mb: 400 + r.nextInt(40), padre: 'msbuild'),
+          for (var k = 0; k < 10; k++) _app('app$k', cpu: r.nextDouble() * 3, mb: 100 + 30 * k + r.nextInt(5)),
+          _app('System', cpu: 1, mb: 1),
+        ];
+        final m = mapaMuestra(cpu: 92 + r.nextDouble() * 6, hora: t, ramPct: 91);
+        m['apps'] = [for (final a in apps) a.toList()];
+        if (i == 200) m['appsFin'] = ['ms-teams|00000000'];
+        m['ctx'] = {'activo': true, 'pantallaCompleta': false};
+        out.add(m);
+      }
+      return out;
+    }
+
+    String firma(List<Incidente> l) => [
+          for (final i in l)
+            [
+              i.id, i.nivel, i.dato, i.confianza, i.cargaRepartida, i.causa?.app, i.causa?.consumo, i.causa?.explicacion,
+              [for (final x in i.involucrados) (x.app, x.consumo, x.papel)],
+            ].join('|'),
+        ].join('\n');
+
+    test('el motor da la misma atribución en vivo y reprocesando lo que guardó el historial', () {
+      final mapas = grabacion();
+      final dir = Directory.systemTemp.createTempSync('culpables_replay_');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      var reloj = DateTime(2026, 12, 10, 10);
+      final almacen = Almacen(dir, reloj: () => reloj);
+      final vivo = MotorInteligente(reloj: () => reloj);
+      final enVivo = <String>[];
+      for (final mm in mapas) {
+        final m = Muestra.desde(mm);
+        reloj = m.hora;
+        almacen.agregar(mm);
+        enVivo.add(firma(vivo.actualizar(m)));
+      }
+      almacen.cerrar();
+
+      final ticks = reproducirCrudo(File('${dir.path}${Platform.pathSeparator}crudo${Platform.pathSeparator}2026-12-10.seg'));
+      expect(ticks, hasLength(mapas.length));
+      final repro = MotorInteligente(reloj: () => reloj, appsReproducidas: true);
+      final reproducido = <String>[];
+      for (var i = 0; i < mapas.length; i++) {
+        final m = Muestra.desde(mapas[i]);
+        expect(ticks[i].t, m.hora);
+        reloj = m.hora;
+        reproducido.add(firma(repro.actualizar(m.conApps(ticks[i].apps))));
+      }
+      expect(enVivo.last, contains('cpu:'));
+      expect(enVivo.last, contains('Chrome')); // hay atribución que comparar
+      for (var i = 0; i < mapas.length; i++) {
+        expect(reproducido[i], enVivo[i], reason: 'tick $i');
+      }
+    });
+
+    test('la vista reproducida trae primer plano, padre, working set de la instantánea y saca a la que terminó', () {
+      final mapas = grabacion();
+      final dir = Directory.systemTemp.createTempSync('culpables_vista_');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final almacen = Almacen(dir, reloj: () => DateTime(2026, 12, 10, 11));
+      final vivo = AppsComoGuardadas();
+      final enVivo = <List<App>>[];
+      for (final mm in mapas) {
+        almacen.agregar(mm);
+        enVivo.add(vivo.aplicar(Muestra.desde(mm)).apps);
+      }
+      almacen.cerrar();
+      final ticks = reproducirCrudo(File('${dir.path}${Platform.pathSeparator}crudo${Platform.pathSeparator}2026-12-10.seg'));
+      String f(List<App> l) => [
+            for (final a in l) '${a.clave} ${a.nombre} ${a.padre} ${a.cpuPct} ${a.privBytes} ${a.wsPrivBytes} ${a.fallosDurosSeg} ${a.ioBytesSeg} ${a.primerPlano}'
+          ].join(';');
+      for (var i = 0; i < mapas.length; i++) {
+        expect(f(ticks[i].apps), f(enVivo[i]), reason: 'tick $i');
+      }
+      final ultimo = ticks.last.apps;
+      expect(ultimo.firstWhere((a) => a.nombre == 'juego').primerPlano, isTrue);
+      expect(ultimo.firstWhere((a) => a.nombre == 'node').padre, 'msbuild');
+      expect(ultimo.any((a) => a.nombre == 'ms-teams'), isFalse);
+      expect(ultimo.firstWhere((a) => a.nombre == 'chrome').wsPrivBytes, lessThan(ultimo.firstWhere((a) => a.nombre == 'chrome').privBytes));
     });
   });
 }

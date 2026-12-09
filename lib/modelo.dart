@@ -146,6 +146,9 @@ class Muestra {
   final double cpuMaxNucleo;
   final int nucleosSaturados;
   final List<App> apps;
+
+  /// Claves de las apps cuyo último proceso terminó en este tick (del lector, `appsFin`).
+  final List<String> appsFin;
   final List<EventoProc> eventos;
   final Contexto ctx;
   final Presion presion;
@@ -190,10 +193,58 @@ class Muestra {
     required this.cpuMaxNucleo,
     required this.nucleosSaturados,
     required this.apps,
+    this.appsFin = const [],
     required this.eventos,
     required this.ctx,
     required this.presion,
   });
+
+  /// La misma muestra con otras apps (la vista que guarda el historial, para que el motor dé lo mismo al reprocesar).
+  Muestra conApps(List<App> otras, {List<String> fin = const []}) => Muestra._(
+        hora: hora,
+        remoto: remoto,
+        cpu: cpu,
+        logicos: logicos,
+        nucleosLogicos: nucleosLogicos,
+        ramUsada: ramUsada,
+        ramTotal: ramTotal,
+        comUsada: comUsada,
+        comTotal: comTotal,
+        wsl: wsl,
+        topCpu: topCpu,
+        topMem: topMem,
+        enchufada: enchufada,
+        batPct: batPct,
+        batSeg: batSeg,
+        discos: discos,
+        hwOk: hwOk,
+        cpuTemp: cpuTemp,
+        fuenteTemp: fuenteTemp,
+        potencia: potencia,
+        nucleos: nucleos,
+        gpus: gpus,
+        batDesgaste: batDesgaste,
+        batWh: batWh,
+        batTasaCarga: batTasaCarga,
+        batTasaDescarga: batTasaDescarga,
+        batDisenoWh: batDisenoWh,
+        batCiclos: batCiclos,
+        limiteRend: limiteRend,
+        limiteFlags: limiteFlags,
+        mhzEfectivo: mhzEfectivo,
+        hardRate: hardRate,
+        softRate: softRate,
+        cola: cola,
+        zonaTermica: zonaTermica,
+        comprimidaBytes: comprimidaBytes,
+        cpuMaxNucleo: cpuMaxNucleo,
+        nucleosSaturados: nucleosSaturados,
+        apps: otras,
+        appsFin: fin,
+        eventos: eventos,
+        ctx: ctx,
+        presion: presion,
+      );
 
   double get ramPct => ramTotal == 0 ? 0 : ramUsada / ramTotal * 100;
   bool get tieneBateria => batPct != 255;
@@ -321,6 +372,7 @@ class Muestra {
       cpuMaxNucleo: maxNucleo,
       nucleosSaturados: saturados,
       apps: [for (final x in (m['apps'] as List? ?? const []).cast<List>()) App.fromList(x)],
+      appsFin: [for (final x in (m['appsFin'] as List? ?? const [])) if (x is String) x],
       eventos: [for (final x in (m['eventos'] as List? ?? const []).cast<List>()) EventoProc.fromList(x)],
       ctx: Contexto(activo: ctx['activo'] != false, pantallaCompleta: ctx['pantallaCompleta'] == true, appPrimerPlano: ctx['app'] as String?),
       presion: Presion.values.asNameMap()[sen['presion']] ?? Presion.normal,

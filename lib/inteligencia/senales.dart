@@ -107,23 +107,29 @@ class CalculadorSenales {
   }
 
   /// Working set privado en baja (último < primero de la ventana) con fallos blandos del último tick sobre su mediana.
+  /// Una sola pasada por la ventana, agrupando por clave (antes era apps × ventana × apps).
   static Set<String> _churn(List<Muestra> v) {
     if (v.length < 2) return {};
     final ult = {for (final a in v.last.apps) a.clave: a};
+    final primerWs = <String, int>{}, ultimoWs = <String, int>{}, cuantos = <String, int>{};
+    final blandos = <String, List<double>>{};
+    for (final x in v) {
+      for (final b in x.apps) {
+        final k = b.clave;
+        if (!ult.containsKey(k)) continue;
+        primerWs.putIfAbsent(k, () => b.wsPrivBytes);
+        ultimoWs[k] = b.wsPrivBytes;
+        cuantos[k] = (cuantos[k] ?? 0) + 1;
+        if (b.fallosBlandosSeg.isFinite) (blandos[k] ??= []).add(b.fallosBlandosSeg);
+      }
+    }
     final out = <String>{};
     for (final a in ult.values) {
-      final ws = <int>[], blandos = <double>[];
-      for (final x in v) {
-        for (final b in x.apps) {
-          if (b.clave == a.clave) {
-            ws.add(b.wsPrivBytes);
-            if (b.fallosBlandosSeg.isFinite) blandos.add(b.fallosBlandosSeg);
-          }
-        }
-      }
-      if (ws.length < 2) continue;
-      if (blandos.isEmpty || !a.fallosBlandosSeg.isFinite) continue;
-      if (ws.last < ws.first && a.fallosBlandosSeg > mediana(blandos)) out.add(a.clave);
+      final k = a.clave;
+      if ((cuantos[k] ?? 0) < 2) continue;
+      final bl = blandos[k];
+      if (bl == null || bl.isEmpty || !a.fallosBlandosSeg.isFinite) continue;
+      if (ultimoWs[k]! < primerWs[k]! && a.fallosBlandosSeg > mediana(bl)) out.add(k);
     }
     return out;
   }

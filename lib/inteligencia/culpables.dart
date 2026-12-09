@@ -4,8 +4,9 @@
 // cruces de la base + 2σ (adelanto) y apps en aumento. Al pedir la atribución de un incidente: la app con más cuota,
 // su contrafactual, el adelanto y la confianza; con evidencia débil, «carga repartida» sin nombrar a nadie.
 //
-// Sólo usa de la muestra la hora y, de cada app, lo que el historial crudo guarda (CPU, privados, fallos duros), salvo
-// el nombre, los procesos, el padre y el primer plano, que el lector informa en vivo.
+// El motor le pasa las apps tal como las guarda el historial crudo (`AppsComoGuardadas`): CPU, privados, fallos duros
+// y E/S cuantizados, working set de la última instantánea, nombre de la clave, padre del diccionario y primer plano
+// del tick. Así reprocesar lo grabado da la misma atribución. Los procesos sólo se muestran.
 import 'dart:math' as math;
 
 import '../formato.dart';
@@ -31,14 +32,14 @@ int? _recurso(TipoIncidente t) => switch (t) {
 
 /// Resultado de atribuir un incidente: la causa (o «carga repartida», o una carga esperada) y los involucrados.
 class Atribucion {
-  /// Nombre visible de la causa; null si no se nombra a nadie (repartida, esperada o sin datos).
+  /// Nombre visible de la causa; null si no se nombra a nadie (repartida, esperada, primer plano o sin datos).
   final String? app;
   final int procesos;
 
   /// Cuota de la app candidata en el recurso (0–1) y su aumento (puntos de CPU o bytes de privados).
   final double cuota, aumento;
 
-  /// Cómo estaría el recurso sin la app: % de CPU o % de RAM en uso.
+  /// Cómo estaría el recurso sin la app: % de CPU, de RAM en uso o de memoria comprometida.
   final double? contrafactual;
 
   /// Cuánto antes que el sistema pasó la app su base + 2σ (2–6 ticks); null si no hay.
@@ -48,10 +49,13 @@ class Atribucion {
 
   /// Nombre de la carga conocida que encabeza el consumo (se muestra «esperado: …»).
   final String? esperado;
+
+  /// Aclaración para el dato cuando no se culpa a ninguna app por algo del sistema («base del sistema»).
+  final String? motivo;
   final List<Involucrado> involucrados;
 
-  /// Consumo actual de la candidata (% de CPU o bytes de privados), su parte del aumento (memoria) o de la CPU, y la
-  /// ventana sobre la que se midió el aumento.
+  /// Consumo actual de la candidata (% de CPU o bytes de privados), su parte del aumento (memoria) o de la CPU en este
+  /// tick, y la ventana sobre la que se midió el aumento.
   final double consumo, parte;
   final Duration ventana;
 
@@ -65,6 +69,7 @@ class Atribucion {
     this.confianza = Confianza.baja,
     this.repartida = false,
     this.esperado,
+    this.motivo,
     this.involucrados = const [],
     this.consumo = 0,
     this.parte = 0,
@@ -75,7 +80,7 @@ class Atribucion {
   static const vacia = Atribucion();
 
   /// Causa con la explicación en filas; null si no se nombra a nadie.
-  Causa? causa(TipoIncidente t) {
+  Causa? causa(TipoIncidente t, {bool commit = false}) {
     final a = app;
     if (a == null) return null;
     final memoria = _recurso(t) == _mem;
@@ -84,7 +89,7 @@ class Atribucion {
       if (memoria) ...[
         if (aumento > 0) (Tx.aumento, Tx.aumentoEn(gb(aumento), minutos)),
         (Tx.parteDelAumento, pct(parte * 100)),
-        if (contrafactual != null) (Tx.sinApp(a), Tx.aproximado(pct(contrafactual!))),
+        if (contrafactual != null) (commit ? Tx.sinAppCommit(a) : Tx.sinApp(a), Tx.aproximado(pct(contrafactual!))),
       ] else ...[
         (Tx.parteDeLaCpu, pct(parte * 100)),
         if (aumento >= 1) (Tx.aumento, Tx.aumentoEn(pct(aumento), minutos)),
@@ -101,12 +106,6 @@ class _Estado {
   final String clave;
   final int privInicial;
   App _app;
-  DateTime visto;
-
-  /// Lo que depende sólo del nombre (y del padre): se calcula al cambiar, no en cada tick.
-  final bool nunca;
-  final String visible;
-  String? carga;
   int priv;
   double cpu = 0, cpuSuave = 0;
   final puntaje = [0.0, 0.0];
@@ -117,9 +116,17 @@ class _Estado {
   final cruce = <DateTime?>[null, null];
   final adelanto = <Duration?>[null, null];
 
+  /// R_i = S / L_i en la ventana (> 1: espera páginas más de lo que computa).
+  double r = 0;
+
+  /// Lo que depende sólo del nombre y del padre: se calcula al cambiar, no en cada tick.
+  final bool nunca;
+  final String visible;
+  String? carga;
+
   /// Nombres de sus series en LineasBase (se arman una sola vez).
   final String serieCpu, seriePriv;
-  _Estado(this.clave, App a, this.visto)
+  _Estado(this.clave, App a)
       : _app = a,
         priv = a.privBytes,
         privInicial = a.privBytes,
@@ -136,7 +143,7 @@ class _Estado {
   }
 }
 
-/// Instantánea por minuto: privados y CPU suavizada de cada app (con arrastre de las que no vinieron en el tick).
+/// Instantánea por minuto: privados y CPU suavizada de cada app.
 class _Foto {
   final DateTime t;
   final Map<String, (int, double)> v;
@@ -157,8 +164,16 @@ class DetectorCulpables {
   final _miembros = [<String>[], <String>[]];
   final _cruceSistema = <DateTime?>[null, null];
   final _causaPrevia = <String?>[null, null];
+
+  /// Ventana de R_i: por tick, (CPU en s, fallos duros) de cada app; y las sumas.
+  final _ventanaR = <Map<String, (double, double)>>[];
+  final _sumaCpuSeg = <String, double>{}, _sumaDuros = <String, double>{};
   Muestra? _m;
-  Senales? _s;
+  DateTime? _anterior;
+
+  /// z de la CPU total sobre su base antes de esta muestra (0 sin base madura) y si la base está madura.
+  double _zCpu = 0;
+  bool _cpuMadura = false;
   Set<String> _enAumento = const {};
 
   /// Claves de las apps con z ≥ U.zAumento en CPU o privados sobre su propia base (base madura).
@@ -168,41 +183,39 @@ class DetectorCulpables {
 
   void agregar(Muestra m, Senales s, LineasBase b) {
     final t = m.hora;
+    final ant = _anterior;
+    _anterior = t;
     _m = m;
-    _s = s;
+    final presentes = <String>{};
     for (final a in m.apps) {
-      final e = _apps.putIfAbsent(a.clave, () => _Estado(a.clave, a, t));
+      presentes.add(a.clave);
+      final e = _apps.putIfAbsent(a.clave, () => _Estado(a.clave, a));
       e.app = a;
-      e.visto = t;
       e.priv = a.privBytes;
-      e.cpu = -1; // marca de presente; se completa abajo
+      e.cpu = _fin(a.cpuPct);
+      e.cpuSuave += U.alfaPuntaje * (e.cpu - e.cpuSuave);
     }
-    _apps.removeWhere((_, e) => e.cpu >= 0 && (t.difference(e.visto) > U.olvidoApp || e.visto.isAfter(t)));
+    // La vista de apps ya arrastra lo que corresponde: la que no viene, terminó o salió de la instantánea.
+    _apps.removeWhere((k, _) => !presentes.contains(k));
     for (final l in _miembros) {
       l.removeWhere((c) => !_apps.containsKey(c));
     }
-    for (final e in _apps.values) {
-      e.cpu = e.cpu < 0 ? _fin(e.app.cpuPct) : 0;
-      e.cpuSuave += U.alfaPuntaje * (e.cpu - e.cpuSuave);
-    }
 
-    // Instantánea por minuto (y nueva si el reloj volvió atrás).
-    if (_fotos.isEmpty || t.difference(_fotos.last.t) >= const Duration(minutes: 1) || t.isBefore(_fotos.last.t)) {
-      if (_fotos.isNotEmpty && t.isBefore(_fotos.last.t)) _fotos.clear();
+    if (_fotos.isNotEmpty && t.isBefore(_fotos.last.t)) _fotos.clear();
+    if (_fotos.isEmpty || t.difference(_fotos.last.t) >= const Duration(minutes: 1)) {
       _fotos.add(_Foto(t, {for (final e in _apps.values) e.clave: (e.priv, e.cpuSuave)}));
       while (_fotos.length > 1 && t.difference(_fotos.first.t) > U.ventanaAumentoMax) {
         _fotos.removeAt(0);
       }
     }
 
+    _ventana(m, ant);
+
     // Puntajes crudos y EWMA.
-    var sumaCpu = 0.0;
-    for (final e in _apps.values) {
-      sumaCpu += e.cpu;
-    }
+    final denom = _denominadorCpu(m);
     final mem = _candidatosMemoria(t.subtract(U.ventanaAumento));
     for (final e in _apps.values) {
-      final rc = sumaCpu > 0 ? e.cpu / sumaCpu : 0.0;
+      final rc = denom > 0 && !e.nunca ? e.cpu / denom : 0.0;
       final rm = mem[e.clave]?.cuota ?? 0.0;
       e.puntaje[_cpu] += U.alfaPuntaje * (rc - e.puntaje[_cpu]);
       e.puntaje[_mem] += U.alfaPuntaje * (rm - e.puntaje[_mem]);
@@ -210,6 +223,50 @@ class DetectorCulpables {
     _topK(_cpu);
     _topK(_mem);
     _cruces(m, s, b);
+  }
+
+  /// CPU total contra la que se mide la cuota: la suma de las apps (sin las del sistema) o la total de la máquina, la
+  /// mayor (una tormenta de interrupciones no cuenta para nadie).
+  double _denominadorCpu(Muestra m) {
+    var suma = 0.0;
+    for (final e in _apps.values) {
+      if (!e.nunca) suma += e.cpu;
+    }
+    return math.max(suma, m.cpu.isFinite ? m.cpu : 0);
+  }
+
+  /// R_i = S / L_i, con L_i = Σ CPU_i / Σ fallos duros_i en la ventana de U.ventanaSenales ticks (CPU en s a partir del
+  /// % guardado, el intervalo real y los procesadores lógicos).
+  void _ventana(Muestra m, DateTime? ant) {
+    final dtCrudo = ant == null ? U.intervaloDefecto : m.hora.difference(ant).inMilliseconds / 1000;
+    final tick = <String, (double, double)>{};
+    if (dtCrudo > 0) {
+      final dt = dtCrudo > 3600 ? 3600.0 : dtCrudo;
+      final n = math.max(1, m.nucleosLogicos);
+      for (final e in _apps.values) {
+        final duros = e.app.fallosDurosSeg.isFinite ? e.app.fallosDurosSeg * dt : 0.0;
+        tick[e.clave] = (e.cpu / 100 * dt * n, duros);
+      }
+    }
+    _ventanaR.add(tick);
+    tick.forEach((k, v) {
+      _sumaCpuSeg[k] = (_sumaCpuSeg[k] ?? 0) + v.$1;
+      _sumaDuros[k] = (_sumaDuros[k] ?? 0) + v.$2;
+    });
+    if (_ventanaR.length > U.ventanaSenales) {
+      _ventanaR.removeAt(0).forEach((k, v) {
+        _sumaCpuSeg[k] = _sumaCpuSeg[k]! - v.$1;
+        _sumaDuros[k] = _sumaDuros[k]! - v.$2;
+      });
+    }
+    _sumaCpuSeg.removeWhere((k, _) => !_apps.containsKey(k) && !_ventanaR.any((x) => x.containsKey(k)));
+    _sumaDuros.removeWhere((k, _) => !_sumaCpuSeg.containsKey(k));
+    var s = CalculadorSenales.latenciaS(m);
+    if (!s.isFinite || s < 0) s = 0;
+    for (final e in _apps.values) {
+      final d = _sumaDuros[e.clave] ?? 0, c = _sumaCpuSeg[e.clave] ?? 0;
+      e.r = d <= 1e-9 ? 0 : c <= 1e-9 ? (s > 0 ? U.rMax : 0) : (s / (c / d)).clamp(0.0, U.rMax).toDouble();
+    }
   }
 
   /// Top-k con histéresis: entra quien supera al k-ésimo por δ durante 2 ticks (o directo si hay lugar), sale quien
@@ -228,8 +285,8 @@ class DetectorCulpables {
       e.entrar[r] = 0;
     }
     miembros.removeWhere((c) => _apps[c]!.salir[r] >= U.ticksSalirTopK);
-    double kesimo() => miembros.length < U.topKCulpables ? 0 : miembros.map((c) => _apps[c]!.puntaje[r]).reduce(math.min);
-    final umbral = kesimo() + U.deltaTopK;
+    final kesimo = miembros.length < U.topKCulpables ? 0.0 : miembros.map((c) => _apps[c]!.puntaje[r]).reduce(math.min);
+    final umbral = kesimo + U.deltaTopK;
     for (final e in orden) {
       if (miembros.contains(e.clave)) continue;
       e.entrar[r] = e.puntaje[r] > umbral ? e.entrar[r] + 1 : 0;
@@ -269,9 +326,9 @@ class DetectorCulpables {
     bool madura(String serie) => (b.minutos(serie) ?? 0) >= U.calentamientoBase.inMinutes;
     final conBase = b.apps.toSet();
     for (final e in _apps.values) {
-      final presente = e.visto == t && conBase.contains(e.clave);
-      e.z[_cpu] = presente && e.cpu > U.appActivaCpu && madura(e.serieCpu) ? b.z(e.serieCpu, e.cpu) : 0;
-      e.z[_mem] = presente && madura(e.seriePriv) ? b.z(e.seriePriv, e.priv / _mb) : 0;
+      final base = conBase.contains(e.clave);
+      e.z[_cpu] = base && e.cpu > U.appActivaCpu && madura(e.serieCpu) ? b.z(e.serieCpu, e.cpu) : 0;
+      e.z[_mem] = base && madura(e.seriePriv) ? b.z(e.seriePriv, e.priv / _mb) : 0;
       for (final r in const [_cpu, _mem]) {
         if (e.z[r] >= U.zAdelanto) {
           e.cruce[r] ??= t;
@@ -283,6 +340,8 @@ class DetectorCulpables {
       if (e.z[_cpu] >= U.zAumento || e.z[_mem] >= U.zAumento) aumento.add(e.clave);
     }
     _enAumento = aumento;
+    _cpuMadura = madura('cpu');
+    _zCpu = _cpuMadura && m.cpu.isFinite ? b.z('cpu', m.cpu) : 0;
     for (final (r, serie) in const [(_cpu, 'cpu'), (_mem, 'commit')]) {
       final x = LineasBase.valor(serie, m, s);
       final arriba = x != null && madura(serie) && b.z(serie, x) >= U.zAdelanto;
@@ -312,46 +371,56 @@ class DetectorCulpables {
   }
 
   /// Cuota de memoria de cada app: parte del aumento de privados desde [ref] × cuota de privados, × 0,5 si es víctima.
+  /// Un aumento de hasta el piso de σ de los privados es ruido (cuenta 0) y las apps del sistema no entran en las sumas.
   Map<String, _Cand> _candidatosMemoria(DateTime ref) {
     final f = _foto(ref);
-    final s = _s;
-    final estables = U.pisoSigma['priv']! * _mb;
+    final piso = U.pisoSigma['priv']! * _mb;
     var suma = 0.0, sumaAumento = 0.0;
     final apps = _apps.values.toList(growable: false);
     final delta = List<double>.filled(apps.length, 0);
     for (var i = 0; i < apps.length; i++) {
       final e = apps[i];
-      suma += e.priv;
       final d = delta[i] = (e.priv - (f?.v[e.clave]?.$1 ?? e.privInicial)).toDouble();
-      if (d > 0) sumaAumento += d;
+      if (e.nunca) continue;
+      suma += e.priv;
+      if (d > piso) sumaAumento += d;
     }
     final out = <String, _Cand>{};
     for (var i = 0; i < apps.length; i++) {
       final e = apps[i], d = delta[i];
-      final g = sumaAumento > 0 && d > 0 ? d / sumaAumento : 0.0;
-      final p = suma > 0 ? e.priv / suma : 0.0;
-      final victima = s != null && d <= estables && ((s.rPorApp[e.clave] ?? 0) > 1 || s.churn.contains(e.clave));
+      final g = !e.nunca && sumaAumento > 0 && d > piso ? d / sumaAumento : 0.0;
+      final p = !e.nunca && suma > 0 ? e.priv / suma : 0.0;
+      final victima = e.r > 1 && d <= piso;
       out[e.clave] = _Cand(e, g * p * (victima ? U.penalVictima : 1), d, g, victima);
     }
     return out;
   }
 
-  Map<String, _Cand> _candidatosCpu(DateTime ref) {
+  Map<String, _Cand> _candidatosCpu(DateTime ref, double denom) {
     final f = _foto(ref);
     return {
-      for (final e in _apps.values) e.clave: _Cand(e, e.puntaje[_cpu], e.cpuSuave - (f?.v[e.clave]?.$2 ?? 0), e.puntaje[_cpu], false),
+      for (final e in _apps.values)
+        e.clave: _Cand(e, e.nunca ? 0 : e.puntaje[_cpu], e.cpuSuave - (f?.v[e.clave]?.$2 ?? 0), denom > 0 && !e.nunca ? e.cpu / denom : 0, false),
     };
   }
 
-  /// Atribución del incidente [tipo] abierto desde [desde], con lo visto hasta el último [agregar].
-  Atribucion atribuir(TipoIncidente tipo, DateTime desde) {
+  /// Atribución del incidente [tipo] abierto desde [desde], con lo visto hasta el último [agregar]. [commit]: el
+  /// incidente de memoria es por memoria comprometida (el contrafactual se mide contra el límite de commit).
+  Atribucion atribuir(TipoIncidente tipo, DateTime desde, {bool commit = false}) {
     final r = _recurso(tipo);
     final m = _m;
     if (r == null || m == null || _apps.isEmpty) return Atribucion.vacia;
     final ref = desde.subtract(U.ventanaAumento);
-    final cands = r == _mem ? _candidatosMemoria(ref) : _candidatosCpu(ref);
+    final denom = _denominadorCpu(m);
+    final cands = r == _mem ? _candidatosMemoria(ref) : _candidatosCpu(ref, denom);
     final fotoRef = _foto(ref);
     final ventana = fotoRef == null ? Duration.zero : m.hora.difference(fotoRef.t);
+
+    // Calor sin CPU fuera de lo normal: es del sistema (base, ambiente, otra pieza), no de una app.
+    if (tipo == TipoIncidente.temperatura && !(m.cpu >= U.cpuCalorAtribuible && (!_cpuMadura || _zCpu >= U.zAdelanto))) {
+      _causaPrevia[r] = null;
+      return Atribucion(repartida: true, motivo: Tx.baseDelSistema, involucrados: _involucrados(r, cands, null, null));
+    }
 
     // La de más cuota (sin las que nunca son culpables); la anterior se queda salvo que otra la supere por δ.
     _Cand? mejor;
@@ -378,17 +447,23 @@ class DetectorCulpables {
         : mejor.cuota >= U.cuotaMedia
             ? Confianza.media
             : Confianza.baja;
-    final contrafactual = r == _cpu
-        ? math.max(0.0, m.cpu - e.cpu)
-        : m.ramTotal > 0
-            ? math.max(0.0, (m.ramUsada - e.priv) / m.ramTotal * 100)
-            : null;
-    final consumo = r == _cpu ? e.cpu : e.priv.toDouble();
-    final esperado = e.carga;
-    final primerPlanoDudoso = e.app.primerPlano && !(mejor.cuota >= U.cuotaPrimerPlano && e.z[r] >= U.zPrimerPlano);
-    final repartida = esperado == null && (mejor.cuota < U.repartida || confianza == Confianza.baja || primerPlanoDudoso);
-    _causaPrevia[r] = repartida ? null : e.clave;
-    final causa = esperado == null && !repartida ? e.clave : null;
+    final double? contrafactual;
+    if (r == _cpu) {
+      contrafactual = math.max(0.0, m.cpu - e.cpu);
+    } else if (commit) {
+      contrafactual = m.comTotal > 0 ? math.max(0.0, (m.comUsada - e.priv) / m.comTotal * 100) : null;
+    } else {
+      // En RAM sólo pesa lo residente: el mínimo entre privados y working set privado.
+      contrafactual = m.ramTotal > 0 ? math.max(0.0, (m.ramUsada - math.min(e.priv, e.app.wsPrivBytes)) / m.ramTotal * 100) : null;
+    }
+
+    // Evidencia: cuota suficiente y confianza no baja; si no, nadie (tampoco una carga conocida).
+    final evidencia = mejor.cuota >= U.repartida && confianza != Confianza.baja;
+    final esperado = evidencia ? e.carga : null;
+    // La app en primer plano sin anomalía clara no se culpa ni se reparte: va primera, como consumo del usuario.
+    final primerPlano = evidencia && esperado == null && e.app.primerPlano && !(mejor.cuota >= U.cuotaPrimerPlano && e.z[r] >= U.zPrimerPlano);
+    final causa = evidencia && esperado == null && !primerPlano ? e.clave : null;
+    _causaPrevia[r] = causa;
     return Atribucion(
       app: causa == null ? null : e.visible,
       procesos: e.app.procesos,
@@ -396,22 +471,22 @@ class DetectorCulpables {
       aumento: mejor.aumento,
       contrafactual: contrafactual,
       adelanto: adelanto,
-      confianza: repartida ? Confianza.baja : confianza,
-      repartida: repartida,
+      confianza: evidencia ? confianza : Confianza.baja,
+      repartida: !evidencia,
       esperado: esperado,
-      involucrados: _involucrados(r, cands, causa, esperado == null ? null : e.clave),
-      consumo: consumo,
+      involucrados: _involucrados(r, cands, causa, esperado != null || primerPlano ? e.clave : null),
+      consumo: r == _cpu ? e.cpu : e.priv.toDouble(),
       parte: mejor.parte,
       ventana: ventana,
     );
   }
 
-  /// Causa (o carga esperada) primero; después los del top-k en su orden estable, sin poner delante a uno dominado en
-  /// cuota y aumento (frente de Pareto); al final, en memoria, las víctimas.
-  List<Involucrado> _involucrados(int r, Map<String, _Cand> cands, String? causa, String? esperada) {
-    final primero = causa ?? esperada;
+  /// Causa (o carga esperada, o app en primer plano) primero; después los del top-k en su orden estable, sin poner
+  /// delante a uno dominado por δ en cuota y en aumento (frente de Pareto); al final, en memoria, las víctimas.
+  List<Involucrado> _involucrados(int r, Map<String, _Cand> cands, String? causa, String? delante) {
+    final primero = causa ?? delante;
     final orden = [for (final c in _miembros[r]) if (c != primero && cands.containsKey(c)) cands[c]!];
-    bool domina(_Cand a, _Cand b) => a.cuota >= b.cuota && a.aumento >= b.aumento && (a.cuota > b.cuota || a.aumento > b.aumento);
+    bool domina(_Cand a, _Cand b) => a.cuota >= b.cuota + U.deltaTopK && a.aumento >= b.aumento;
     for (var cambio = true, vueltas = 0; cambio && vueltas < 10; vueltas++) {
       cambio = false;
       for (var i = 0; i < orden.length && !cambio; i++) {

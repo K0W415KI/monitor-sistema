@@ -13,6 +13,7 @@ import '../incidentes.dart';
 import '../modelo.dart';
 import '../reglas.dart';
 import '../textos.dart';
+import '../historial/apps_guardadas.dart';
 import 'culpables.dart';
 import 'deteccion.dart';
 import 'lineas_base.dart';
@@ -74,12 +75,20 @@ Incidente _copia(Incidente i, {Nivel? nivel, DateTime? desde, String? titulo, St
 /// durante «aprendiendo» sólo avisan el piso y las reglas absolutas (presión de memoria, sobrecarga de CPU).
 class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
   /// [leer] lee un archivo de la carpeta de datos (null si no existe); por omisión, en otro isolate.
-  MotorInteligente({ReglasDePiso? piso, this.datos, this.reloj = DateTime.now, Future<Uint8List?> Function(String ruta)? leer})
+  ///
+  /// [appsReproducidas]: las apps de cada muestra ya son la vista que guarda el historial (al reprocesar lo grabado);
+  /// en vivo (por omisión) el motor arma esa vista él mismo, para atribuir sólo con lo que se guarda.
+  MotorInteligente({ReglasDePiso? piso, this.datos, this.reloj = DateTime.now, Future<Uint8List?> Function(String ruta)? leer, this.appsReproducidas = false})
       : piso = piso ?? ReglasDePiso(),
         _lector = leer ?? _leerAparte,
         _lb = LineasBase(reloj: reloj);
 
   final Future<Uint8List?> Function(String ruta) _lector;
+  final bool appsReproducidas;
+  final _guardadas = AppsComoGuardadas();
+
+  /// Serie que mostró cada incidente del motor en el último tick (para saber si uno de memoria es por commit).
+  final _rastroDe = <String, String>{};
 
   final ReglasDePiso piso;
 
@@ -140,8 +149,11 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
     }
   }
 
-  List<Incidente> _procesar(Muestra m) {
-    final dePiso = piso.actualizar(m);
+  List<Incidente> _procesar(Muestra vivo) {
+    final dePiso = piso.actualizar(vivo);
+    // Apps tal como las guarda el historial (cuantizadas, con arrastre): líneas base y culpables dan lo mismo al
+    // reprocesar lo grabado.
+    final m = appsReproducidas ? vivo : _guardadas.aplicar(vivo);
     final t = m.hora;
     final ult = _ultima;
     final delta = ult == null ? _nominal : t.difference(ult);
@@ -233,6 +245,7 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
 
   /// Un incidente por id: nivel máximo, desde más temprano; título y dato de la fuente de más nivel y prioridad.
   List<Incidente> _juntar(List<_Fuente> fuentes) {
+    _rastroDe.clear();
     final porId = <String, List<_Fuente>>{};
     for (final f in fuentes) {
       porId.putIfAbsent(f.id, () => []).add(f);
@@ -241,6 +254,7 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
       for (final l in porId.values)
         () {
           final p = l.reduce((a, b) => b.nivel.index > a.nivel.index || (b.nivel == a.nivel && b.prioridad > a.prioridad) ? b : a);
+          _rastroDe[p.id] = p.rastro;
           final desde = l.map((f) => f.desde).reduce((a, b) => b.isBefore(a) ? b : a);
           return Incidente(
             id: p.id,
@@ -286,18 +300,19 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
   /// Completa el incidente (propio o del piso) con la atribución: confianza, causa o «carga repartida», involucrados y,
   /// si lo encabeza una carga conocida, «esperado: …» en el dato. También mientras aprende: la cuota no depende de la base.
   Incidente _atribuido(Incidente i) {
-    final a = _culpables.atribuir(i.tipo, i.desde);
+    final commit = _rastroDe[i.id] == 'commit';
+    final a = _culpables.atribuir(i.tipo, i.desde, commit: commit);
     if (identical(a, Atribucion.vacia)) return i;
-    final e = a.esperado;
+    final extra = a.esperado != null ? Tx.esperado(a.esperado!) : a.motivo;
     return Incidente(
       id: i.id,
       tipo: i.tipo,
       nivel: i.nivel,
       desde: i.desde,
       titulo: i.titulo,
-      dato: e == null ? i.dato : (i.dato.isEmpty ? Tx.esperado(e) : '${i.dato}$sepPunto${Tx.esperado(e)}'),
+      dato: extra == null ? i.dato : (i.dato.isEmpty ? extra : '${i.dato}$sepPunto$extra'),
       confianza: a.confianza,
-      causa: a.causa(i.tipo),
+      causa: a.causa(i.tipo, commit: commit),
       cargaRepartida: a.repartida,
       involucrados: a.involucrados,
       unidad: i.unidad,

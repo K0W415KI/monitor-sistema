@@ -178,9 +178,6 @@ abstract final class U {
   static const ventanaAumento = Duration(minutes: 5);
   static const ventanaAumentoMax = Duration(minutes: 65);
 
-  /// Una app que no aparece en las muestras durante esto se olvida (su memoria deja de arrastrarse).
-  static const olvidoApp = Duration(minutes: 2);
-
   /// Penalización de la cuota de memoria de una víctima (R_i > 1 o en churn, con privados estables o en baja).
   static const penalVictima = 0.5;
 
@@ -200,6 +197,10 @@ abstract final class U {
   /// La app en primer plano sólo es causa con anomalía clara: cuota y z sobre su propia base.
   static const cuotaPrimerPlano = 0.5;
   static const zPrimerPlano = zEntrar;
+
+  /// Un incidente de temperatura sólo se atribuye a una app con la CPU total desde este % y, si su base está madura,
+  /// con z ≥ [zAdelanto] sobre ella; si no, es del sistema [propuesta].
+  static const cpuCalorAtribuible = 50.0;
 
   /// «En aumento» (Mayor consumo, Procesos): z de la CPU o de los privados de la app sobre su propia base.
   static const zAumento = 2.0;

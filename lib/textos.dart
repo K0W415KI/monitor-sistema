@@ -111,11 +111,13 @@ abstract final class Tx {
   static const empezo = 'Empezó';
   static String antesQueElResto(String d) => '$d antes que el resto';
   static String sinAppCpu(String app) => 'Sin $app, la CPU estaría en';
+  static String sinAppCommit(String app) => 'Sin $app, la memoria comprometida estaría en';
+  static const baseDelSistema = 'base del sistema';
   static const parteDeLaCpu = 'Parte de la CPU';
   static String esperado(String carga) => 'esperado: $carga';
 
   // Cargas conocidas (se muestran como «esperado», nunca como causa)
-  static const cargaDefender = 'Análisis de Windows Defender';
+  static const cargaDefender = 'Análisis de Microsoft Defender';
   static const cargaUpdate = 'Windows Update';
   static const cargaIndexacion = 'Indexación de Windows';
   static const cargaCompilacion = 'Compilación';

@@ -83,7 +83,8 @@ void main() {
     final b = decodificarBloque(regs[3].$2);
     expect(b.tiemposMs.length, 30);
     expect(b.apps.first.first, filaInstantanea); // primer tick: instantánea
-    expect(b.apps.first.length, 3);
+    expect(b.apps.first.where((f) => f[0] != filaWs).length, 3); // marca + 2 apps (más sus filas de working set)
+    expect(b.apps.first.where((f) => f[0] == filaWs).length, 2);
     expect(b.apps.first[1][1], closeTo(3, 0.1));
     expect(b.valores[b.columnas.indexWhere((c) => c.nombre == 'cpu')].first, closeTo(20, 0.05));
   });
@@ -276,7 +277,7 @@ void main() {
     ];
     expect(instantaneas, [0, 30, 60]);
     for (final i in instantaneas) {
-      expect(b.apps[i].length, 16);
+      expect(b.apps[i].where((f) => f[0] != filaWs).length, 16);
     }
     expect(b.apps[1].length, U.appsTopHistorial);
   });
@@ -332,7 +333,7 @@ void main() {
     ];
     expect(b.apps[0], isEmpty);
     expect(instantaneas, [1, 31]);
-    expect(b.apps[31].length, 16);
+    expect(b.apps[31].where((f) => f[0] != filaWs).length, 16);
   });
 
   test('una app que falta en una instantánea se olvida: al volver se guarda aunque no sea top ni cambie', () {

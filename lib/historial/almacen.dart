@@ -8,6 +8,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import '../inteligencia/umbrales.dart';
+import 'apps_guardadas.dart';
 import 'codec.dart';
 import 'rollups.dart';
 import 'segmentos.dart';
@@ -238,15 +239,18 @@ Uint8List _payloadHueco(int desdeMs, int hastaMs) {
   return (deszigzag(a), deszigzag(b));
 }
 
-Uint8List _payloadDiccionario(int id, String clave, String nombre) {
+Uint8List _payloadDiccionario(int id, String clave, String nombre, String? padre) {
   final o = BytesBuilder();
   escribirVarint(o, id);
   _cadena(o, clave);
   _cadena(o, nombre);
+  // Tarea 14: padre al final (opcional; los registros viejos no lo traen).
+  if (padre != null) _cadena(o, padre);
   return o.toBytes();
 }
 
-(int, String, String) decodificarDiccionario(Uint8List d) {
+/// (id, clave, nombre, padre); el padre es null si el registro no lo trae.
+(int, String, String, String?) decodificarDiccionario(Uint8List d) {
   var p = 0;
   int rv() {
     final (v, np) = leerVarint(d, p);
@@ -262,7 +266,8 @@ Uint8List _payloadDiccionario(int id, String clave, String nombre) {
   }
 
   final id = rv();
-  return (id, s(), s());
+  final clave = s(), nombre = s();
+  return (id, clave, nombre, p < d.length ? s() : null);
 }
 
 /// [v] redondeado a dos cifras significativas (0 si no es positivo).
@@ -291,12 +296,27 @@ T? _probar<T>(T Function() f) {
 /// Fila de apps que marca un tick con instantánea completa (todas las apps del lector en ese tick).
 const List<num> filaInstantanea = [-1, 0, 0, 0, 0];
 
+// ---------- Tarea 14: datos de apps para reproducir la atribución ----------
+// En las instantáneas, después de las filas de apps, una fila [filaWs, id, wsMB, 0, 0] por app (working set privado en
+// MB enteros). En cada tick, la columna [columnaPrimerPlano] trae el id de diccionario de la app en primer plano (se
+// llena al volcar el bloque: no entra a las cubetas de 1 min). El diccionario guarda además el padre de la app.
+
+/// Id de las filas de working set privado de una instantánea.
+const int filaWs = -2;
+
+/// Columna con el id de la app en primer plano.
+const String columnaPrimerPlano = 'primerPlano';
+// ---------- fin tarea 14 ----------
+
 /// CPU de una fila de app que marca que la app terminó: el lector informó que su último proceso terminó (`appsFin`).
 const double cpuTerminada = -1;
 
 class _Fila {
-  _Fila(this.t, this.valores, this.apps, this.terminadas, {required this.instantanea});
+  _Fila(this.t, this.valores, this.apps, this.terminadas, {required this.instantanea, this.primerPlano});
   final int t;
+
+  /// Fila del lector de la app en primer plano (tarea 14), si hay.
+  final List<Object?>? primerPlano;
   final Map<String, double?> valores;
   final List<List<Object?>> apps;
 
@@ -348,16 +368,11 @@ class Almacen {
     if (_anotados.add(que)) dev.log(texto, name: 'historial');
   }
 
-  /// Último privado guardado de cada app (por clave), para guardar también las que cambiaron mucho de memoria. Se
-  /// borra la entrada cuando la app termina o falta en una instantánea.
-  final _privGuardada = <String, double>{};
+  /// Qué apps se guardan en cada tick (el mismo código que usa el motor en vivo para atribuir).
+  final _selector = SelectorApps<List<Object?>>(clave: (a) => a[0] as String, cpu: (a) => _d(a[6]) ?? 0, privBytes: (a) => (_d(a[4]) ?? 0).round());
 
   /// Apps cuyo último privado se recuerda (para pruebas: acotado a las de la última instantánea más las vistas desde).
-  int get appsRecordadas => _privGuardada.length;
-
-  /// Minuto (ms ~/ 60000) de la última instantánea completa de apps; null = la próxima es instantánea (al arrancar,
-  /// tras un hueco o un archivo nuevo).
-  int? _minutoInstantanea;
+  int get appsRecordadas => _selector.recordadas;
 
   final _filas = <_Fila>[];
   final _escalas = <String, Columna>{};
@@ -503,32 +518,9 @@ class Almacen {
       for (final x in apps)
         if (_lista(x) case final a when a.length >= 10 && a[0] is String) a
     ]..sort((a, b) => (_d(b[6]) ?? 0).compareTo(_d(a[6]) ?? 0));
-    final minuto = t ~/ 60000;
-    // Sin apps (falló la lectura de procesos) no hay instantánea: no se marca ni se gasta la del minuto, que pasa al
-    // próximo tick con apps.
-    final instantanea = validas.isNotEmpty && _minutoInstantanea != minuto;
-    if (instantanea) {
-      _minutoInstantanea = minuto;
-      // Una app que no está en la instantánea corta su reproducción: se olvida su privado, así que al volver se guarda.
-      // Esto además acota el registro a las apps de la última instantánea más las vistas desde entonces.
-      final presentes = {for (final a in validas) a[0] as String};
-      _privGuardada.removeWhere((k, _) => !presentes.contains(k));
-    }
-    final out = <List<Object?>>[];
-    for (var i = 0; i < validas.length; i++) {
-      final a = validas[i];
-      final clave = a[0] as String;
-      final priv = (_d(a[4]) ?? 0) / _mb;
-      final ant = _privGuardada[clave];
-      if (instantanea || i < U.appsTopHistorial || ant == null || (priv - ant).abs() >= U.cambioPrivHistorialMB) {
-        _privGuardada[clave] = priv;
-        out.add(a);
-      }
-    }
-    for (final clave in fin) {
-      _privGuardada.remove(clave);
-    }
-    return _Fila(t, valores, out, fin, instantanea: instantanea);
+    final (out, instantanea) = _selector.seleccionar(t, validas, fin);
+    final pp = validas.where((a) => a.length > 11 && a[11] == true).firstOrNull;
+    return _Fila(t, valores, out, fin, instantanea: instantanea, primerPlano: pp);
   }
 
   /// Cierra todas las cubetas abiertas (cambio de hora hacia atrás): ya no se van a completar.
@@ -562,7 +554,7 @@ class Almacen {
   void _hueco(int desde, int hasta) {
     _volcarCrudo();
     // La reproducción no lleva valores de apps a través de un hueco: lo que sigue empieza con una instantánea.
-    _minutoInstantanea = null;
+    _selector.hueco();
     final p = _payloadHueco(desde, hasta);
     final t = DateTime.fromMillisecondsSinceEpoch(hasta);
     _escritor(Niveles.crudo, _dia(t)).agregar(TipoRegistro.hueco, p);
@@ -575,22 +567,35 @@ class Almacen {
     final filas = List.of(_filas);
     final e = _escritor(Niveles.crudo, _dia(DateTime.fromMillisecondsSinceEpoch(filas.first.t)));
     final nombres = <String>{for (final f in filas) ...f.valores.keys}.toList();
-    int idDe(String clave, String nombre) {
+    int idDe(String clave, String nombre, String? padre) {
       var id = _dic[clave];
       if (id == null) {
         id = _dic[clave] = _dic.length;
-        e.agregar(TipoRegistro.diccionario, _payloadDiccionario(id, clave, nombre));
+        e.agregar(TipoRegistro.diccionario, _payloadDiccionario(id, clave, nombre, padre));
       }
       return id;
     }
 
+    String? padreDe(List<Object?> a) => a.length > 2 && a[2] is String ? a[2] as String : null;
+    // Tarea 14: id de la app en primer plano por tick (columna propia, fuera de las cubetas de 1 min).
+    var conPrimerPlano = false;
+
     final apps = <List<List<num>>>[];
     for (final f in filas) {
       final ts = <List<num>>[if (f.instantanea) filaInstantanea];
+      final ws = <List<num>>[];
       for (final a in f.apps) {
-        final id = idDe(a[0] as String, a[1] is String ? a[1] as String : a[0] as String);
+        final cpu = _d(a[6]) ?? 0, duros = _d(a[7]) ?? 0, io = _d(a[9]) ?? 0;
+        final id = idDe(a[0] as String, a[1] is String ? a[1] as String : a[0] as String, padreDe(a));
         // Memoria en MB enteros y E/S con dos cifras significativas: el detalle fino es ruido y era la mitad del bloque.
-        ts.add([id, _d(a[6]) ?? 0, ((_d(a[4]) ?? 0) / _mb).roundToDouble(), _d(a[7]) ?? 0, dosCifras((_d(a[9]) ?? 0) / 1024)]);
+        ts.add([id, cpu, ((_d(a[4]) ?? 0) / _mb).roundToDouble(), duros, dosCifras(io / 1024)]);
+        if (f.instantanea) ws.add([filaWs, id, ((_d(a[5]) ?? 0) / _mb).roundToDouble(), 0, 0]);
+      }
+      ts.addAll(ws);
+      final pp = f.primerPlano;
+      if (pp != null) {
+        f.valores[columnaPrimerPlano] = idDe(pp[0] as String, pp[1] is String ? pp[1] as String : pp[0] as String, padreDe(pp)).toDouble();
+        conPrimerPlano = true;
       }
       for (final clave in f.terminadas) {
         // Sin fila previa en este archivo no hay nada que cortar.
@@ -598,6 +603,10 @@ class Almacen {
         if (id != null) ts.add([id, cpuTerminada, 0, 0, 0]);
       }
       apps.add(ts);
+    }
+    if (conPrimerPlano) {
+      _escalas.putIfAbsent(columnaPrimerPlano, () => Columna(columnaPrimerPlano, 1));
+      if (!nombres.contains(columnaPrimerPlano)) nombres.add(columnaPrimerPlano);
     }
     e.agregar(
         TipoRegistro.crudo,

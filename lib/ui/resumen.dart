@@ -327,7 +327,6 @@ class _MayorConsumo extends StatelessWidget {
     } else {
       filas = porMemoria ? [for (final (n, _, b) in m.topMem.take(5)) (n, gb(b), false)] : [for (final (n, _, v) in m.topCpu.take(5)) (n, pct(v), false)];
     }
-    final causa = inc?.causa?.app.toLowerCase();
     return Tarjeta(
       etiqueta: Tx.mayorConsumo,
       child: Expanded(
@@ -346,7 +345,7 @@ class _MayorConsumo extends StatelessWidget {
                       children: [
                         Expanded(child: Text(nombre, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: p.tx))),
                         const SizedBox(width: 8),
-                        if (enAumento || (causa != null && nombre.toLowerCase() == causa))
+                        if (enAumento)
                           Text.rich(
                             TextSpan(children: [
                               TextSpan(text: '$valor$sepPunto', style: TextStyle(color: p.t2)),

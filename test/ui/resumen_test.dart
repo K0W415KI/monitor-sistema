@@ -158,7 +158,7 @@ void main() {
     expect(_valor(t, '18').color, isNull);
   });
 
-  testWidgets('Mayor consumo usa topMem con memoria y marca la causa en aumento', (t) async {
+  testWidgets('Mayor consumo usa topMem con memoria; la causa no se marca «en aumento» si el proveedor no lo dice', (t) async {
     final e = _estado(ProveedorSimulado(), ramPct: 86, topMem: [
       ['Chrome', 12, (6.2 * _gb).round()],
       ['Visual Studio Code', 9, (1.8 * _gb).round()],
@@ -168,10 +168,8 @@ void main() {
     expect(find.text('Chrome'), findsOneWidget);
     expect(find.text('Teams'), findsOneWidget);
     expect(find.text('1,8 GB'), findsOneWidget);
-    final causa = t.widget<Text>(find.byWidgetPredicate((w) => w is Text && (w.textSpan?.toPlainText() ?? '') == '6,2 GB · ${Tx.enAumento}'));
-    final spans = (causa.textSpan! as TextSpan).children!.cast<TextSpan>();
-    expect(spans.last.text, Tx.enAumento);
-    expect(spans.last.style!.color, Paleta.oscura.warn);
+    expect(find.text('6,2 GB'), findsOneWidget);
+    expect(find.textContaining(Tx.enAumento, findRichText: true), findsNothing);
   });
 
   testWidgets('Mayor consumo usa m.apps con el nombre visible y «en aumento» en warn para las apps en aumento', (t) async {

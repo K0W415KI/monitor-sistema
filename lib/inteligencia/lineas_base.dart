@@ -42,6 +42,12 @@ class _Serie {
 
 /// App con línea base.
 class _App {
+  _App(String clave)
+      : serieCpu = 'app:$clave:cpu',
+        seriePriv = 'app:$clave:priv';
+
+  /// Nombres de sus series (se arman una sola vez, no en cada tick).
+  final String serieCpu, seriePriv;
   double frac = 0;
   int fracN = 0;
 
@@ -178,15 +184,16 @@ class LineasBase {
       final ap = _apps[a.clave];
       if (ap == null) continue;
       ap.vista = vista;
-      final cpu = _sApp(a.clave, 'cpu');
+      // Los valores salen de la app misma (lo mismo que `valor`, sin buscarla en la muestra ni armar el nombre).
+      final cpu = ap.serieCpu;
+      final activa = a.cpuPct.isFinite && a.cpuPct > U.appActivaCpu;
       if (a.cpuPct.isFinite && !_congeladas.contains(cpu)) {
-        final ind = a.cpuPct > U.appActivaCpu ? 1.0 : 0.0;
+        final ind = activa ? 1.0 : 0.0;
         ap.frac = ap.fracN == 0 ? ind : ap.frac + aFrac * (ind - ap.frac);
         ap.fracN++;
       }
-      alimentar(cpu, valor(cpu, m, s));
-      final priv = _sApp(a.clave, 'priv');
-      alimentar(priv, valor(priv, m, s));
+      alimentar(cpu, activa ? a.cpuPct : null);
+      alimentar(ap.seriePriv, a.privBytes / _mb);
     }
   }
 
@@ -236,7 +243,7 @@ class LineasBase {
         if (v == null) continue;
         _olvidarApp(v);
       }
-      _apps[k] = _App()..vista = vista;
+      _apps[k] = _App(k)..vista = vista;
     }
   }
 
@@ -437,7 +444,7 @@ class LineasBase {
       final apps = <String, _App>{};
       (j['apps'] as Map<String, Object?>).forEach((k, v) {
         final l = v as List;
-        apps[k] = _App()
+        apps[k] = _App(k)
           ..frac = n(l[0]).clamp(0.0, 1.0).toDouble()
           ..fracN = (l[1] as num).toInt()
           ..vista = (l[2] as num).toInt();
