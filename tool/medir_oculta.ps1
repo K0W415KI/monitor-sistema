@@ -58,6 +58,8 @@ try {
   $psi.ArgumentList.Add('--minimizada')
   $psi.UseShellExecute = $false
   $psi.Environment['USERPROFILE'] = $perfil
+  # El historial persistente va a la carpeta temporal, nunca al de %LOCALAPPDATA% del usuario.
+  $psi.Environment['MONITOR_DATOS'] = Join-Path $perfil 'historial'
   [void]$psi.Environment.Remove('MONITOR_SIMULAR')
   $p = [System.Diagnostics.Process]::Start($psi)
   Write-Host "Lanzado pid $($p.Id); calentando $Calentar s..."

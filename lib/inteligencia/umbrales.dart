@@ -10,4 +10,17 @@ abstract final class U {
 
   /// Un proceso que termina con menos vida que esto genera un evento (procesos efímeros).
   static const vidaCorta = Duration(seconds: 30);
+
+  /// Historial persistente (investigación 10 §2): retención por nivel y ticks por bloque crudo (60 s, lo que se pierde
+  /// en un corte).
+  static const retencionCrudo = Duration(hours: 48);
+  static const retencionMinuto = Duration(days: 30);
+  static const retencionHora = Duration(days: 365);
+  static const bloqueTicks = 30;
+
+  /// Las apps del bloque crudo se guardan una muestra de cada tantas (10 s): son la mayor parte del tamaño.
+  static const appsCadaTicks = 5;
+
+  /// Más que esto entre dos muestras es un hueco (suspensión, app cerrada).
+  static const huecoHistorial = Duration(seconds: 10);
 }

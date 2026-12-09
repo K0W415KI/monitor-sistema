@@ -2,16 +2,20 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'historial/almacen.dart';
 import 'incidentes.dart';
 import 'modelo.dart';
 
 /// Estado único que leen todas las pantallas.
 class EstadoApp extends ChangeNotifier {
-  EstadoApp({required this.proveedor, this.reloj = DateTime.now});
+  EstadoApp({required this.proveedor, this.reloj = DateTime.now, this.leerHistorico});
 
   /// Fuente de incidentes y reloj inyectable (para pruebas).
   final ProveedorIncidentes proveedor;
   final DateTime Function() reloj;
+
+  /// Lee una columna del historial persistente (24 h, 7 y 30 días en Historial); null = sólo la última hora en memoria.
+  final Future<List<PuntoHistorico>> Function(String columna, Periodo p)? leerHistorico;
   final _nuevos = StreamController<Incidente>.broadcast();
 
   final historial = Historial();

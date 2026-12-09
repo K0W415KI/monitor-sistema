@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:monitor_sistema/estado.dart';
 import 'package:monitor_sistema/graficos.dart';
+import 'package:monitor_sistema/historial/almacen.dart';
 import 'package:monitor_sistema/incidentes.dart';
 import 'package:monitor_sistema/modelo.dart';
 import 'package:monitor_sistema/reglas.dart';
@@ -65,6 +66,44 @@ void main() {
     ])));
     expect(find.text('Oculta'), findsNothing);
     expect(find.text('Visible'), findsOneWidget);
+  });
+
+  testWidgets('con leerHistorico muestra los cuatro períodos y «7 días» pide Periodo.dias7', (t) async {
+    final pedidos = <(String, Periodo)>[];
+    final fin = DateTime.now();
+    final e = EstadoApp(
+      proveedor: ReglasDePiso(),
+      leerHistorico: (c, p) async {
+        pedidos.add((c, p));
+        return [
+          PuntoHistorico(fin.subtract(const Duration(days: 2)), 10, 60, 30),
+          PuntoHistorico(fin.subtract(const Duration(days: 2, minutes: -1)), null, null, null),
+          PuntoHistorico(fin.subtract(const Duration(hours: 3)), 20, 80, 40),
+          PuntoHistorico(fin.subtract(const Duration(hours: 2)), 5, 90, 45),
+        ];
+      },
+    );
+    for (var i = 0; i < 3; i++) {
+      e.recibir(muestra());
+    }
+    await _montar(t, e);
+    for (final x in [Tx.periodo1h, Tx.periodo24h, Tx.periodo7d, Tx.periodo30d]) {
+      expect(find.text(x), findsOneWidget);
+    }
+    expect(pedidos, isEmpty); // 1 h sale de la memoria
+    await t.tap(find.text(Tx.periodo7d));
+    await t.pump();
+    await t.pump();
+    expect(pedidos, [('cpu', Periodo.dias7)]);
+    expect(find.byKey(const ValueKey('hist:cpu:dias7')), findsOneWidget);
+    expect(t.takeException(), isNull);
+    await t.tap(find.text(Tx.memoria));
+    await t.pump();
+    await t.pump();
+    expect(pedidos.last, ('ram', Periodo.dias7));
+    e.recibir(muestra()); // otra muestra no vuelve a leer antes de un minuto
+    await t.pump();
+    expect(pedidos.length, 2);
   });
 
   testWidgets('el selector de métrica cambia el gráfico', (t) async {

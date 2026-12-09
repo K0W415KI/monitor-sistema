@@ -7,6 +7,8 @@ import 'dart:developer' as dev;
 import 'dart:io';
 import 'dart:isolate';
 
+import 'historial/almacen.dart';
+import 'inteligencia/umbrales.dart';
 import 'modelo.dart' show App, EventoProc;
 import 'nativo.dart';
 import 'sensores/apps.dart';
@@ -308,6 +310,7 @@ class Lector {
       final modelo = f.modelo.isEmpty ? Tx.discoN(f.numero) : f.modelo;
       out.add({
         'nombre': (modelos[f.modelo] ?? 0) > 1 ? '$modelo #${f.numero}' : modelo,
+        'numero': f.numero,
         'letras': letras,
         'libre': libre,
         'total': total,
@@ -349,12 +352,13 @@ class Lector {
 }
 
 /// Lee cada 2 s, con la ventana visible u oculta (spec §9). Mensajes de la interfaz al lector: `'visible'` y `'oculta'`
-/// (GPU Engine cada 2 ticks visible y cada 5 oculta); otro String con ':' = URI a abrir.
-Future<(Stream<Map<String, Object?>>, SendPort)> iniciarLector() async {
+/// (GPU Engine cada 2 ticks visible y cada 5 oculta), `'salir'` (vuelca el historial antes de cerrar la app); otro
+/// String con ':' = URI a abrir. Con [datos], cada muestra se guarda en el historial persistente de esa carpeta.
+Future<(Stream<Map<String, Object?>>, SendPort)> iniciarLector({Directory? datos}) async {
   final entrada = ReceivePort();
   // Un error que escape del isolate (no debería: cada fuente y cada tick lo atrapan) se anota en vez de perderse.
   final errores = ReceivePort()..listen((e) => dev.log('error en el isolate del lector: $e', name: 'lector'));
-  await Isolate.spawn(_principal, entrada.sendPort, debugName: 'lector', onError: errores.sendPort);
+  await Isolate.spawn(_principal, (entrada.sendPort, datos?.path), debugName: 'lector', onError: errores.sendPort);
   final c = StreamController<Map<String, Object?>>();
   final control = Completer<SendPort>();
   entrada.listen((m) {
@@ -367,15 +371,63 @@ Future<(Stream<Map<String, Object?>>, SendPort)> iniciarLector() async {
   return (c.stream, await control.future);
 }
 
-void _principal(SendPort salida) {
+/// Guarda las muestras en el historial persistente sin poner en riesgo la lectura: cada operación que lanza se anota una
+/// vez y se sigue; el lector nunca espera más que la escritura de un bloque (una vez por minuto, sin fsync).
+class Guardador {
+  Guardador(this._crear, {void Function(String op, Object error)? anotar}) : _anotar = anotar ?? _anotarLog;
+
+  final Almacen Function() _crear;
+  final void Function(String op, Object error) _anotar;
+  final _fallidas = <String>{};
+  Almacen? _almacen;
+  bool _sinAlmacen = false;
+  int _ticks = 0;
+
+  static void _anotarLog(String op, Object error) => dev.log('falló el historial ($op): $error', name: 'lector');
+
+  void _seguro(String op, void Function(Almacen a) f) {
+    if (_sinAlmacen) return;
+    try {
+      _almacen ??= _crear();
+    } catch (e) {
+      _sinAlmacen = true; // sin carpeta de datos: la app sigue sin historial persistente
+      if (_fallidas.add('abrir')) _anotar('abrir', e);
+      return;
+    }
+    try {
+      f(_almacen!);
+    } catch (e) {
+      if (_fallidas.add(op)) _anotar(op, e);
+    }
+  }
+
+  /// Una muestra por tick; cada [U.bloqueTicks] se vuelca.
+  void agregar(Map<String, Object?> muestra) {
+    _seguro('agregar', (a) => a.agregar(muestra));
+    if (++_ticks % U.bloqueTicks == 0) _seguro('volcar', (a) => a.volcar());
+  }
+
+  void cerrar() {
+    if (_almacen == null) return;
+    _seguro('cerrar', (a) => a.cerrar());
+    _almacen = null;
+    _sinAlmacen = true; // tras cerrar ya no se escribe (la app está saliendo)
+  }
+}
+
+void _principal((SendPort, String?) args) {
+  final (salida, datos) = args;
   final comandos = ReceivePort();
   salida.send(comandos.sendPort);
   // El lector vive lo que vive la app: no se cierra. Sus handles (PDH, D3DKMT, vista de HWiNFO) y la memoria nativa los
   // libera Windows al terminar el proceso.
   final lector = Lector();
+  final historial = datos == null ? null : Guardador(() => Almacen(Directory(datos)));
   void tick() {
     try {
-      salida.send(lector.leer());
+      final m = lector.leer();
+      salida.send(m);
+      historial?.agregar(m);
     } catch (e, pila) {
       dev.log('falló una lectura: $e', name: 'lector', error: e, stackTrace: pila);
     }
@@ -393,6 +445,8 @@ void _principal(SendPort salida) {
       lector.oculta = false;
     } else if (m == 'oculta') {
       lector.oculta = true;
+    } else if (m == 'salir') {
+      historial?.cerrar();
     } else if (m is String && m.contains(':')) {
       abrir(m, mostrar: 1);
     }
