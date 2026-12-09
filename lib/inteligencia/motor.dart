@@ -400,8 +400,10 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
     final nuevas = {for (final e in r.entries) e.key: e.value.conHisteresis(previas[e.key])};
     evaluaciones = Map.unmodifiable(nuevas);
     aci.forEach((_, a) {
-      final c = a.cobertura;
-      if (c == null || a.registros < U.minCoberturaNudge || (c >= U.coberturaMin && c <= U.coberturaMax)) return;
+      // Sólo con registros nuevos desde el último empujón (la marca va en el JSON del ACI, dentro de motor.json).
+      if (a.nuevos < U.minCoberturaNudge) return;
+      final c = a.coberturaUltimos(a.nuevos);
+      if (c == null || (c >= U.coberturaMin && c <= U.coberturaMax)) return;
       a.empujar(c);
     });
     final d = datos;
@@ -413,7 +415,7 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
     esta = () async {
       try {
         await anterior;
-        if (g == _generacion) await _escribirAparte(d.path, {archivoAutoevaluacion: bytes});
+        if (g == _generacion) await _escribirSiExisteAparte(d.path, archivoAutoevaluacion, bytes);
       } catch (e) {
         dev.log('No se pudo guardar la autoevaluación: $e', name: 'motor');
       } finally {
@@ -686,8 +688,14 @@ Uint8List? _leer(String ruta) {
 
 Future<void> _escribirAparte(String dir, Map<String, Uint8List> archivos) => Isolate.run(() => _escribir(dir, archivos));
 
-void _escribir(String dir, Map<String, Uint8List> archivos) {
-  Directory(dir).createSync(recursive: true);
+/// Como [_escribir] pero sin crear la carpeta: si ya no existe (se borró el historial), no escribe.
+Future<void> _escribirSiExisteAparte(String dir, String nombre, Uint8List b) => Isolate.run(() {
+      if (!Directory(dir).existsSync()) return;
+      _escribir(dir, {nombre: b}, crear: false);
+    });
+
+void _escribir(String dir, Map<String, Uint8List> archivos, {bool crear = true}) {
+  if (crear) Directory(dir).createSync(recursive: true);
   final sep = Platform.pathSeparator;
   archivos.forEach((nombre, b) {
     final tmp = File('$dir$sep$nombre.tmp');

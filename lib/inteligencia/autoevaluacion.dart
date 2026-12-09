@@ -41,13 +41,12 @@ class ResultadoEvaluacion {
       {required this.mase, required this.pinball10, required this.pinball90, required this.cobertura, required this.fecha, this.estado, bool? oculta})
       : oculta = oculta ?? (estado == null && mase.isFinite && mase >= U.maseMaxProyeccion);
 
-  /// Resultado sin métricas (se muestra la proyección).
-  ResultadoEvaluacion.insuficiente(this.fecha, {this.estado = sinDatosSuficientes})
+  /// Resultado sin métricas: no oculta por sí mismo ([oculta] sólo para conservar el de la noche anterior).
+  ResultadoEvaluacion.insuficiente(this.fecha, {this.estado = sinDatosSuficientes, this.oculta = false})
       : mase = double.nan,
         pinball10 = double.nan,
         pinball90 = double.nan,
-        cobertura = double.nan,
-        oculta = false;
+        cobertura = double.nan;
 
   final double mase, pinball10, pinball90, cobertura;
   final DateTime fecha;
@@ -55,15 +54,15 @@ class ResultadoEvaluacion {
   /// Null si hubo métricas; si no, [sinDatosSuficientes] o [noEvaluable].
   final String? estado;
 
-  /// La proyección no se muestra. Sin métricas, nunca.
+  /// La proyección no se muestra. Sin métricas, sólo si ya estaba oculta (una noche sin datos no rompe la histéresis).
   final bool oculta;
 
   bool get suficiente => estado == null && mase.isFinite;
 
   /// Histéresis contra la evaluación [previa] del mismo id: oculta con MASE >= U.maseMaxProyeccion; si ya estaba
-  /// oculta, sigue así salvo con MASE <= U.maseMostrarDeNuevo.
+  /// oculta, sigue así salvo con MASE <= U.maseMostrarDeNuevo. Sin métricas, se conserva el oculta de la [previa].
   ResultadoEvaluacion conHisteresis(ResultadoEvaluacion? previa) {
-    if (!suficiente) return this;
+    if (!suficiente) return ResultadoEvaluacion.insuficiente(fecha, estado: estado ?? sinDatosSuficientes, oculta: previa?.oculta ?? false);
     final o = (previa?.oculta ?? false) ? mase > U.maseMostrarDeNuevo : mase >= U.maseMaxProyeccion;
     return ResultadoEvaluacion(mase: mase, pinball10: pinball10, pinball90: pinball90, cobertura: cobertura, fecha: fecha, oculta: o);
   }
@@ -83,9 +82,10 @@ class ResultadoEvaluacion {
     if (j is! Map || j['fecha'] is! num) return null;
     double n(String k) => switch (j[k]) { final num v when v.isFinite => v.toDouble(), _ => double.nan };
     final fecha = DateTime.fromMillisecondsSinceEpoch((j['fecha'] as num).toInt());
-    final m = n('mase'), estado = j['estado'];
-    if (estado != null || !m.isFinite) return ResultadoEvaluacion.insuficiente(fecha, estado: estado is String ? estado : sinDatosSuficientes);
-    final o = j['oculta'];
+    final m = n('mase'), estado = j['estado'], o = j['oculta'];
+    if (estado != null || !m.isFinite) {
+      return ResultadoEvaluacion.insuficiente(fecha, estado: estado is String ? estado : sinDatosSuficientes, oculta: o == true);
+    }
     return ResultadoEvaluacion(
         mase: m, pinball10: n('pinball10'), pinball90: n('pinball90'), cobertura: n('cobertura'), fecha: fecha, oculta: o is bool ? o : null);
   }
@@ -217,15 +217,16 @@ bool debeEvaluar(DateTime? ultima, DateTime ahora) {
 }
 
 /// Media de cada día calendario local (de medianoche a medianoche) desde el día del primer punto con datos hasta el
-/// del último; NaN en los días sin datos (así el índice es el tiempo real en días).
+/// del último; NaN en los días sin datos (así el índice es el tiempo real en días). El día sale de los campos de fecha
+/// (contados como días UTC), así un día de 23 h o de 25 h (cambio de hora) es un bloque y no corre el índice.
 List<double> bloquesDiarios(List<PuntoHistorico> pts) {
-  DateTime dia(DateTime t) => DateTime(t.year, t.month, t.day);
+  int dia(DateTime t) => DateTime.utc(t.year, t.month, t.day).millisecondsSinceEpoch ~/ Duration.millisecondsPerDay;
   final validos = [for (final p in pts) if (!p.hueco && p.media!.isFinite) p];
   if (validos.isEmpty) return const [];
-  final d0 = validos.map((p) => dia(p.t)).reduce((a, b) => b.isBefore(a) ? b : a);
+  final d0 = validos.map((p) => dia(p.t)).reduce(math.min);
   final grupos = <int, List<double>>{};
   for (final p in validos) {
-    grupos.putIfAbsent((dia(p.t).difference(d0).inHours / 24).round(), () => []).add(p.media!);
+    grupos.putIfAbsent(dia(p.t) - d0, () => []).add(p.media!);
   }
   final ultimo = grupos.keys.reduce(math.max);
   return [for (var i = 0; i <= ultimo; i++) grupos.containsKey(i) ? _media(grupos[i]!) : double.nan];

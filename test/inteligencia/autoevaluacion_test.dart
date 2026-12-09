@@ -156,8 +156,22 @@ void main() {
         vistos.add(previa.oculta);
       }
       expect(vistos, [false, true, true, true, true, false, false, true]);
-      // Sin datos suficientes nunca oculta, aunque la anterior sí.
-      expect(ResultadoEvaluacion.insuficiente(f).conHisteresis(_res(mase: 2, fecha: f)).oculta, isFalse);
+      // Sin datos previos ni anterior oculta: no oculta.
+      expect(ResultadoEvaluacion.insuficiente(f).conHisteresis(null).oculta, isFalse);
+      expect(ResultadoEvaluacion.insuficiente(f).conHisteresis(_res(mase: 0.5, fecha: f)).oculta, isFalse);
+    });
+
+    test('una noche «sin datos suficientes» conserva el oculta anterior (y la siguiente con 0,95 sigue oculta)', () {
+      final f = DateTime(2026, 12, 9, 3);
+      final oculta = _res(mase: 1.2, fecha: f).conHisteresis(null);
+      final sinDatos = ResultadoEvaluacion.insuficiente(f).conHisteresis(oculta);
+      expect(sinDatos.suficiente, isFalse);
+      expect(sinDatos.oculta, isTrue);
+      final ida = ResultadoEvaluacion.deJson(jsonDecode(jsonEncode(sinDatos.toJson())))!;
+      expect(ida.oculta, isTrue);
+      expect(ida.suficiente, isFalse);
+      expect(_res(mase: 0.95, fecha: f).conHisteresis(ida).oculta, isTrue);
+      expect(_res(mase: 0.85, fecha: f).conHisteresis(ida).oculta, isFalse);
     });
   });
   group('debeEvaluar', () {
@@ -194,14 +208,49 @@ void main() {
       expect(baja.escala, lessThan(Aci.escalaMax));
     });
 
-    test('registros: cuántos hay en el buffer', () {
+    test('registros: cuántos hay en el buffer; nuevos desde el último empujón (se guarda en el JSON)', () {
       expect(_aciCon(8, 10).registros, 10);
       expect(_aciCon(8, 10).cobertura, closeTo(0.8, 1e-12));
+      final a = _aciCon(250, 250);
+      expect(a.registros, 200);
+      expect(a.nuevos, 250);
+      a.empujar(0.6);
+      expect(a.nuevos, 0);
+      a.registrar(50, 0, 10);
+      a.registrar(5, 0, 10);
+      expect(a.nuevos, 2);
+      expect(a.coberturaUltimos(2), 0.5);
+      expect(a.coberturaUltimos(1), 1);
+      expect(_copia(a).nuevos, 2);
+      expect(Aci.deJson({'a': 0.2, 'e': [1, 0, 0]})!.nuevos, 3); // un motor.json anterior: todo es nuevo
     });
   });
 
   group('series', () {
     final ahora = DateTime(2026, 12, 9, 3, 1);
+    test('bloques diarios con cambio de hora: un día de 23 h y uno de 25 h son un bloque cada uno', () {
+      // La máquina de pruebas no tiene horario de verano: los puntos llevan la hora local como campos (UTC), con la
+      // hora 2 que falta el día que se adelanta y la hora 1 repetida el día que se atrasa.
+      final pts = <PuntoHistorico>[
+        for (final h in [for (var h = 0; h < 24; h++) if (h != 2) h]) PuntoHistorico(DateTime.utc(2026, 3, 29, h), 10, 10, 10),
+        for (var h = 0; h < 24; h++) PuntoHistorico(DateTime.utc(2026, 3, 30, h), 20, 20, 20),
+        for (final h in [0, 1, 1, for (var h = 2; h < 24; h++) h]) PuntoHistorico(DateTime.utc(2026, 10, 25, h), 30, 30, 30),
+      ];
+      final b = bloquesDiarios(pts);
+      expect(b.first, 10);
+      expect(b[1], 20);
+      expect(b.last, 30);
+      expect(b, hasLength(DateTime.utc(2026, 10, 25).difference(DateTime.utc(2026, 3, 29)).inDays + 1));
+      expect(b.where((v) => v.isFinite), hasLength(3));
+      // Las mismas horas locales con un desfase de 23 h / 25 h entre medianoches no corren el índice.
+      final cerca = bloquesDiarios([
+        PuntoHistorico(DateTime(2026, 3, 29, 0), 1, 1, 1),
+        PuntoHistorico(DateTime(2026, 3, 29, 23, 30), 1, 1, 1),
+        PuntoHistorico(DateTime(2026, 3, 30, 0, 30), 2, 2, 2),
+      ]);
+      expect(cerca, [1, 2]);
+    });
+
     test('bloques diarios alineados a medianoche, con NaN en los días sin datos', () {
       final pts = [
         for (var h = 0; h < 30; h++) PuntoHistorico(DateTime(2026, 12, 1, 20).add(Duration(hours: h)), h.toDouble(), h.toDouble(), h.toDouble()),
@@ -362,6 +411,61 @@ void main() {
       mo.actualizar(m(t1.add(const Duration(minutes: 10))));
       expect(mo.aci['espacio:C@1']!.escala, e);
       await mo.esperarAnalisis();
+    });
+
+    test('ACI: dos noches con el mismo buffer empujan una sola vez (la marca sobrevive a un reinicio)', () async {
+      final dir = carpeta();
+      final t1 = DateTime(2026, 12, 9, 3, 1);
+      Future<Map<String, ResultadoEvaluacion>?> ev(String _, DateTime ahora, Map<String, double> _) async => {'espacio:C': _res(fecha: ahora)};
+      MotorInteligente nuevo() => MotorInteligente(datos: dir, reloj: () => t1, fuente: FuenteProyecciones(leer: (_, _) async => an), evaluador: ev);
+      Future<void> noche(MotorInteligente mo, DateTime t) async {
+        mo.actualizar(m(t));
+        await mo.esperarAnalisis();
+        mo.actualizar(m(t.add(const Duration(minutes: 1))));
+        await mo.esperarAnalisis();
+      }
+
+      var mo = nuevo();
+      await mo.cargar();
+      // Una clave que el motor no emite ni verifica (sin disco Z): sólo la mueve la evaluación nocturna.
+      mo.aci['espacio:Z@1'] = _aciCon(24, 40); // 0,60
+      await noche(mo, t1);
+      final e1 = mo.aci['espacio:Z@1']!.escala;
+      expect(e1, greaterThan(_aciCon(24, 40).escala));
+      await noche(mo, t1.add(const Duration(days: 1)));
+      expect(mo.aci['espacio:Z@1']!.escala, e1); // mismo buffer: nada nuevo
+      await mo.guardar();
+      mo = nuevo();
+      await mo.cargar();
+      await noche(mo, t1.add(const Duration(days: 2)));
+      expect(mo.aci['espacio:Z@1']!.escala, closeTo(e1, 1e-12)); // tampoco tras reiniciar
+      // 30 registros nuevos, todos fuera: otro empujón (medido sólo sobre los nuevos).
+      final a = mo.aci['espacio:Z@1']!;
+      for (var i = 0; i < 30; i++) {
+        a.registrar(50, 0, 10);
+      }
+      final antes = _copia(a)..empujar(0);
+      await noche(mo, t1.add(const Duration(days: 3)));
+      expect(mo.aci['espacio:Z@1']!.escala, closeTo(antes.escala, 1e-12));
+    });
+
+    test('la escritura de evaluacion.json no vuelve a crear una carpeta de datos borrada', () async {
+      final base = carpeta();
+      final dir = Directory('${base.path}${Platform.pathSeparator}datos')..createSync();
+      final t1 = DateTime(2026, 12, 9, 3, 1);
+      final mo = MotorInteligente(
+          datos: dir,
+          reloj: () => t1,
+          fuente: FuenteProyecciones(leer: (_, _) async => an),
+          evaluador: (_, ahora, _) async => {'espacio:C': _res(fecha: ahora)});
+      await mo.cargar();
+      mo.actualizar(m(t1));
+      await mo.esperarAnalisis();
+      dir.deleteSync(recursive: true);
+      mo.actualizar(m(t1.add(const Duration(minutes: 1))));
+      await mo.esperarAnalisis();
+      expect(mo.evaluaciones, isNotEmpty); // se aplica igual
+      expect(dir.existsSync(), isFalse);
     });
 
     test('evaluacion.json válido se carga (oculta y no reevalúa antes de 20 h); uno roto se ignora y se reevalúa', () async {
