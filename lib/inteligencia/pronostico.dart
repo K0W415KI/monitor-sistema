@@ -102,6 +102,9 @@ class Aci {
     return x;
   }
 
+  /// Registros en el buffer (bandas verificadas, a lo sumo [tamBuffer]).
+  int get registros => _errores.length;
+
   /// Cobertura empírica de los últimos [tamBuffer] registros (null sin registros).
   double? get cobertura => _errores.isEmpty ? null : _errores.where((e) => !e).length / _errores.length;
 

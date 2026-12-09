@@ -155,11 +155,14 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
   /// Autoevaluación por id de proyección (tarea 16): con MASE >= 1 la proyección no se muestra.
   Map<String, ResultadoEvaluacion> evaluaciones = const {};
 
-  /// Hora (de las muestras) de la última autoevaluación, la que está en curso y la lista para aplicar (con la hora para
-  /// la que se pidió: se aplica en el primer tick con hora >= esa + U.aplicarAnalisisTras, así el replay es determinista).
-  DateTime? _ultimaEvaluacion;
-  Future<void>? _evaluando;
+  /// Hora (de las muestras) de la última autoevaluación hecha, la que está en curso y la lista para aplicar (con la hora
+  /// para la que se pidió: se aplica en el primer tick con hora >= esa + U.aplicarAnalisisTras, así el replay es
+  /// determinista). Tras un fallo no se reintenta antes de [_noAntesDe]. [_generacion] sube con [olvidarEvaluacion]: un
+  /// resultado pedido en una generación anterior no se aplica ni se escribe.
+  DateTime? _ultimaEvaluacion, _noAntesDe;
+  Future<void>? _evaluando, _escribiendoEvaluacion;
   (Map<String, ResultadoEvaluacion>, DateTime)? _evaluacionLista;
+  int _generacion = 0;
 
   /// ACI por clave de banda (`commit`, `espacio:<letra>@<días>`), entre llamadas: cada banda emitida se verifica
   /// cuando vence su horizonte (la tarea 16 puede ajustarlos).
@@ -337,49 +340,87 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
     }
   }
 
-  /// Espera la lectura horaria y la autoevaluación en curso (para el replay: así quedan listas antes del tick en que se
-  /// aplican).
+  /// Espera la lectura horaria, la autoevaluación y su escritura en curso (para el replay: así quedan listas antes del
+  /// tick en que se aplican).
   Future<void> esperarAnalisis() async {
     await _fuente?.esperarAnalisis();
     await _evaluando;
+    await _escribiendoEvaluacion;
+  }
+
+  /// Olvida la autoevaluación («Borrar historial»): resultados, fecha (se vuelve a evaluar) y lo pedido o listo para
+  /// aplicar. Devuelve la escritura de evaluacion.json en curso, para esperarla antes de borrar el archivo.
+  Future<void> olvidarEvaluacion() {
+    _generacion++;
+    evaluaciones = const {};
+    _ultimaEvaluacion = null;
+    _noAntesDe = null;
+    _evaluacionLista = null;
+    _tProyeccion = null;
+    return _escribiendoEvaluacion ?? Future.value();
   }
 
   /// Aplica la autoevaluación lista si ya toca y lanza otra si corresponde (después de las 03:00, más de 20 h desde la
-  /// anterior y ninguna en curso). Corre en otro isolate y no se espera.
+  /// anterior, ninguna en curso y, tras un fallo, pasada U.reintentoEvaluacion). Corre en otro isolate y no se espera.
   void _autoevaluar(DateTime t) {
     final lista = _evaluacionLista;
     if (lista != null && !t.isBefore(lista.$2.add(U.aplicarAnalisisTras))) {
       _evaluacionLista = null;
-      _aplicarEvaluacion(lista.$1);
+      _aplicarEvaluacion(lista.$1, lista.$2);
       _tProyeccion = null; // se recalculan las proyecciones en este tick
     }
     final d = datos;
     if (d == null || _evaluando != null || _evaluacionLista != null || !debeEvaluar(_ultimaEvaluacion, t)) return;
-    _ultimaEvaluacion = t;
+    final no = _noAntesDe;
+    if (no != null && t.isBefore(no) && no.difference(t) <= U.reintentoEvaluacion) return;
+    final g = _generacion;
     final escalas = {for (final e in aci.entries) e.key: e.value.escala};
-    _evaluando = () async {
-      try {
-        final r = await _evaluador(d.path, t, escalas);
-        if (r != null) _evaluacionLista = (r, t);
-      } catch (e) {
-        dev.log('No se pudo hacer la autoevaluación: $e', name: 'motor');
-      } finally {
-        _evaluando = null;
-      }
-    }();
+    void fallo(Object? e) {
+      if (g != _generacion) return;
+      if (e != null) dev.log('No se pudo hacer la autoevaluación: $e', name: 'motor');
+      _noAntesDe = t.add(U.reintentoEvaluacion);
+    }
+
+    // Future.sync: una excepción sincrónica del evaluador también termina en el futuro (nunca queda en curso para siempre).
+    _evaluando = Future.sync(() => _evaluador(d.path, t, escalas)).then((r) {
+      if (r == null) return fallo(null);
+      if (g != _generacion) return;
+      _ultimaEvaluacion = t;
+      _noAntesDe = null;
+      _evaluacionLista = (r, t);
+    }, onError: fallo).whenComplete(() => _evaluando = null);
   }
 
-  /// Oculta lo que la evaluación dice (MASE >= 1) y, con cobertura fuera de U.coberturaMin–U.coberturaMax, da un
-  /// empujón acotado a los ACI de esa proyección (`<id>` y `<id>@<días>`).
-  void _aplicarEvaluacion(Map<String, ResultadoEvaluacion> r) {
-    evaluaciones = Map.unmodifiable(r);
-    r.forEach((id, e) {
-      final c = e.cobertura;
-      if (!e.suficiente || !c.isFinite || (c >= U.coberturaMin && c <= U.coberturaMax)) return;
-      aci.forEach((clave, a) {
-        if (clave == id || clave.startsWith('$id@')) a.empujar(c);
-      });
+  /// Aplica los resultados con histéresis (MASE >= 1 oculta; vuelve con <= 0,9), guarda evaluacion.json (en otro
+  /// isolate, si no se olvidó antes) y da un empujón acotado a cada ACI cuya cobertura medida en su propio buffer (las
+  /// bandas mostradas ya verificadas, al menos U.minCoberturaNudge) sale de U.coberturaMin–U.coberturaMax. La cobertura
+  /// de la banda del pronosticador de la evaluación queda sólo como diagnóstico.
+  void _aplicarEvaluacion(Map<String, ResultadoEvaluacion> r, DateTime fecha) {
+    final previas = evaluaciones;
+    final nuevas = {for (final e in r.entries) e.key: e.value.conHisteresis(previas[e.key])};
+    evaluaciones = Map.unmodifiable(nuevas);
+    aci.forEach((_, a) {
+      final c = a.cobertura;
+      if (c == null || a.registros < U.minCoberturaNudge || (c >= U.coberturaMin && c <= U.coberturaMax)) return;
+      a.empujar(c);
     });
+    final d = datos;
+    if (d == null) return;
+    final g = _generacion;
+    final bytes = Uint8List.fromList(utf8.encode(jsonEncode(evaluacionJson(fecha, nuevas))));
+    final anterior = _escribiendoEvaluacion;
+    late final Future<void> esta;
+    esta = () async {
+      try {
+        await anterior;
+        if (g == _generacion) await _escribirAparte(d.path, {archivoAutoevaluacion: bytes});
+      } catch (e) {
+        dev.log('No se pudo guardar la autoevaluación: $e', name: 'motor');
+      } finally {
+        if (identical(_escribiendoEvaluacion, esta)) _escribiendoEvaluacion = null;
+      }
+    }();
+    _escribiendoEvaluacion = esta;
   }
 
   /// Los incidentes de las proyecciones se suman a los del motor; con el mismo id gana el del motor (nunca es de menos

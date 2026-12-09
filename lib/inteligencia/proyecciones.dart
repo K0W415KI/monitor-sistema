@@ -348,9 +348,6 @@ class AnalisisHorario {
   );
 }
 
-/// Valores de [pts] agrupados en bloques de [bloque] (media, o mediana de las medias), para la autoevaluación.
-List<double> bloquesDe(List<PuntoHistorico> pts, Duration bloque, {bool usarMediana = false}) => _bloques(pts, bloque, usarMediana: usarMediana).$2;
-
 double _span(List<PuntoHistorico> pts) {
   final v = [for (final p in pts) if (!p.hueco) p.t];
   return v.length < 2 ? 0 : v.last.difference(v.first).inMilliseconds / _msDia;
