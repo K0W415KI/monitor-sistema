@@ -1,6 +1,7 @@
 // Motor de detección (tarea 1.13): reglas de piso como mínimo, presión de memoria y sobrecarga de CPU absolutas, y un
 // detector estadístico (CUSUM + histéresis sobre las líneas base) por serie del sistema cuando ya aprendió lo normal.
 
+import 'dart:convert';
 import 'dart:developer' as dev;
 import 'dart:io';
 import 'dart:isolate';
@@ -19,6 +20,10 @@ import 'umbrales.dart';
 
 /// Nombre del archivo de las líneas base dentro de la carpeta de datos.
 const archivoLineasBase = 'lineas-base.bin';
+
+/// Estado del motor que sobrevive a un reinicio: cierres recientes (enfriamiento y agrupación), avisos de la última hora
+/// y series adoptando un nivel nuevo.
+const archivoEstadoMotor = 'motor.json';
 
 const _nominal = Duration(milliseconds: 2000);
 
@@ -67,9 +72,13 @@ Incidente _copia(Incidente i, {Nivel? nivel, DateTime? desde, String? titulo, St
 /// Proveedor de incidentes con inteligencia. Las reglas de piso siempre corren y ninguno de sus incidentes se pierde;
 /// durante «aprendiendo» sólo avisan el piso y las reglas absolutas (presión de memoria, sobrecarga de CPU).
 class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
-  MotorInteligente({ReglasDePiso? piso, this.datos, this.reloj = DateTime.now})
+  /// [leer] lee un archivo de la carpeta de datos (null si no existe); por omisión, en otro isolate.
+  MotorInteligente({ReglasDePiso? piso, this.datos, this.reloj = DateTime.now, Future<Uint8List?> Function(String ruta)? leer})
       : piso = piso ?? ReglasDePiso(),
+        _leer = leer ?? _leerAparte,
         _lb = LineasBase(reloj: reloj);
+
+  final Future<Uint8List?> Function(String ruta) _leer;
 
   final ReglasDePiso piso;
 
@@ -81,7 +90,7 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
   final _presion = PresionMemoria();
   final _sobrecarga = SobrecargaCpu();
   final _detectores = [for (final s in const ['cpu', 'commit', 'memStall', 'potencia', 'temp']) DetectorSerie(s)];
-  final _rastros = {for (final s in const ['cpu', 'commit', 'memStall', 'potencia', 'temp']) s: _Rastro()};
+  final _rastros = {for (final s in const ['cpu', 'commit', 'memStall', 'potencia', 'temp', 'ram']) s: _Rastro()};
 
   /// Piso absoluto del detector estadístico, en las unidades de LineasBase.valor (la potencia no tiene).
   static bool _sobrePiso(String serie, double x, Senales s) => switch (serie) {
@@ -152,16 +161,20 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
       }
     }
     for (final e in _rastros.entries) {
-      e.value.agregar(LineasBase.valor(e.key, m, s));
+      e.value.agregar(e.key == 'ram' ? m.ramPct : LineasBase.valor(e.key, m, s));
     }
 
     final fuentes = <_Fuente>[];
     final nm = _presion.agregar(s, m.ramTotal, t: t);
     if (nm != null) {
+      // Texto, gráfico y límite de lo que la dispara: el commit o la RAM disponible.
       final c = s.commitRatio;
-      fuentes.add(_Fuente('memoria:', TipoIncidente.memoria, nm, _presion.desde ?? t, Tx.presionMemoria,
-          c == null ? Tx.enUso(pct(m.ramPct)) : Tx.comprometida(pct(c * 100)), 'commit',
-          limite: U.commitCritico * 100, prioridad: 2));
+      final porCommit = _presion.porCommit && c != null;
+      fuentes.add(porCommit
+          ? _Fuente('memoria:', TipoIncidente.memoria, nm, _presion.desde ?? t, Tx.presionMemoria, Tx.comprometida(pct(c * 100)), 'commit',
+              limite: U.commitCritico * 100, prioridad: 2)
+          : _Fuente('memoria:', TipoIncidente.memoria, nm, _presion.desde ?? t, Tx.presionMemoria, Tx.enUso(pct(m.ramPct)), 'ram',
+              limite: (1 - U.disponibleMinFraccion) * 100, prioridad: 2));
     }
     final nc = _sobrecarga.agregar(m.cpu, m.enchufada || !m.tieneBateria, s.saturacionCpu, t: t);
     if (nc != null) {
@@ -181,6 +194,7 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
       } else {
         d.restaurada = false;
         d.adoptando = false;
+        d.silenciada = false;
         d.abierta ? d.agregar(0, sobrePiso: false, dt: dt, t: t) : d.reiniciar();
       }
       if (d.congela != _lb.congelada(d.serie)) _lb.congelar(d.serie, d.congela);
@@ -311,14 +325,15 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
     return true;
   }
 
-  /// Lee las líneas base guardadas (fuera del isolate de la interfaz). Sin archivo o con uno roto, aprende de cero.
+  /// Lee las líneas base y el estado del motor guardados (fuera del isolate de la interfaz). Sin archivo, o con uno
+  /// roto o ilegible, aprende de cero.
   Future<void> cargar() async {
     final d = datos;
     if (d == null) return;
+    final sep = Platform.pathSeparator;
     try {
-      final bytes = await _leerAparte('${d.path}${Platform.pathSeparator}$archivoLineasBase');
-      if (bytes == null) return;
-      _lb.cargar(bytes);
+      final bytes = await _leer('${d.path}$sep$archivoLineasBase');
+      if (bytes != null) _lb.cargar(bytes);
     } catch (e) {
       dev.log('No se pudieron leer las líneas base: $e', name: 'motor');
       _lb.cargar(Uint8List(0)); // vacía: aprende de cero
@@ -326,9 +341,45 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
     for (final det in _detectores) {
       det.restaurada = _lb.congelada(det.serie);
     }
+    try {
+      final bytes = await _leer('${d.path}$sep$archivoEstadoMotor');
+      if (bytes != null) _cargarEstado(jsonDecode(utf8.decode(bytes)));
+    } catch (e) {
+      dev.log('No se pudo leer el estado del motor: $e', name: 'motor');
+    }
   }
 
-  /// Serializa en este isolate y escribe en otro (archivo temporal + renombrar). Cada hora y al salir.
+  /// Cierres recientes (los incidentes abiertos cuentan como cerrados en la última muestra), avisos de la última hora y
+  /// series adoptando un nivel nuevo. Horas de las muestras, en ms.
+  Map<String, Object?> _estado() {
+    final cierres = {..._cierres};
+    final t = _ultima;
+    if (t != null) {
+      _mostrados.forEach((id, desde) => cierres[id] = (desde, t));
+    }
+    return {
+      'v': 1,
+      'cierres': {for (final e in cierres.entries) e.key: [e.value.$1.millisecondsSinceEpoch, e.value.$2.millisecondsSinceEpoch]},
+      'avisos': [for (final a in _avisosHora) a.millisecondsSinceEpoch],
+      'adoptando': [for (final d in _detectores) if (d.adoptando || d.silenciada) d.serie],
+    };
+  }
+
+  void _cargarEstado(Object? j) {
+    if (j is! Map || j['v'] != 1) return;
+    DateTime ms(Object? x) => DateTime.fromMillisecondsSinceEpoch((x as num).toInt());
+    final cierres = <String, (DateTime, DateTime)>{};
+    (j['cierres'] as Map).forEach((k, v) => cierres[k as String] = (ms((v as List)[0]), ms(v[1])));
+    final avisos = [for (final a in j['avisos'] as List) ms(a)];
+    final adoptando = {for (final a in j['adoptando'] as List) a as String};
+    _cierres.addAll(cierres);
+    _avisosHora.addAll(avisos.length > U.topeAvisosHora ? avisos.sublist(avisos.length - U.topeAvisosHora) : avisos);
+    for (final d in _detectores) {
+      if (adoptando.contains(d.serie)) d.silenciar();
+    }
+  }
+
+  /// Serializa en este isolate y escribe en otro (archivo temporal + renombrar). Cada hora y al salir; nunca lanza.
   /// Una sola escritura a la vez: si ya hay una en curso, se espera esa.
   Future<void> guardar() => _guardando ??= _guardar().whenComplete(() => _guardando = null);
 
@@ -336,9 +387,12 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
     final d = datos;
     if (d == null) return;
     try {
-      await _escribirAparte(d.path, _lb.guardar());
-    } on FileSystemException catch (e) {
-      dev.log('No se pudieron guardar las líneas base: $e', name: 'motor');
+      await _escribirAparte(d.path, {
+        archivoLineasBase: _lb.guardar(),
+        archivoEstadoMotor: Uint8List.fromList(utf8.encode(jsonEncode(_estado()))),
+      });
+    } catch (e) {
+      dev.log('No se pudo guardar el estado del motor: $e', name: 'motor');
     }
   }
 }
@@ -355,12 +409,14 @@ Uint8List? _leer(String ruta) {
   }
 }
 
-Future<void> _escribirAparte(String dir, Uint8List b) => Isolate.run(() => _escribir(dir, b));
+Future<void> _escribirAparte(String dir, Map<String, Uint8List> archivos) => Isolate.run(() => _escribir(dir, archivos));
 
-void _escribir(String dir, Uint8List b) {
+void _escribir(String dir, Map<String, Uint8List> archivos) {
   Directory(dir).createSync(recursive: true);
   final sep = Platform.pathSeparator;
-  final tmp = File('$dir$sep$archivoLineasBase.tmp');
-  tmp.writeAsBytesSync(b, flush: true);
-  tmp.renameSync('$dir$sep$archivoLineasBase');
+  archivos.forEach((nombre, b) {
+    final tmp = File('$dir$sep$nombre.tmp');
+    tmp.writeAsBytesSync(b, flush: true);
+    tmp.renameSync('$dir$sep$nombre');
+  });
 }

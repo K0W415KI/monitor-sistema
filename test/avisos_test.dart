@@ -212,10 +212,36 @@ void main() {
     await abrir([adv]);
     await abrir([crit]);
     expect(ventana.notificados, hasLength(3));
-    // Un crítico nuevo (no escalado) del mismo tipo sí respeta los 5 min.
+    // El mismo crítico que cierra y reabre enseguida no vuelve a avisar (lo último avisado de ese tipo fue él, crítico).
     await abrir([]);
     await abrir([crit]);
     expect(ventana.notificados, hasLength(3));
+  });
+
+  test('un crítico nuevo no espera los 5 min del tipo tras una advertencia', () async {
+    estado.oculto = true;
+    // Potencia (tipo cpu, advertencia) y enseguida el crítico de CPU del piso.
+    await abrir([Incidente(id: 'potencia:', tipo: TipoIncidente.cpu, nivel: Nivel.advertencia, desde: ahora, titulo: 'Consumo del procesador alto', dato: '30 W')]);
+    ahora = ahora.add(const Duration(minutes: 1));
+    await abrir([_inc(TipoIncidente.cpu, Nivel.critico, titulo: 'Uso de CPU alto', dato: '95 % sostenido')]);
+    expect(ventana.notificados.map((n) => n['id']), ['potencia:', 'cpu:']);
+  });
+
+  test('una advertencia de temperatura cierra y el crítico reabre el mismo id: avisa', () async {
+    estado.oculto = true;
+    await abrir([_inc(TipoIncidente.temperatura, Nivel.advertencia)]);
+    await abrir([]);
+    ahora = ahora.add(const Duration(minutes: 1));
+    await abrir([_inc(TipoIncidente.temperatura, Nivel.critico)]);
+    expect(ventana.notificados.map((n) => n['id']), ['temperatura:', 'temperatura:']);
+  });
+
+  test('S.M.A.R.T. de C y después de D: avisan los dos', () async {
+    estado.oculto = true;
+    await abrir([_inc(TipoIncidente.saludDisco, Nivel.critico, unidad: 'C')]);
+    ahora = ahora.add(const Duration(minutes: 1));
+    await abrir([_inc(TipoIncidente.saludDisco, Nivel.critico, unidad: 'C'), _inc(TipoIncidente.saludDisco, Nivel.critico, unidad: 'D')]);
+    expect(ventana.notificados.map((n) => n['id']), ['saludDisco:C', 'saludDisco:D']);
   });
 
   test('dos incidentes del mismo tipo en la misma muestra: un solo aviso', () async {

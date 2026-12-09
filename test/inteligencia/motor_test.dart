@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:monitor_sistema/incidentes.dart';
@@ -71,11 +72,12 @@ class _Guion {
   List<Incidente> ultimo = const [];
   _Guion(this.motor, [DateTime? desde]) : t = desde ?? _t0;
 
-  List<Incidente> tick({double cpu = 20, double ruido = 2, double commit = 0.33, double hard = 0, double ramPct = 40, Duration paso = _paso, List<Map<String, Object?>>? discos}) {
+  List<Incidente> tick(
+      {double cpu = 20, double ruido = 2, double commit = 0.33, double hard = 0, double ramPct = 40, double potencia = 10, Duration paso = _paso, List<Map<String, Object?>>? discos}) {
     t = t.add(paso);
     _ahora = t;
-    return ultimo = motor.actualizar(
-        _m(t, cpu: cpu + (_r.nextDouble() * 2 - 1) * ruido, commit: commit, hard: hard, ramPct: ramPct, discos: discos));
+    return ultimo = motor.actualizar(_m(t,
+        cpu: cpu + (_r.nextDouble() * 2 - 1) * ruido, commit: commit, hard: hard, ramPct: ramPct, potencia: potencia, discos: discos));
   }
 
   Incidente? de(String id) => ultimo.where((i) => i.id == id).firstOrNull;
@@ -361,7 +363,7 @@ void main() {
     expect(g.de('memoria:')?.nivel, Nivel.advertencia);
   });
 
-  test('commit estadístico: abre con su dato y gráfico; a los 30 min se descongela, cierra y adopta el nivel', () async {
+  test('commit estadístico: abre con su dato y gráfico; a los 30 min se descongela sin cerrar y cierra sola al adoptar', () async {
     final g = _Guion(await _aprendido());
     for (var i = 0; i < 30; i++) {
       g.tick();
@@ -378,16 +380,39 @@ void main() {
     expect(i.serie.last, closeTo(80, 0.01));
     final lb = g.motor.lineasBase;
     expect(lb.congelada('commit'), isTrue);
-    while (g.de('memoria:') != null && g.t.difference(abrio) < const Duration(minutes: 40)) {
-      g.tick(commit: 0.80);
+    while (lb.congelada('commit') && g.t.difference(abrio) < const Duration(hours: 1)) {
+      expect(g.tick(commit: 0.80), isNotEmpty);
     }
     expect(g.t.difference(abrio).inSeconds, inInclusiveRange(U.congelacionMax.inSeconds, U.congelacionMax.inSeconds + 4));
-    expect(lb.congelada('commit'), isFalse);
+    expect(g.de('memoria:'), isNotNull); // descongelar no cierra
     final media = lb.media('commit');
+    while (g.de('memoria:') != null && g.t.difference(abrio) < const Duration(hours: 6)) {
+      g.tick(commit: 0.80);
+    }
+    expect(g.de('memoria:'), isNull, reason: 'la base adopta el nivel nuevo y el incidente cierra solo');
+    expect(lb.media('commit')!, greaterThan(media!));
     for (var i = 0; i < 300; i++) {
       expect(g.tick(commit: 0.80), isEmpty);
     }
-    expect(lb.media('commit')!, greaterThan(media!));
+  });
+
+  test('una rampa sostenida sigue abierta al descongelar la base (no hay cierre forzado)', () async {
+    final g = _Guion(await _aprendido());
+    for (var i = 0; i < 30; i++) {
+      g.tick();
+    }
+    // +1,5 W por minuto. Ojo: con la base adoptando, cualquier rampa termina cerrando (la EWMA la sigue con un retraso
+    // y su σ crece con ese retraso, z → 1); acá se verifica que sigue abierta bastante después de descongelar.
+    var w = 10.0;
+    while (g.de('potencia:') == null) {
+      g.tick(potencia: w += 0.05);
+    }
+    final abrio = g.t;
+    while (g.t.difference(abrio) < const Duration(minutes: 50)) {
+      g.tick(potencia: w += 0.05);
+      expect(g.de('potencia:'), isNotNull, reason: 'a ${g.t.difference(abrio)} con ${w.toStringAsFixed(1)} W');
+    }
+    expect(g.motor.lineasBase.congelada('potencia'), isFalse);
   });
 
   test('esperas de memoria: 3 % no avisa; 20 % con fallos duros avisa con su título, dato y gráfico', () async {
@@ -469,5 +494,90 @@ void main() {
     final c = MotorInteligente(datos: dir, reloj: () => _ahora);
     await c.cargar();
     expect(c.aprendiendo, isNotNull);
+  });
+
+  test('presión por RAM disponible: texto, gráfico y límite de RAM; por commit, los de commit', () {
+    final g = _Guion(MotorInteligente(reloj: () => _ahora));
+    for (var i = 0; i < 3; i++) {
+      g.tick(commit: 0.5, hard: 800, ramPct: 97); // disponible 3 % de 16 GB < 800 MB
+    }
+    var i = g.de('memoria:')!;
+    expect(i.titulo, Tx.presionMemoria);
+    expect(i.dato, Tx.enUso('97 %'));
+    expect(i.serie.last, closeTo(97, 0.01));
+    expect(i.limite, closeTo((1 - U.disponibleMinFraccion) * 100, 1e-9));
+    g.tick(commit: 0.9, hard: 800, ramPct: 97);
+    i = g.de('memoria:')!;
+    expect(i.dato, Tx.comprometida('90 %'));
+    expect(i.serie.last, closeTo(90, 0.01));
+    expect(i.limite, U.commitCritico * 100);
+  });
+
+  test('el enfriamiento sobrevive a un reinicio', () async {
+    final dir = Directory.systemTemp.createTempSync('motor_reinicio_');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    _ahora = _t0;
+    final a = _Guion(MotorInteligente(datos: dir, reloj: () => _ahora));
+    for (var i = 0; i < 3; i++) {
+      a.tick(commit: 0.9, hard: 800);
+    }
+    while (a.de('memoria:') != null) {
+      a.tick(commit: 0.5);
+    }
+    final cierre = a.t;
+    await a.motor.guardar();
+    // Reinicia a los 3 min (fuera de la agrupación, dentro del enfriamiento): la presión vuelve y no avisa.
+    final b = _Guion(MotorInteligente(datos: dir, reloj: () => _ahora), cierre.add(const Duration(minutes: 3)));
+    await b.motor.cargar();
+    for (var i = 0; i < 10; i++) {
+      expect(b.tick(commit: 0.9, hard: 800), isEmpty);
+    }
+  });
+
+  test('un reinicio mientras la serie adopta un nivel nuevo no vuelve a avisar del mismo cambio', () async {
+    final a = _Guion(await _aprendido());
+    for (var i = 0; i < 30; i++) {
+      a.tick();
+    }
+    while (a.de('memoria:') == null) {
+      a.tick(commit: 0.80);
+    }
+    final desde = a.t;
+    while (a.motor.lineasBase.congelada('commit') && a.t.difference(desde) < const Duration(hours: 1)) {
+      a.tick(commit: 0.80);
+    }
+    expect(a.motor.lineasBase.congelada('commit'), isFalse);
+    await a.motor.guardar();
+    // Reinicio 20 min después (fuera del enfriamiento: el incidente abierto cuenta como cerrado al guardar).
+    final b = _Guion(MotorInteligente(datos: a.motor.datos, reloj: () => _ahora), a.t.add(const Duration(minutes: 20)));
+    await b.motor.cargar();
+    for (var i = 0; i < 300; i++) {
+      expect(b.tick(commit: 0.80), isEmpty);
+    }
+    // Sin el estado del motor (sólo las líneas base), el mismo reinicio sí vuelve a avisar.
+    File('${a.motor.datos!.path}${Platform.pathSeparator}$archivoEstadoMotor').deleteSync();
+    final c = _Guion(MotorInteligente(datos: a.motor.datos, reloj: () => _ahora), a.t.add(const Duration(minutes: 20)));
+    await c.motor.cargar();
+    var avisa = false;
+    for (var i = 0; i < 300 && !avisa; i++) {
+      avisa = c.tick(commit: 0.80).isNotEmpty;
+    }
+    expect(avisa, isTrue);
+  });
+
+  test('si leer falla (isolate o disco), cargar no lanza y aprende de cero', () async {
+    final m = MotorInteligente(datos: _aprendida, reloj: () => _ahora, leer: (_) async => throw const FileSystemException('sin acceso'));
+    await m.cargar();
+    expect(m.aprendiendo, isNotNull);
+    final n = MotorInteligente(datos: _aprendida, reloj: () => _ahora, leer: (_) async => Uint8List.fromList([1, 2, 3]));
+    await n.cargar(); // líneas base y estado ilegibles
+    expect(n.aprendiendo, isNotNull);
+  });
+
+  test('guardar nunca lanza (carpeta imposible)', () async {
+    final archivo = File('${Directory.systemTemp.createTempSync('motor_noescribe_').path}${Platform.pathSeparator}soy_un_archivo')..writeAsStringSync('x');
+    addTearDown(() => archivo.parent.deleteSync(recursive: true));
+    final m = MotorInteligente(datos: Directory(archivo.path), reloj: () => _ahora);
+    await expectLater(m.guardar(), completes);
   });
 }

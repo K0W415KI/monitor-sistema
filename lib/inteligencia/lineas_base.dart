@@ -357,6 +357,7 @@ class LineasBase {
 
   void _vaciar() {
     _series.clear();
+    _congeladas.clear();
     _apps.clear();
     _candidatas.clear();
     _minFranja.fillRange(0, 48, 0);

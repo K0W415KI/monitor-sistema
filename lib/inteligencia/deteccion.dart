@@ -75,18 +75,12 @@ class Histeresis {
 
   /// Hueco en las muestras: olvida la racha pendiente (ni abre ni cierra por el hueco), conserva el estado.
   void reiniciar() => _racha = null;
-
-  /// Cierra la alarma ya (congelación máxima cumplida).
-  void cerrar() {
-    _estado = EstadoAlarma.inactiva;
-    _desde = null;
-    _racha = null;
-  }
 }
 
 /// CUSUM + histéresis sobre el z de una serie del sistema (06 §3 y §6). CUSUM vuelve a cero cada vez que la alarma abre
-/// o cierra (Page). Una alarma abierta más de U.congelacionMax se cierra y la serie adopta el nuevo nivel: no vuelve a
-/// abrir hasta que el z suavizado baje de U.zSalir. Los 30 min son de tiempo observado: un hueco no cuenta.
+/// o cierra (Page). La base se congela con la alarma abierta, como mucho U.congelacionMax de tiempo observado (un hueco
+/// no cuenta): después la serie adopta el nivel nuevo (la base aprende) y la alarma sigue abierta hasta cerrar sola,
+/// cuando el z suavizado baja de U.zSalir porque la base ya se movió.
 class DetectorSerie {
   final String serie;
   final cusum = Cusum();
@@ -97,8 +91,18 @@ class DetectorSerie {
   /// U.duracionMinima de calma o hasta que la alarma vuelva a abrir.
   bool restaurada = false;
 
-  /// Tras la congelación máxima: la base aprende el nivel nuevo y la alarma no reabre mientras tanto.
+  /// Alarma abierta que pasó la congelación máxima: la base aprende el nivel nuevo.
   bool adoptando = false;
+
+  /// Venía adoptando en lo guardado: no abre hasta que el z suavizado baje de U.zSalir (no vuelve a avisar del mismo
+  /// cambio de nivel al reiniciar la app). Ver [silenciar].
+  bool silenciada = false;
+
+  /// Restaura «adoptando» de lo guardado: el z suavizado arranca alto, así sólo baja si el valor ya es normal.
+  void silenciar() {
+    silenciada = true;
+    suave.reiniciar(U.zTope);
+  }
   DateTime? _calma;
 
   /// Tiempo observado (suma de dt, sin los huecos) con la alarma abierta.
@@ -108,7 +112,7 @@ class DetectorSerie {
   bool get abierta => hist.estado == EstadoAlarma.abierta;
 
   /// La línea base de la serie no debe aprender.
-  bool get congela => abierta || restaurada;
+  bool get congela => (abierta && !adoptando) || restaurada;
 
   /// [sobrePiso]: el valor supera el piso absoluto de la serie; si no, z sólo puede bajar (no avisa de un 2 → 15 % y
   /// deja cerrar).
@@ -116,35 +120,27 @@ class DetectorSerie {
     var zz = z.isFinite ? z.clamp(-U.zTope, U.zTope).toDouble() : 0.0;
     if (!sobrePiso) zz = math.min(zz, 0);
     final zs = suave.agregar(zz, dt);
-    if (adoptando) {
-      if (zs < U.zSalir) {
-        adoptando = false;
-        cusum.reiniciar();
-      }
-      return;
-    }
+    if (silenciada && zs < U.zSalir) silenciada = false;
+    final c = cusum.agregar(zz);
     final antes = hist.estado;
-    hist.agregar(zs, cusum.agregar(zz), t);
+    if (!(silenciada && !abierta)) hist.agregar(zs, c, t);
     if (hist.estado != antes) {
       cusum.reiniciar();
       _abierta = Duration.zero;
+      adoptando = false;
     } else if (abierta && dt > Duration.zero) {
       _abierta += dt;
     }
-    if (abierta && _abierta >= U.congelacionMax) {
-      hist.cerrar();
-      cusum.reiniciar();
-      _abierta = Duration.zero;
+    if (abierta && !adoptando && _abierta >= U.congelacionMax) {
       adoptando = true;
       restaurada = false;
-      return;
     }
     if (!restaurada) return;
     if (abierta) {
       restaurada = false;
     } else if (zs < U.zSalir) {
-      final c = _calma ??= t;
-      if (t.difference(c) >= U.duracionMinima) {
+      final calma = _calma ??= t;
+      if (t.difference(calma) >= U.duracionMinima) {
         restaurada = false;
         _calma = null;
       }
@@ -158,7 +154,7 @@ class DetectorSerie {
   void reiniciar() {
     cusum.reiniciar();
     hist.reiniciar();
-    if (!abierta) suave.reiniciar(0);
+    if (!abierta) suave.reiniciar(silenciada ? U.zTope : 0);
     _calma = null;
   }
 }
@@ -174,6 +170,11 @@ class PresionMemoria {
   /// Comienzo de la racha que abrió la presión; null si no hay presión.
   DateTime? get desde => _desde;
 
+  /// Lo que dispara la presión: el commit (true) o la RAM disponible (false). Es el de la última muestra que cumplió
+  /// alguna condición; el commit manda si cumplen las dos.
+  bool get porCommit => _porCommit;
+  bool _porCommit = true;
+
   Nivel? agregar(Senales s, int ramTotal, {DateTime? t}) {
     final c = s.commitRatio, a = s.availRatio;
     final minDisp = math.max(U.disponibleMinFraccion * ramTotal, U.disponibleMinBytes.toDouble());
@@ -181,7 +182,13 @@ class PresionMemoria {
     final duros = s.hardRate > U.hardRatePresion;
     final critico = c != null && c >= U.commitCritico;
 
-    if ((c != null && c >= U.commitPresion || dispBajo) && duros) {
+    final porCommit = c != null && c >= U.commitPresion;
+    if (critico || (porCommit && duros)) {
+      _porCommit = true;
+    } else if (dispBajo && duros) {
+      _porCommit = false;
+    }
+    if ((porCommit || dispBajo) && duros) {
       if (_altas == 0) _inicio = t;
       _altas++;
     } else {
@@ -219,7 +226,10 @@ class PresionMemoria {
 class SobrecargaCpu {
   final _ewma = Suavizado();
   bool _abierta = false;
-  DateTime? _racha, _desde, _ultima;
+  DateTime? _desde, _ultima, _inicio;
+
+  /// Tiempo observado de la racha en curso (los huecos de más de U.huecoDeteccion cuentan como un intervalo nominal).
+  Duration? _racha;
 
   double? get ewma => _ewma.valor;
   DateTime? get desde => _desde;
@@ -228,7 +238,8 @@ class SobrecargaCpu {
   Nivel? agregar(double cpu, bool enchufada, bool saturacion, {DateTime? t}) {
     final ult = _ultima;
     final ahora = t ?? (ult ?? DateTime.fromMillisecondsSinceEpoch(0)).add(Duration(milliseconds: (U.intervaloDefecto * 1000).round()));
-    final dt = ult == null ? Duration.zero : ahora.difference(ult);
+    var dt = ult == null ? Duration.zero : ahora.difference(ult);
+    if (dt.isNegative || dt > U.huecoDeteccion) dt = Duration(milliseconds: (U.intervaloDefecto * 1000).round());
     _ultima = ahora;
     final v = cpu.isFinite ? _ewma.agregar(cpu, dt) : (_ewma.valor ?? 0);
     final sigue = _abierta
@@ -236,17 +247,23 @@ class SobrecargaCpu {
         : v >= (enchufada ? U.cpuSobrecarga : U.cpuSobrecargaBateria) || saturacion;
     if (!sigue) {
       _racha = null;
+      _inicio = null;
     } else {
-      final r = _racha ??= ahora;
-      if (ahora.difference(r) >= U.duracionMinima) {
+      final r = _racha = _racha == null ? Duration.zero : _racha! + dt;
+      _inicio ??= ahora;
+      if (r >= U.duracionMinima) {
         _abierta = !_abierta;
-        _desde = _abierta ? r : null;
+        _desde = _abierta ? _inicio : null;
         _racha = null;
+        _inicio = null;
       }
     }
     return _abierta ? Nivel.advertencia : null;
   }
 
   /// Hueco en las muestras: olvida la racha pendiente; la EWMA sigue (vuelve a la carga real en segundos).
-  void reiniciar() => _racha = null;
+  void reiniciar() {
+    _racha = null;
+    _inicio = null;
+  }
 }

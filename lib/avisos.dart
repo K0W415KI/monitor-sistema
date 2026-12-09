@@ -36,7 +36,8 @@ class Avisos {
   final Future<bool> Function() _pantallaCompleta;
   final void Function(String) _anotar;
   final _subs = <StreamSubscription<Object?>>[];
-  final _ultimo = <TipoIncidente, DateTime>{};
+  /// Último aviso por tipo: hora, nivel e id.
+  final _ultimo = <TipoIncidente, (DateTime, Nivel, String)>{};
   DateTime? _pausaHasta;
 
   static void _nada(String _) {}
@@ -60,11 +61,8 @@ class Avisos {
       motivo = 'en pausa';
     } else if (!_estado.oculto && _estado.enfocada) {
       motivo = 'ventana visible con foco';
-    } else if (!(i.nivel == Nivel.critico && _estado.escalado(i.id))) {
-      // Una escalada a crítico avisa aunque ya se haya avisado de ese tipo (una vez por escalada: EstadoApp la emite
-      // una sola vez).
-      final antes = _ultimo[i.tipo];
-      if (antes != null && _reloj().difference(antes) < entreAvisos) motivo = 'ya se avisó de ${i.tipo.name} hace menos de 5 min';
+    } else if (_frenadoPorTipo(i)) {
+      motivo = 'ya se avisó de ${i.tipo.name} hace menos de 5 min';
     }
     if (motivo != null) {
       _anotar('no avisa ${i.id}: $motivo');
@@ -72,7 +70,7 @@ class Avisos {
     }
     // Se reserva el lugar antes de esperar: otro incidente del mismo tipo en la misma muestra no vuelve a avisar.
     final antes = _ultimo[i.tipo];
-    _ultimo[i.tipo] = _reloj();
+    _ultimo[i.tipo] = (_reloj(), i.nivel, i.id);
     // Si al final no se mostró nada, no cuenta para los 5 min.
     void devolverLugar() {
       if (antes == null) {
@@ -105,6 +103,17 @@ class Avisos {
     final globo = await _ventana.globo(titulo: i.titulo, cuerpo: cuerpoAviso(i), id: i.id);
     if (!globo) devolverLugar();
     _anotar('aviso ${i.id}: ${globo ? 'globo' : 'globo falló'}');
+  }
+
+  /// Máximo un aviso por tipo cada 5 min, salvo los críticos: un crítico sólo espera si lo último que se avisó de ese
+  /// tipo fue ese mismo incidente en crítico (abre y cierra seguido). Una escalada a crítico siempre avisa (EstadoApp
+  /// la emite una sola vez por escalada).
+  bool _frenadoPorTipo(Incidente i) {
+    final antes = _ultimo[i.tipo];
+    if (antes == null || _reloj().difference(antes.$1) >= entreAvisos) return false;
+    if (i.nivel != Nivel.critico) return true;
+    if (_estado.escalado(i.id)) return false;
+    return antes.$2 == Nivel.critico && antes.$3 == i.id;
   }
 
   void _evento(EventoVentana e) {

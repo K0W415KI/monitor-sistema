@@ -197,22 +197,39 @@ void main() {
       expect(segunda.difference(t).inSeconds, inInclusiveRange(30, 60));
     });
 
-    test('congelación máxima: a los 30 min cierra, adopta el nivel nuevo y no reabre hasta volver a lo normal', () {
+    test('congelación máxima: a los 30 min observados descongela sin cerrar; cierra sola cuando z baja', () {
       final d = DetectorSerie('commit');
-      var t = t0;
-      DateTime? cerro;
-      final abrio = correr(d, 8, const Duration(minutes: 45), t, cada: (x) {
-        if (cerro == null && d.adoptando) cerro = x;
-      })!;
-      expect(cerro!.difference(abrio), greaterThanOrEqualTo(U.congelacionMax));
-      expect(cerro!.difference(abrio), lessThan(U.congelacionMax + const Duration(seconds: 4)));
-      expect(d.abierta, isFalse);
+      final abrio = correr(d, 8, const Duration(minutes: 29, seconds: 50), t0)!;
+      // Un hueco de 3 h no cuenta como tiempo congelado.
+      var t = t0.add(const Duration(hours: 3, minutes: 30));
+      d.reiniciar();
+      DateTime? adopto;
+      correr(d, 8, const Duration(minutes: 5), t, cada: (x) {
+        if (adopto == null && d.adoptando) adopto = x;
+      });
+      final observado = adopto!.difference(t) + const Duration(minutes: 29, seconds: 50) - abrio.difference(t0);
+      expect(observado.inSeconds, inInclusiveRange(U.congelacionMax.inSeconds, U.congelacionMax.inSeconds + 2));
+      expect(d.abierta, isTrue);
       expect(d.congela, isFalse);
-      t = t.add(const Duration(minutes: 45));
-      correr(d, 0, const Duration(minutes: 1), t);
+      // Sigue alto: sigue abierta (y puede seguir así) aunque ya no congele.
+      t = t.add(const Duration(minutes: 5));
+      correr(d, 8, const Duration(minutes: 30), t);
+      expect(d.abierta, isTrue);
+      // La base alcanzó el nivel (z baja): cierra sola, sin quedar adoptando.
+      t = t.add(const Duration(minutes: 30));
+      correr(d, 1, const Duration(minutes: 2), t);
+      expect(d.abierta, isFalse);
       expect(d.adoptando, isFalse);
-      t = t.add(const Duration(minutes: 1));
-      expect(correr(d, 8, const Duration(minutes: 2), t), isNotNull);
+    });
+
+    test('silenciada (venía adoptando): no abre con z alto; con z normal vuelve a la detección', () {
+      final d = DetectorSerie('cpu')..silenciar();
+      expect(correr(d, 8, const Duration(minutes: 10), t0), isNull);
+      d.reiniciar(); // un hueco no la despierta
+      expect(correr(d, 8, const Duration(minutes: 2), t0.add(const Duration(hours: 1))), isNull);
+      correr(d, 0, const Duration(minutes: 1), t0.add(const Duration(hours: 2)));
+      expect(d.silenciada, isFalse);
+      expect(correr(d, 8, const Duration(minutes: 2), t0.add(const Duration(hours: 3))), isNotNull);
     });
 
     test('un hueco con la alarma abierta no empieza una racha de cierre', () {
@@ -224,5 +241,35 @@ void main() {
       expect(d.suave.valor, zs);
       expect(d.abierta, isTrue);
     });
+  });
+
+  test('sobrecarga de CPU: un hueco no cuenta como tiempo sostenido', () {
+    final c = SobrecargaCpu();
+    final t0 = DateTime(2026, 12, 10, 10);
+    expect(c.agregar(10, true, true, t: t0), isNull);
+    expect(c.agregar(10, true, true, t: t0.add(const Duration(seconds: 60))), isNull); // hueco: vale 2 s
+    var t = t0.add(const Duration(seconds: 60));
+    Nivel? n;
+    var muestras = 0;
+    while (n == null) {
+      t = t.add(const Duration(seconds: 2));
+      n = c.agregar(10, true, true, t: t);
+      muestras++;
+    }
+    expect(muestras, 14); // 2 s del hueco + 14 × 2 s = 30 s observados
+    expect(c.desde, t0);
+  });
+
+  test('presión de memoria: dice si la dispara el commit o la RAM disponible', () {
+    const ram = 16 * _gb;
+    final p = PresionMemoria();
+    for (var i = 0; i < 3; i++) {
+      p.agregar(_s(commit: 0.5, avail: 0.02, hard: 900), ram);
+    }
+    expect(p.porCommit, isFalse);
+    p.agregar(_s(commit: 0.9, avail: 0.02, hard: 900), ram);
+    expect(p.porCommit, isTrue);
+    p.agregar(_s(commit: 0.5, avail: 0.5, hard: 0), ram); // calma: conserva el último disparo
+    expect(p.porCommit, isTrue);
   });
 }
