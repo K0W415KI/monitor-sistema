@@ -11,6 +11,7 @@ import 'package:monitor_sistema/inteligencia/pronostico.dart';
 import 'package:monitor_sistema/inteligencia/proyecciones.dart';
 import 'package:monitor_sistema/inteligencia/umbrales.dart';
 import 'package:monitor_sistema/modelo.dart';
+import 'package:monitor_sistema/textos.dart';
 
 import '../ayudas.dart';
 
@@ -643,6 +644,41 @@ void main() {
       expect(j['aci'], isEmpty);
       expect(j['pendientes'], isEmpty);
       expect(j.containsKey('bandasDisco'), isFalse);
+    });
+
+    test('reiniciar («Borrar historial») olvida el análisis horario y las proyecciones; una lectura en curso no aterriza',
+        () async {
+      final dir = carpeta();
+      final t1 = DateTime(2026, 12, 9, 10);
+      var lecturas = 0;
+      final pendiente = Completer<AnalisisHorario>();
+      // 1: al cargar; 2: la que queda en curso al borrar; después, la carpeta ya vacía.
+      final f = FuenteProyecciones(
+          leer: (_, _) => switch (++lecturas) { 1 => Future.value(an), 2 => pendiente.future, _ => Future.value(const AnalisisHorario()) });
+      final mo = MotorInteligente(datos: dir, reloj: () => t1, fuente: f, evaluador: (_, _, _) async => null);
+      await mo.cargar();
+      var t = t1;
+      for (var s = 0; s <= 120; s += 2) {
+        mo.actualizar(m(t = t1.add(Duration(seconds: s))));
+      }
+      String disco() => mo.proyecciones.firstWhere((p) => p.id == 'espacio:C').valor;
+      expect(disco(), isNot(Tx.sinTendencia));
+      // Una lectura en curso cuando se borra el historial.
+      unawaited(f.recargar(dir, ahora: t));
+      expect(f.leyendo, isTrue);
+      await mo.reiniciar();
+      expect(mo.proyecciones, isEmpty);
+      expect(f.analisis, isNull);
+      pendiente.complete(an);
+      await f.esperarAnalisis();
+      for (var s = 2; s <= 5 * 60; s += 2) {
+        mo.actualizar(m(t.add(Duration(seconds: s))));
+        await mo.esperarAnalisis();
+      }
+      expect(disco(), Tx.sinTendencia, reason: 'nada del análisis de antes de borrar');
+      await mo.guardar();
+      final j = jsonDecode(File('${dir.path}${Platform.pathSeparator}$archivoEstadoMotor').readAsStringSync()) as Map;
+      expect((j['pendientes'] as Map).keys.where((k) => (k as String).startsWith('espacio:')), isEmpty);
     });
 
     test('el evaluador por omisión corre en otro isolate y el motor escribe evaluacion.json en la carpeta de datos', () async {

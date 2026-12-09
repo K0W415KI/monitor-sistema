@@ -629,6 +629,16 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps, ConPisoDe
     aci.clear();
     _pendientesAci.clear();
     _tBandasDisco = null;
+    // Proyecciones: nada del análisis horario ni de las muestras de antes de borrar (una lectura en curso no aterriza).
+    _fuente?.olvidar();
+    _recientes.vaciar();
+    _proyecciones = const [];
+    _deProyecciones = const [];
+    _idsProyeccion = const {};
+    _tRecarga = null;
+    _tTermica = null;
+    _recargada = false;
+    _versionAnalisis = -1;
     final d = datos;
     final espera = _guardando;
     return () async {

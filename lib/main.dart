@@ -64,7 +64,10 @@ Future<void> main(List<String> args) async {
     privacidad: ControlPrivacidad(
         datos: carpeta,
         enviar: control.send,
-        alBorrar: proveedor is MotorInteligente ? () => proveedor.reiniciar() : null),
+        alBorrar: () {
+          estado.olvidarHistorial();
+          if (proveedor is MotorInteligente) unawaited(proveedor.reiniciar());
+        }),
     guardarAlSalir: (espera) => guardarPendiente(espera,
         volcar: (e) => volcarHistorial(control, avisosLector, espera: e),
         guardarMotor: proveedor is MotorInteligente ? proveedor.guardar : null),

@@ -468,6 +468,9 @@ class FuenteProyecciones {
   int _version = 0;
   Future<void>? _enCurso;
 
+  /// Sube con [olvidar]: una lectura pedida antes no aterriza.
+  int _generacion = 0;
+
   /// El análisis vigente.
   AnalisisHorario? get analisis => _analisis;
 
@@ -498,9 +501,18 @@ class FuenteProyecciones {
   Future<void> recargar(Directory datos, {required DateTime ahora, bool inmediato = false}) =>
       _enCurso ??= _recargar(datos.path, ahora, inmediato).whenComplete(() => _enCurso = null);
 
+  /// Olvida el análisis vigente y el leído pendiente de aplicar («Borrar historial»); una lectura en curso se descarta al
+  /// terminar.
+  void olvidar() {
+    _generacion++;
+    analisis = null;
+  }
+
   Future<void> _recargar(String ruta, DateTime ahora, bool inmediato) async {
+    final g = _generacion;
     try {
       final a = await _leer(ruta, ahora);
+      if (g != _generacion) return;
       if (inmediato) {
         analisis = a;
       } else {

@@ -152,6 +152,12 @@ class EstadoApp extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// «Borrar historial»: los gráficos de la última hora en memoria también se vacían.
+  void olvidarHistorial() {
+    historial.vaciar();
+    notifyListeners();
+  }
+
   void _cerrarSeleccionSiCorresponde() {
     if (_incidenteSeleccionado != null && !_incidentes.any((i) => i.id == _incidenteSeleccionado)) {
       _incidenteSeleccionado = null;

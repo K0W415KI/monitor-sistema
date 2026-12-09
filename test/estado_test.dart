@@ -137,6 +137,23 @@ void main() {
     expect(e.historial.ram.version, 2);
   });
 
+  test('olvidarHistorial vacía los gráficos de la última hora y avisa', () {
+    final e = EstadoApp(proveedor: ReglasDePiso());
+    for (var i = 0; i < 3; i++) {
+      e.recibir(muestra(temp: 70));
+    }
+    final v = e.historial.cpu.version;
+    var avisos = 0;
+    e.addListener(() => avisos++);
+    e.olvidarHistorial();
+    expect(avisos, 1);
+    for (final s in [e.historial.cpu, e.historial.ram, e.historial.temp, e.historial.pot, e.historial.gpu]) {
+      expect(s.vacia, isTrue);
+    }
+    expect(e.historial.cpu.version, greaterThan(v));
+    expect(e.historial.maxTemp, 0);
+  });
+
   test('el incidente seleccionado se borra al cerrarse', () {
     final e = EstadoApp(proveedor: ReglasDePiso());
     for (var i = 0; i < ReglasDePiso.muestrasParaAbrir; i++) {

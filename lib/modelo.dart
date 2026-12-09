@@ -422,6 +422,12 @@ class Serie {
     version++;
   }
 
+  /// Olvida todos los puntos («Borrar historial»); la versión sube, así las cachés de los gráficos se rehacen.
+  void vaciar() {
+    _d.clear();
+    version++;
+  }
+
   /// Ventana de [n] intervalos: hasta n+1 puntos (el último entra deslizándose) y cuántos entran a lo ancho.
   /// Para ventanas largas se promedia en [maxPuntos] cubos, alineados al final.
   (List<double>, int) ventana(int n, {int maxPuntos = 120}) {
@@ -465,5 +471,13 @@ class Historial {
     pot.agregar(m.potencia);
     gpu.agregar(m.gpu?.carga);
     if (m.cpuTemp != null && m.cpuTemp! > maxTemp) maxTemp = m.cpuTemp!;
+  }
+
+  /// Vacía la última hora en memoria («Borrar historial»).
+  void vaciar() {
+    for (final s in [cpu, temp, ram, pot, gpu]) {
+      s.vaciar();
+    }
+    maxTemp = 0;
   }
 }
