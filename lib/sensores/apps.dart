@@ -52,10 +52,18 @@ class Agrupador {
   final DateTime Function() reloj;
   final _vivos = <(int, int), _Vivo>{};
 
+  /// Claves de las apps con algún proceso vivo en el último [agrupar] (todas, no sólo las del top-K).
+  Set<String> _clavesVivas = {};
+
+  /// Apps cuyo último proceso terminó en el último [agrupar]: tenían algún proceso vivo en el anterior y ya no tienen
+  /// ninguno. Salir del top-K no cuenta.
+  List<String> terminadas = const [];
+
   /// Procesos con identidad conocida (ruta y contadores): se purga con los que desaparecen.
   int get tamCache => _vivos.length;
 
   (List<App>, List<EventoProc>) agrupar(List<Proc> procs, Duration dt, {int? pidPrimerPlano}) {
+    terminadas = const []; // si algo lanza más abajo, no queda la lista del tick anterior
     final ahora = reloj();
     final seg = dt.inMicroseconds / 1e6, dt100 = dt.inMicroseconds * 10;
     final grupos = <String, _Grupo>{};
@@ -112,6 +120,9 @@ class Agrupador {
       final vida = plausible ? ahora.difference(desdeCreado) : v.observado;
       if (vida < U.vidaCorta) eventos.add(EventoProc(v.clave, inicio, ahora, v.cpu / 1e7, v.pico));
     }
+
+    terminadas = [for (final c in _clavesVivas) if (!grupos.containsKey(c)) c];
+    _clavesVivas = grupos.keys.toSet();
 
     double pct(int d) => dt100 <= 0 ? 0 : d / (dt100 * nucleos) * 100;
     double porSeg(int d) => seg <= 0 ? 0 : d / seg;

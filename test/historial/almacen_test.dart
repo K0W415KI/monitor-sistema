@@ -273,28 +273,36 @@ void main() {
     expect(b.apps[1].length, U.appsTopHistorial);
   });
 
-  test('marca de app terminada al salir de la lista; vuelve a guardarse al reaparecer', () {
+  test('una app que entra y sale de la lista no lleva marcas; una que termina lleva exactamente una', () {
     final a = Almacen(dir, reloj: () => DateTime(2026, 12, 8, 10, 5));
     final t0 = DateTime(2026, 12, 8, 10, 0);
     final top = [for (var k = 0; k < 10; k++) _app('top$k', cpu: 50.0 - k)];
-    final listas = [
-      [...top, _app('chica', cpu: 0)],
-      [...top, _app('chica', cpu: 0)],
-      top, // chica sale de la lista
-      [...top, _app('chica', cpu: 0)], // y vuelve: sin fila guardada, entra aunque no sea top
+    // «va-y-viene» entra y sale de la lista del lector sin terminar; «chica» termina en el tick 3 y vuelve en el 5.
+    final ticks = <(List<List<Object?>>, List<String>)>[
+      ([...top, _app('va-y-viene', cpu: 0), _app('chica', cpu: 0)], []),
+      ([...top, _app('chica', cpu: 0)], []),
+      ([...top, _app('va-y-viene', cpu: 0), _app('chica', cpu: 0)], []),
+      ([...top], ['chica']),
+      ([...top, _app('va-y-viene', cpu: 0)], []),
+      ([...top, _app('chica', cpu: 0)], []),
     ];
-    for (var i = 0; i < listas.length; i++) {
-      a.agregar(_m(t0.add(Duration(seconds: 2 * i)), apps: listas[i]));
+    for (var i = 0; i < ticks.length; i++) {
+      a.agregar({..._m(t0.add(Duration(seconds: 2 * i)), apps: ticks[i].$1), 'appsFin': ticks[i].$2});
     }
     a.cerrar();
     final regs = leerSegmento(_f(dir, 'crudo', '2026-12-08')).toList();
     final dic = {for (final (t, pl) in regs) if (t == TipoRegistro.diccionario) decodificarDiccionario(pl).$2: decodificarDiccionario(pl).$1};
     final b = decodificarBloque([for (final (t, pl) in regs) if (t == TipoRegistro.crudo) pl].single);
     List<num>? fila(int tick, String clave) => b.apps[tick].where((f) => f[0] == dic[clave]).firstOrNull;
-    expect(fila(1, 'chica'), isNull); // no es top ni cambió
-    expect(fila(2, 'chica')![1], cpuTerminada);
-    expect(fila(3, 'chica'), isNotNull);
-    expect(fila(3, 'chica')![1], 0);
+    final marcas = [
+      for (var i = 0; i < b.apps.length; i++)
+        for (final f in b.apps[i])
+          if (f[1] == cpuTerminada) (i, f[0])
+    ];
+    expect(marcas, [(3, dic['chica'])]);
+    expect(fila(1, 'chica'), isNull); // no es top ni cambió: se lleva el valor
+    expect(fila(5, 'chica'), isNotNull); // tras terminar vuelve a guardarse aunque no sea top
+    expect(fila(5, 'chica')![1], 0);
   });
 
   test('tras un hueco: instantánea y sin marcas de terminadas por las apps de antes', () {

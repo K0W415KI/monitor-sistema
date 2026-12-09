@@ -87,6 +87,7 @@ void main() {
     final pdh = _PdhFalso()..mw = 7000;
     final l = Lector(pdh: pdh, gpu: LectorGpu(pdh, enumerar: () => const []), discos: _DiscosRotos(), anotar: (_, _) {});
     try {
+      expect(l.leer()['appsFin'], isA<List<String>>()); // el historial marca el fin de una app con esto
       double? pot() => (l.leer()['sen'] as Map)['potencia'] as double?;
       expect(pot(), 7);
       pdh.mw = null;

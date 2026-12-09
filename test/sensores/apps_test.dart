@@ -89,6 +89,24 @@ void main() {
     expect(apps, isNotEmpty);
   });
 
+  test('terminadas: sólo las apps cuyo último proceso terminó, no las que salen del top-K', () {
+    final a = Agrupador(rutaDe: (_) => null, nucleos: 2);
+    a.agrupar([_p(1, 'editor'), _p(2, 'editor'), _p(3, 'juego')], dt);
+    expect(a.terminadas, isEmpty);
+    a.agrupar([_p(1, 'editor'), _p(3, 'juego')], dt); // a editor le queda un proceso
+    expect(a.terminadas, isEmpty);
+    a.agrupar([_p(3, 'juego')], dt);
+    expect(a.terminadas, [claveApp('editor', null)]);
+    a.agrupar([_p(3, 'juego')], dt);
+    expect(a.terminadas, isEmpty); // una sola vez
+    // 300 apps distintas: la mayoría no entra en el top-K, pero siguen vivas.
+    final muchas = [for (var i = 0; i < 300; i++) _p(100 + i, 'app$i', cpu: i * _s)];
+    a.agrupar(muchas, dt);
+    final (apps, _) = a.agrupar([for (final p in muchas) _p(p.pid, p.nombre, cpu: p.cpu100ns + (p.pid % 7) * _s)], dt);
+    expect(apps.length, lessThan(300));
+    expect(a.terminadas, isEmpty);
+  });
+
   test('la clave no contiene \\ ni :', () {
     final k = claveApp('Chrome', r'C:\Program Files\Google\chrome.exe');
     expect(k, isNot(contains(r'\')));

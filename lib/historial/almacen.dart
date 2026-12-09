@@ -288,7 +288,7 @@ T? _probar<T>(T Function() f) {
 /// Fila de apps que marca un tick con instantánea completa (todas las apps del lector en ese tick).
 const List<num> filaInstantanea = [-1, 0, 0, 0, 0];
 
-/// CPU de una fila de app que marca que la app salió de la lista del lector («app terminada»).
+/// CPU de una fila de app que marca que la app terminó: el lector informó que su último proceso terminó (`appsFin`).
 const double cpuTerminada = -1;
 
 class _Fila {
@@ -297,8 +297,8 @@ class _Fila {
   final Map<String, double?> valores;
   final List<List<Object?>> apps;
 
-  /// (clave, nombre) de las apps que estaban en el tick anterior y ya no están.
-  final List<(String, String)> terminadas;
+  /// Claves de las apps cuyo último proceso terminó en este tick.
+  final List<String> terminadas;
   final bool instantanea;
 }
 
@@ -310,10 +310,13 @@ class _Fila {
 ///   alineada con la cubeta de 1 min, y siempre en el primer tick tras arrancar, tras un hueco o en un archivo nuevo).
 ///   Al menos un punto por minuto y por app.
 /// - Los demás ticks traen sólo algunas apps (las de más CPU y las que cambiaron mucho de memoria).
-/// - Una fila con cpu == [cpuTerminada] dice que la app salió de la lista del lector en ese tick.
+/// - Una fila con cpu == [cpuTerminada] dice que la app terminó en ese tick (su último proceso terminó, según el
+///   lector). Sólo se escribe para apps que ya tienen alguna fila en el archivo. Una app que sólo sale de la lista del
+///   lector (deja de estar entre las más activas) no lleva marca: la próxima instantánea no la incluye.
 ///
 /// Para reconstruir la serie de una app se lleva su último valor guardado hacia adelante hasta su próxima fila, una
-/// instantánea que no la incluye, una marca de terminada, un registro `hueco` o el fin del archivo.
+/// instantánea que no la incluye (salió de la lista), una marca de terminada, un registro `hueco` o el fin del
+/// archivo.
 class Almacen {
   /// [monotono]: tiempo transcurrido que no salta con los cambios de hora (por omisión, un Stopwatch); sirve para no
   /// aplicar la retención con un reloj que acaba de saltar.
@@ -343,11 +346,8 @@ class Almacen {
   }
 
   /// Último privado guardado de cada app (por clave), para guardar también las que cambiaron mucho de memoria. Se
-  /// borra la entrada cuando la app sale de la lista del lector.
+  /// borra la entrada cuando la app termina.
   final _privGuardada = <String, double>{};
-
-  /// Apps (clave → nombre) del tick anterior, para marcar las que salen de la lista.
-  var _vivas = <String, String>{};
 
   /// Minuto (ms ~/ 60000) de la última instantánea completa de apps; null = la próxima es instantánea (al arrancar,
   /// tras un hueco o un archivo nuevo).
@@ -479,7 +479,7 @@ class Almacen {
       _escalasNum.putIfAbsent(c.nombre, () => c.escala);
       valores[c.nombre] = v;
     }
-    _filas.add(_filaApps(t, valores, _lista(muestra['apps'])));
+    _filas.add(_filaApps(t, valores, _lista(muestra['apps']), [for (final c in _lista(muestra['appsFin'])) if (c is String) c]));
     // Si no se pudo escribir por un buen rato, se descartan las filas más viejas (a lo sumo 1 h en memoria).
     if (_filas.length > 1800) _filas.removeRange(0, _filas.length - 1800);
     _min.agregar(tt, valores);
@@ -491,8 +491,8 @@ class Almacen {
   ///   una instantánea con todas las apps del lector;
   /// - en los demás ticks, las [U.appsTopHistorial] de más CPU y las que cambiaron de memoria privada en
   ///   [U.cambioPrivHistorialMB] o más desde su última fila guardada (o que todavía no tienen ninguna);
-  /// - una marca «app terminada» por cada app que estaba en el tick anterior y ya no está.
-  _Fila _filaApps(int t, Map<String, double?> valores, List<Object?> apps) {
+  /// - una marca «app terminada» por cada app cuyo último proceso terminó ([fin], del lector).
+  _Fila _filaApps(int t, Map<String, double?> valores, List<Object?> apps, List<String> fin) {
     final validas = [
       for (final x in apps)
         if (_lista(x) case final a when a.length >= 10 && a[0] is String) a
@@ -501,11 +501,9 @@ class Almacen {
     final instantanea = _minutoInstantanea != minuto;
     if (instantanea) _minutoInstantanea = minuto;
     final out = <List<Object?>>[];
-    final vivas = <String, String>{};
     for (var i = 0; i < validas.length; i++) {
       final a = validas[i];
       final clave = a[0] as String;
-      vivas[clave] = a[1] is String ? a[1] as String : clave;
       final priv = (_d(a[4]) ?? 0) / _mb;
       final ant = _privGuardada[clave];
       if (instantanea || i < U.appsTopHistorial || ant == null || (priv - ant).abs() >= U.cambioPrivHistorialMB) {
@@ -513,15 +511,10 @@ class Almacen {
         out.add(a);
       }
     }
-    final terminadas = [
-      for (final MapEntry(:key, :value) in _vivas.entries)
-        if (!vivas.containsKey(key)) (key, value)
-    ];
-    for (final (clave, _) in terminadas) {
+    for (final clave in fin) {
       _privGuardada.remove(clave);
     }
-    _vivas = vivas;
-    return _Fila(t, valores, out, terminadas, instantanea: instantanea);
+    return _Fila(t, valores, out, fin, instantanea: instantanea);
   }
 
   /// Cierra todas las cubetas abiertas (cambio de hora hacia atrás): ya no se van a completar.
@@ -554,10 +547,8 @@ class Almacen {
   /// Marca un hueco (suspensión o app cerrada) en los archivos crudo, de 1 min y de 1 h.
   void _hueco(int desde, int hasta) {
     _volcarCrudo();
-    // La reproducción no lleva valores de apps a través de un hueco: lo que sigue empieza con una instantánea y sin
-    // marcas de terminadas por las apps de antes.
+    // La reproducción no lleva valores de apps a través de un hueco: lo que sigue empieza con una instantánea.
     _minutoInstantanea = null;
-    _vivas = {};
     final p = _payloadHueco(desde, hasta);
     final t = DateTime.fromMillisecondsSinceEpoch(hasta);
     _escritor(Niveles.crudo, _dia(t)).agregar(TipoRegistro.hueco, p);
@@ -587,8 +578,10 @@ class Almacen {
         // Memoria en MB enteros y E/S con dos cifras significativas: el detalle fino es ruido y era la mitad del bloque.
         ts.add([id, _d(a[6]) ?? 0, ((_d(a[4]) ?? 0) / _mb).roundToDouble(), _d(a[7]) ?? 0, dosCifras((_d(a[9]) ?? 0) / 1024)]);
       }
-      for (final (clave, nombre) in f.terminadas) {
-        ts.add([idDe(clave, nombre), cpuTerminada, 0, 0, 0]);
+      for (final clave in f.terminadas) {
+        // Sin fila previa en este archivo no hay nada que cortar.
+        final id = _dic[clave];
+        if (id != null) ts.add([id, cpuTerminada, 0, 0, 0]);
       }
       apps.add(ts);
     }

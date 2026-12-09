@@ -198,6 +198,8 @@ class Lector {
     final topMem = porNombre.entries.toList()..sort((a, b) => b.value[1].compareTo(a.value[1]));
     final (apps, eventos) =
         _seguro('apps', () => _agrupador.agrupar(procs, intervalo, pidPrimerPlano: pidAdelante), (const <App>[], const <EventoProc>[]));
+    // Si la lectura de procesos falló, no hay datos de fin: nada termina por eso.
+    final appsFin = procs.isEmpty ? const <String>[] : _agrupador.terminadas;
 
     // Sensores nativos. Las consultas lentas se reparten en ticks distintos: batería en 1 y cola en 3 (de cada 5);
     // GPU Engine en los pares con la ventana visible y en 0 con la ventana oculta.
@@ -266,6 +268,8 @@ class Lector {
       ],
       'apps': [for (final a in apps) a.toList()],
       'eventos': [for (final ev in eventos) ev.toList()],
+      // Claves de las apps cuyo último proceso terminó en este tick (para el historial persistente).
+      'appsFin': appsFin,
       'ctx': {
         'activo': _seguro('entrada', () => segundosSinEntrada() < 300, true),
         'pantallaCompleta': _seguro('pantallaCompleta', pantallaCompletaActiva, false),
