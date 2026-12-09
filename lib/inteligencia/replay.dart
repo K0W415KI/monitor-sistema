@@ -300,7 +300,11 @@ Future<AnalisisHorario> _analisisHasta(String ruta, DateTime ahora) => Isolate.r
 /// [inyecciones] cuentan desde [inicio] (por omisión, la primera muestra). Determinista: el análisis horario se espera
 /// antes del tick siguiente y se aplica en el mismo tick que en vivo. [costo] recibe `ultimoTick` de cada tick.
 Future<List<TickReplay>> reproducir(Iterable<Muestra> muestras,
-    {Directory? datos, List<Inyeccion> inyecciones = const [], DateTime? inicio, void Function(Duration)? costo}) async {
+    {Directory? datos,
+    List<Inyeccion> inyecciones = const [],
+    DateTime? inicio,
+    void Function(Duration)? costo,
+    List<TickReplay>? detector}) async {
   var ahora = DateTime.fromMillisecondsSinceEpoch(0);
   final motor = MotorInteligente(
     reloj: () => ahora,
@@ -309,6 +313,7 @@ Future<List<TickReplay>> reproducir(Iterable<Muestra> muestras,
     fuente: datos == null ? null : FuenteProyecciones(leer: _analisisHasta),
   );
   final out = <TickReplay>[];
+  final abiertas = <String, DateTime>{};
   DateTime? t0 = inicio;
   for (var m in muestras) {
     ahora = m.hora;
@@ -320,9 +325,34 @@ Future<List<TickReplay>> reproducir(Iterable<Muestra> muestras,
     final l = motor.actualizar(m);
     costo?.call(motor.ultimoTick);
     out.add((t: m.hora, incidentes: l.isEmpty ? const [] : [for (final i in l) _liviano(i)]));
+    if (detector != null) _anotarDetector(detector, m.hora, motor.seriesAbiertas, abiertas);
     await motor.esperarAnalisis();
   }
   return out;
+}
+
+/// Tipo de incidente de cada serie del detector estadístico (el mismo que le da el motor).
+TipoIncidente _tipoSerie(String serie) => switch (serie) {
+      'cpu' || 'potencia' => TipoIncidente.cpu,
+      'commit' || 'memStall' => TipoIncidente.memoria,
+      _ => TipoIncidente.temperatura,
+    };
+
+/// Agrega a [detector] un tick con un incidente por serie con la alarma estadística abierta (id `estadistico:<serie>`,
+/// desde su apertura), sin reglas de piso, proyecciones, agrupación ni tope por hora: para medir el recall del detector
+/// solo con [evaluarDeteccion]. [abiertas] guarda la apertura de cada serie entre ticks.
+void _anotarDetector(List<TickReplay> detector, DateTime t, Set<String> series, Map<String, DateTime> abiertas) {
+  abiertas.removeWhere((s, _) => !series.contains(s));
+  for (final s in series) {
+    abiertas.putIfAbsent(s, () => t);
+  }
+  detector.add((
+    t: t,
+    incidentes: [
+      for (final MapEntry(key: s, value: desde) in abiertas.entries)
+        Incidente(id: 'estadistico:$s', tipo: _tipoSerie(s), nivel: Nivel.advertencia, desde: desde, titulo: s, dato: ''),
+    ],
+  ));
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

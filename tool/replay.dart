@@ -120,15 +120,18 @@ Future<void> main(List<String> args) async {
     final total = t1.difference(t0);
     final evalDesde = evaluarDesde ?? (dias != null ? const Duration(hours: 25) : Duration.zero);
     if (calibrar) inyecciones.addAll(calibracion(evalDesde, total));
-    final ticks = await reproducir(muestras, datos: carpeta, inyecciones: inyecciones, inicio: t0);
+    final soloDetector = <TickReplay>[];
+    final ticks = await reproducir(muestras, datos: carpeta, inyecciones: inyecciones, inicio: t0, detector: soloDetector);
     final evaluado = total - evalDesde;
     final eventos = eventosDe(inyecciones);
-    final m = evaluarDeteccion(
-      ticks,
-      [for (final (ini, dur, tipo) in eventos) (ini - evalDesde, dur, tipo)],
-      evaluado,
-      inicio: t0.add(evalDesde),
-    );
+    final relativos = [for (final (ini, dur, tipo) in eventos) (ini - evalDesde, dur, tipo)];
+    final m = evaluarDeteccion(ticks, relativos, evaluado, inicio: t0.add(evalDesde));
+    final md = evaluarDeteccion(soloDetector, relativos, evaluado, inicio: t0.add(evalDesde));
+    String porTipo(MetricasEvento x) => [
+          for (final tipo in {for (final e in eventos) e.$3})
+            '${tipo.name} ${[for (var j = 0; j < eventos.length; j++) if (eventos[j].$3 == tipo && x.demoras[j] != null) j].length}'
+                '/${eventos.where((e) => e.$3 == tipo).length}'
+        ].join(', ');
 
     print('muestras             $n');
     print('horas grabadas       ${(total.inMinutes / 60).toStringAsFixed(1)}');
@@ -138,7 +141,8 @@ Future<void> main(List<String> args) async {
     print('falsos               ${m.falsos}');
     print('perdidos             ${m.perdidos}');
     print('precision            ${m.precision.toStringAsFixed(2)}');
-    print('recall               ${m.recall.toStringAsFixed(2)}');
+    print('recall               ${m.recall.toStringAsFixed(2)} (${porTipo(m)}; todas las fuentes)');
+    print('recall solo detector ${md.recall.toStringAsFixed(2)} (${porTipo(md)}; sin reglas de piso ni proyecciones)');
     print('demora mediana       ${m.demoraMediana.inSeconds} s');
     print('falsas por dia       ${m.falsasPorDia.toStringAsFixed(2)}');
     final ids = m.falsasPorId.keys.toList()..sort();

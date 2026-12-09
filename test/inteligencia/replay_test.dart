@@ -89,11 +89,19 @@ void main() {
     final inyecciones = [
       for (final h in const [2, 7, 11, 15, 21]) Escalon('cpu', 50, Duration(hours: h), const Duration(minutes: 2)),
     ];
-    final ticks = await reproducir([...previas(), ...muestrasDesde(dir)], datos: dir, inyecciones: inyecciones, inicio: dia);
+    final detector = <TickReplay>[];
+    final ticks =
+        await reproducir([...previas(), ...muestrasDesde(dir)], datos: dir, inyecciones: inyecciones, inicio: dia, detector: detector);
     final m = evaluarDeteccion(ticks, eventosDe(inyecciones), const Duration(days: 1), inicio: dia);
     expect(m.recall, greaterThanOrEqualTo(0.8), reason: '$m');
     expect(m.falsasPorDia, lessThanOrEqualTo(2), reason: '$m');
     expect(m.demoraMediana, lessThan(const Duration(minutes: 2)), reason: '$m');
+    // El detector estadístico solo (sin reglas de piso ni proyecciones): un tick por muestra, ids propios y el mismo
+    // recall en escalones de +50 (no llegan a la sobrecarga absoluta).
+    expect(detector, hasLength(ticks.length));
+    expect({for (final x in detector) for (final i in x.incidentes) i.id}, everyElement(startsWith('estadistico:')));
+    final md = evaluarDeteccion(detector, eventosDe(inyecciones), const Duration(days: 1), inicio: dia);
+    expect(md.recall, greaterThanOrEqualTo(0.8), reason: '$md');
   }, timeout: const Timeout(Duration(minutes: 10)));
 
   test('dos corridas del replay dan incidentes idénticos', () async {

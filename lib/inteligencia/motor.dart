@@ -145,6 +145,9 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
   /// Duración del último [actualizar].
   Duration get ultimoTick => _ultimoTick;
 
+  /// Series cuyo detector estadístico tiene la alarma abierta (para el replay: recall del detector solo).
+  Set<String> get seriesAbiertas => {for (final d in _detectores) if (d.abierta) d.serie};
+
   /// Proyecciones (tarea 15): se recalculan cada U.proyeccionCada de tiempo de las muestras (la térmica, cada
   /// U.termicaCada) y cuando llega un análisis horario nuevo.
   final FuenteProyecciones? _fuente;
