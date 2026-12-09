@@ -1,6 +1,7 @@
 // Motor de detección (tarea 1.13): reglas de piso como mínimo, presión de memoria y sobrecarga de CPU absolutas, y un
 // detector estadístico (CUSUM + histéresis sobre las líneas base) por serie del sistema cuando ya aprendió lo normal.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as dev;
 import 'dart:io';
@@ -14,9 +15,12 @@ import '../modelo.dart';
 import '../reglas.dart';
 import '../textos.dart';
 import '../historial/apps_guardadas.dart';
+import 'autoevaluacion.dart';
 import 'culpables.dart';
 import 'deteccion.dart';
 import 'lineas_base.dart';
+import 'pronostico.dart';
+import 'proyecciones.dart';
 import 'senales.dart';
 import 'umbrales.dart';
 
@@ -80,10 +84,19 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
   ///
   /// [appsReproducidas]: las apps de cada muestra ya son la vista que guarda el historial (al reprocesar lo grabado);
   /// en vivo (por omisión) el motor arma esa vista él mismo, para atribuir sólo con lo que se guarda.
-  MotorInteligente({ReglasDePiso? piso, this.datos, this.reloj = DateTime.now, Future<Uint8List?> Function(String ruta)? leer, this.appsReproducidas = false})
+  /// [fuente]: análisis de las series horarias para las proyecciones; por omisión, uno que lee [datos] (sin [datos],
+  /// sólo se proyecta con las muestras recientes).
+  MotorInteligente(
+      {ReglasDePiso? piso,
+      this.datos,
+      this.reloj = DateTime.now,
+      Future<Uint8List?> Function(String ruta)? leer,
+      this.appsReproducidas = false,
+      FuenteProyecciones? fuente})
       : piso = piso ?? ReglasDePiso(),
         _lector = leer ?? _leerAparte,
-        _lb = LineasBase(reloj: reloj);
+        _lb = LineasBase(reloj: reloj),
+        _fuente = fuente ?? (datos == null ? null : FuenteProyecciones());
 
   final Future<Uint8List?> Function(String ruta) _lector;
   final bool appsReproducidas;
@@ -132,8 +145,37 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
   /// Duración del último [actualizar].
   Duration get ultimoTick => _ultimoTick;
 
+  /// Proyecciones (tarea 15): se recalculan cada U.proyeccionCada de tiempo de las muestras (la térmica, cada
+  /// U.termicaCada) y cuando llega un análisis horario nuevo.
+  final FuenteProyecciones? _fuente;
+  final _recientes = MuestrasRecientes();
+  List<Proyeccion> _proyecciones = const [];
+  List<Incidente> _deProyecciones = const [];
+  DateTime? _tProyeccion, _tTermica, _tRecarga;
+  int _versionAnalisis = -1;
+
+  /// Hora (de las muestras) de la última emisión de bandas del disco; se guarda en motor.json.
+  DateTime? _tBandasDisco;
+
+  /// Bandas pendientes de verificar para [clave] (para pruebas y diagnóstico).
+  int pendientesAci(String clave) => _pendientesAci[clave]?.length ?? 0;
+  bool _recargada = false;
+
+  /// Autoevaluación por id de proyección (tarea 16): con MASE >= 1 la proyección no se muestra.
+  Map<String, ResultadoEvaluacion> evaluaciones = const {};
+
+  /// ACI por clave de banda (`commit`, `espacio:<letra>@<días>`), entre llamadas: cada banda emitida se verifica
+  /// cuando vence su horizonte (la tarea 16 puede ajustarlos).
+  final aci = <String, Aci>{};
+  /// Bandas pendientes por clave (en orden de vencimiento). Se guardan en motor.json, así los
+  /// horizontes largos (hasta 30 días) sobreviven a un reinicio.
+  final _pendientesAci = <String, List<(DateTime, double, double)>>{};
+
+  /// Ids de los incidentes que vienen de una proyección (con el piso, empatando en nivel, gana el texto del piso).
+  Set<String> _idsProyeccion = const {};
+
   @override
-  List<Proyeccion> get proyecciones => const [];
+  List<Proyeccion> get proyecciones => _proyecciones;
 
   @override
   (int, int)? get aprendiendo => _lb.aprendiendo;
@@ -220,8 +262,98 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
     _culpables.agregar(m, s, _lb);
     _lb.agregar(m, s, corte: corte);
     _enAumento = aprendido ? _culpables.enAumento : const {};
-    _crudos = _juntar(fuentes);
+    _recientes.agregar(m);
+    _proyectar(t);
+    _crudos = _conProyecciones(_juntar(fuentes));
     return _mezclar(dePiso, _crudos, t);
+  }
+
+  /// Recalcula las proyecciones si toca (por tiempo de las muestras o por un análisis horario nuevo) y relee las series
+  /// horarias cada U.recargaHorarias, en otro isolate y sin esperar.
+  void _proyectar(DateTime t) {
+    final f = _fuente, d = datos;
+    bool vencido(DateTime? desde, Duration cada) => desde == null || t.isBefore(desde) || t.difference(desde) >= cada;
+    if (f != null && d != null && vencido(_tRecarga, U.recargaHorarias)) {
+      if (f.leyendo) {
+        // Una lectura sigue en curso: no se avanza; se reintenta en un minuto (de tiempo de las muestras).
+        _tRecarga = t.subtract(U.recargaHorarias).add(U.reintentoRecarga);
+      } else {
+        if (!(_tRecarga == null && _recargada)) unawaited(f.recargar(d, ahora: t));
+        _tRecarga = t;
+      }
+    }
+    // El análisis leído se aplica en un tick que depende sólo de la hora de las muestras.
+    final analisis = f?.tomar(t) ?? const AnalisisHorario();
+    final version = f?.version ?? 0;
+    final recientes = _recientes.lista;
+    if (vencido(_tProyeccion, U.proyeccionCada) || version != _versionAnalisis) {
+      final versionAnterior = _versionAnalisis;
+      _tProyeccion = _tTermica = t;
+      _versionAnalisis = version;
+      _verificarBandas(t, recientes.last);
+      final escalas = {for (final e in aci.entries) e.key: e.value.escala};
+      _proyecciones = proyectar(DatosProyeccion(recientes: recientes, analisis: analisis, escalas: escalas), evaluaciones);
+      // Bandas del disco: una vez por análisis horario. El número de versión es de este proceso; para que un reinicio
+      // (que vuelve a leer el mismo historial) no las emita de nuevo, se guarda la hora de la última emisión.
+      final ultima = _tBandasDisco;
+      final discos = version != versionAnterior &&
+          (ultima == null || t.isBefore(ultima) || t.difference(ultima) >= U.recargaHorarias - U.proyeccionCada);
+      if (discos) _tBandasDisco = t;
+      _emitirBandas(t, recientes, analisis, escalas, discos: discos);
+    } else if (vencido(_tTermica, U.termicaCada)) {
+      _tTermica = t;
+      final ev = evaluaciones;
+      final fr = proyeccionFreno(recientes, analisis, mostrar: (id) => !((ev[id]?.mase ?? 0) >= 1));
+      _proyecciones = [for (final p in _proyecciones) if (p.id != 'freno') p, ?fr];
+    } else {
+      return;
+    }
+    _deProyecciones = incidentesDe(_proyecciones, t, recientes);
+  }
+
+  /// Registra en ACI las bandas cuyo horizonte ya venció, contra el valor de esta muestra.
+  void _verificarBandas(DateTime t, Muestra m) {
+    _pendientesAci.forEach((clave, l) {
+      final real = valorParaAci(clave, m);
+      l.removeWhere((p) {
+        if (t.isBefore(p.$1)) return false;
+        // Vencida hace más de la tolerancia (reinicio, suspensión): el valor de ahora no es el del horizonte; se descarta.
+        if (real != null && t.difference(p.$1) <= U.toleranciaHorizonte) aci.putIfAbsent(clave, Aci.new).registrar(real, p.$2, p.$3);
+        return true;
+      });
+    });
+    _pendientesAci.removeWhere((_, l) => l.isEmpty);
+  }
+
+  /// Guarda las bandas a verificar: el commit a U.proyeccionCada en cada recálculo y el disco a cada horizonte
+  /// calibrado una vez por análisis horario nuevo (no más seguido: bandas casi iguales darían actualizaciones de ACI
+  /// autocorrelacionadas). Nunca más de U.pendientesPorClave por clave: si sobran, se conservan las que vencen antes.
+  void _emitirBandas(DateTime t, List<Muestra> recientes, AnalisisHorario a, Map<String, double> escalas, {required bool discos}) {
+    void emitir(String clave, Duration h, double lo, double hi) {
+      final l = _pendientesAci.putIfAbsent(clave, () => []);
+      if (l.length >= U.pendientesPorClave) return;
+      l.add((t.add(h), lo, hi));
+      l.sort((x, y) => x.$1.compareTo(y.$1));
+    }
+
+    final c = bandaCommit(recientes, U.proyeccionCada.inMinutes, escalas);
+    if (c != null) emitir('commit', U.proyeccionCada, c.$1, c.$2);
+    if (!discos || recientes.isEmpty) return;
+    for (final (clave, h, lo, hi) in bandasDisco(a, recientes.last, escalas)) {
+      emitir(clave, h, lo, hi);
+    }
+  }
+
+  /// Espera la lectura horaria en curso (para el replay: así el análisis queda listo antes del tick en que se aplica).
+  Future<void> esperarAnalisis() => _fuente?.esperarAnalisis() ?? Future.value();
+
+  /// Los incidentes de las proyecciones se suman a los del motor; con el mismo id gana el del motor (nunca es de menos
+  /// nivel: las proyecciones sólo abren advertencias).
+  List<Incidente> _conProyecciones(List<Incidente> crudos) {
+    final ids = {for (final i in crudos) i.id};
+    final agregados = [for (final i in _deProyecciones) if (!ids.contains(i.id)) i];
+    _idsProyeccion = {for (final i in agregados) i.id};
+    return agregados.isEmpty ? crudos : [...crudos, ...agregados];
   }
 
   _Fuente _estadistica(DetectorSerie d, double? x, Muestra m, double? esperado, DateTime t) {
@@ -323,9 +455,10 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
     );
   }
 
-  /// Título, dato, gráfico y límite salen juntos del que gana (el de más nivel; empate, el motor).
+  /// Título, dato, gráfico y límite salen juntos del que gana (el de más nivel; empate, el motor, salvo que el del motor
+  /// venga de una proyección: entonces el piso).
   Incidente _fusion(Incidente mo, Incidente p) {
-    final gana = p.nivel.index > mo.nivel.index ? p : mo;
+    final gana = p.nivel.index > mo.nivel.index || (p.nivel == mo.nivel && _idsProyeccion.contains(mo.id)) ? p : mo;
     return _copia(mo,
         nivel: gana.nivel,
         titulo: gana.titulo,
@@ -399,6 +532,11 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
     for (final det in _detectores) {
       det.restaurada = _lb.congelada(det.serie);
     }
+    final f = _fuente;
+    if (f != null) {
+      await f.recargar(d, ahora: reloj(), inmediato: true);
+      _recargada = true;
+    }
     try {
       final bytes = await _lector('${d.path}$sep$archivoEstadoMotor');
       if (bytes != null) _cargarEstado(jsonDecode(utf8.decode(bytes)));
@@ -420,6 +558,11 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
       'cierres': {for (final e in cierres.entries) e.key: [e.value.$1.millisecondsSinceEpoch, e.value.$2.millisecondsSinceEpoch]},
       'avisos': [for (final a in _avisosHora) a.millisecondsSinceEpoch],
       'adoptando': [for (final d in _detectores) if (d.adoptando || d.silenciada) d.serie],
+      'aci': {for (final e in aci.entries) e.key: e.value.toJson()},
+      if (_tBandasDisco != null) 'bandasDisco': _tBandasDisco!.millisecondsSinceEpoch,
+      'pendientes': {
+        for (final e in _pendientesAci.entries) e.key: [for (final p in e.value) [p.$1.millisecondsSinceEpoch, p.$2, p.$3]]
+      },
     };
   }
 
@@ -434,6 +577,27 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
     _avisosHora.addAll(avisos.length > U.topeAvisosHora ? avisos.sublist(avisos.length - U.topeAvisosHora) : avisos);
     for (final d in _detectores) {
       if (adoptando.contains(d.serie)) d.silenciar();
+    }
+    // Proyecciones (opcionales: un motor.json anterior no los tiene).
+    final bd = j['bandasDisco'];
+    if (bd is num) _tBandasDisco = ms(bd);
+    final a = j['aci'];
+    if (a is Map) {
+      a.forEach((k, v) {
+        final x = Aci.deJson(v);
+        if (x != null) aci[k as String] = x;
+      });
+    }
+    final p = j['pendientes'];
+    if (p is Map) {
+      p.forEach((k, v) {
+        if (v is! List) return;
+        final l = [
+          for (final x in v)
+            if (x is List && x.length == 3 && x[0] is num && x[1] is num && x[2] is num) (ms(x[0]), (x[1] as num).toDouble(), (x[2] as num).toDouble())
+        ]..sort((x, y) => x.$1.compareTo(y.$1));
+        if (l.isNotEmpty) _pendientesAci[k as String] = l.length > U.pendientesPorClave ? l.sublist(0, U.pendientesPorClave) : l;
+      });
     }
   }
 

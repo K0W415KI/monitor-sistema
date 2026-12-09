@@ -64,7 +64,7 @@ class ProveedorSimulado implements ProveedorIncidentes {
     Proyeccion(
       id: 'espacio:C',
       titulo: Tx.discoSeLlena('C'),
-      valor: Tx.entreDias('12', '20'),
+      valor: Tx.entreDias(12, 20),
       nivel: Nivel.advertencia,
       destacada: true,
       confianza: Confianza.media,

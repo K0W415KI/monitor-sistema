@@ -32,6 +32,28 @@ void main() {
     }
   });
 
+  test('días en singular y plural (0, 1 y 2)', () {
+    expect(Tx.dias(1), '1 día');
+    expect(Tx.dias(2), '2 días');
+    expect(Tx.enDias(0), Tx.enMenosDeUnDia);
+    expect(Tx.enDias(1), 'en ≈ 1 día');
+    expect(Tx.enDias(2), 'en ≈ 2 días');
+    expect(Tx.entreDias(0, 0), Tx.enMenosDeUnDia);
+    expect(Tx.entreDias(0, 1), 'en menos de 1 día');
+    expect(Tx.entreDias(0, 2), 'en menos de 2 días');
+    expect(Tx.entreDias(1, 1), 'en ≈ 1 día');
+    expect(Tx.entreDias(1, 2), 'entre 1 y 2 días');
+    expect(Tx.masProbable(0), 'más probable: menos de un día');
+    expect(Tx.masProbable(1), 'más probable: 1 día');
+    expect(Tx.masProbable(2), 'más probable: 2 días');
+    expect(Tx.enMasDeDias(0), Tx.enMenosDeUnDia);
+    expect(Tx.enMasDeDias(1), 'en más de 1 día');
+    expect(Tx.enMasDeDias(2), 'en más de 2 días');
+    expect(Tx.podriaLlenarseEn(0), 'podría llenarse en menos de un día');
+    expect(Tx.podriaLlenarseEn(1), 'podría llenarse en ≈ 1 día');
+    expect(Tx.podriaLlenarseEn(2), 'podría llenarse en ≈ 2 días');
+  });
+
   test('textos con datos', () {
     expect(Tx.sinLecturasDesde('10:42'), 'Sin lecturas desde 10:42');
     expect(Tx.confianza(Tx.alta), 'Confianza: alta');
@@ -52,8 +74,8 @@ void main() {
     expect(Tx.sinAppCpu('Chrome'), 'Sin Chrome, la CPU estaría en');
     expect(Tx.esperado(Tx.cargaUpdate), 'esperado: Windows Update');
     expect(Tx.papelEsperado, 'esperado');
-    expect(Tx.entreDias('3', '5'), 'entre 3 y 5 días');
-    expect(Tx.masProbable('4'), 'más probable: 4 días');
+    expect(Tx.entreDias(3, 5), 'entre 3 y 5 días');
+    expect(Tx.masProbable(4), 'más probable: 4 días');
     expect(Tx.abrirAlIniciar, 'Abrir al iniciar sesión');
     expect(Tx.abrirAlIniciarDesc, 'Se abre sola cuando inicias sesión en Windows.');
   });

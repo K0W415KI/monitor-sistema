@@ -89,6 +89,10 @@ class Proyeccion {
   final List<double>? cuantilesDias;
   final double? p10Dias, p90Dias, medianaDias;
 
+  /// La proyección pide abrir un incidente aunque su p10 no caiga dentro de 3 días (commit a punto de agotarse, freno
+  /// térmico inminente).
+  final bool pideIncidente;
+
   const Proyeccion({
     required this.id,
     required this.titulo,
@@ -101,6 +105,7 @@ class Proyeccion {
     this.p10Dias,
     this.p90Dias,
     this.medianaDias,
+    this.pideIncidente = false,
   });
 }
 

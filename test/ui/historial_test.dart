@@ -52,7 +52,7 @@ void main() {
 
   testWidgets('con ProveedorSimulado aparece la proyección destacada y el aprendizaje', (t) async {
     await _montar(t, _estado(ProveedorSimulado()));
-    expect(find.text(Tx.entreDias('12', '20')), findsOneWidget);
+    expect(find.text(Tx.entreDias(12, 20)), findsOneWidget);
     expect(_puntos, findsNWidgets(20));
     expect(find.text(Tx.aprendiendo(2, 3)), findsOneWidget);
     expect(find.text(Tx.otrasProyecciones.toUpperCase()), findsOneWidget);
