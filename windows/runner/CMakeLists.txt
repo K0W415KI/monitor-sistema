@@ -11,6 +11,8 @@ add_executable(${BINARY_NAME} WIN32
   "flutter_window.cpp"
   "main.cpp"
   "notificaciones.cpp"
+  "sha256_sensores.cpp"
+  "${CMAKE_CURRENT_BINARY_DIR}/generado/sha256_sensores.h"
   "utils.cpp"
   "win32_window.cpp"
   "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc"
@@ -42,6 +44,25 @@ target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
 # Run the Flutter tool portions of the build. This must not be removed.
 add_dependencies(${BINARY_NAME} flutter_assemble)
+
+# SHA-256 del helper de sensores incrustado en la app (sha256_sensores.cpp lo
+# exporta como MonitorSha256Sensores). Antes de lanzar monitor_sensores.exe con
+# UAC, la app lo compara con el archivo que está a su lado. Se regenera cada
+# vez que el helper se vuelve a enlazar.
+add_custom_command(
+  OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generado/sha256_sensores.h"
+  COMMAND ${CMAKE_COMMAND}
+    "-DENTRADA=$<TARGET_FILE:monitor_sensores>"
+    "-DSALIDA=${CMAKE_CURRENT_BINARY_DIR}/generado/sha256_sensores.h"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/sensores/hash_helper.cmake"
+  DEPENDS monitor_sensores "${CMAKE_CURRENT_SOURCE_DIR}/sensores/hash_helper.cmake"
+  COMMENT "SHA-256 de monitor_sensores.exe"
+  VERBATIM)
+target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generado")
+# Exportar una función hace que el enlazador deje una .lib y una .exp: van a
+# otra carpeta para que no terminen en el paquete (runner/<config>/).
+set_target_properties(${BINARY_NAME} PROPERTIES
+  ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/importacion")
 
 # === Helper de sensores (PawnIO) ===
 # monitor_sensores.exe lee los grados del procesador con PawnIO (si el usuario

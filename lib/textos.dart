@@ -233,6 +233,38 @@ abstract final class Tx {
   static const acercaDe = 'Acerca de';
   static const creditoHwinfo =
       'Si HWiNFO está abierto con memoria compartida, se usan sus temperaturas del procesador.';
+  static const creditoPawnio =
+      'Módulos de PawnIO con licencia LGPL 2.1: github.com/namazso/PawnIO.Modules.';
+
+  // Ajustes: sensores (PawnIO)
+  static const sensores = 'Sensores';
+  static const tempProcesador = 'Temperatura del procesador';
+  static const pawnioFalta = 'Hace falta PawnIO, un controlador gratuito de código abierto.';
+  static const irAPawnio = 'Ir a pawnio.eu';
+  static const habilitarComoAdmin = 'Habilitar como administrador';
+  static const pawnioUnaVez = 'Pide permiso de administrador una sola vez; después se lee al iniciar sesión.';
+  static const pawnioAntitrampas = 'Algunos juegos con antitrampas pueden rechazar PawnIO.';
+  static const faltanModulos = 'Faltan los módulos de lectura de PawnIO.';
+  static const faltanModulosDesc = 'Vienen con la app: reinstalarla los recupera.';
+  static const esperandoLectura = 'Esperando la primera lectura';
+  static const activa = 'Activa';
+  static const quitar = 'Quitar';
+  static const pawnioActualizar = 'El lector quedó de una versión anterior';
+  static const pawnioEsperando = 'Esperando permiso de administrador…';
+
+  /// Error al activar o quitar el lector de sensores (códigos del helper y de la app).
+  static String pawnioError(int codigo) => switch (codigo) {
+        10 => 'PawnIO no está instalado.',
+        12 => 'No se pudo crear la tarea que lo arranca al iniciar sesión.',
+        13 => 'No se pudieron copiar los archivos del lector.',
+        14 => 'Hace falta permiso de administrador.',
+        15 => 'Este procesador no es compatible.',
+        16 || 17 => 'Otro programa ocupa los nombres que usa el lector.',
+        -2 => 'El lector de sensores de la app fue modificado: no se ejecutó. Reinstala la app.',
+        -3 => 'No se encontró el lector de sensores de la app.',
+        -5 => 'El lector no pudo leer los sensores.',
+        _ => 'No se pudo completar (código $codigo).',
+      };
   static const creditoIconos =
       'Íconos: Material Symbols, de Google, con licencia Apache 2.0.';
 }

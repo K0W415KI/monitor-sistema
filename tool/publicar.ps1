@@ -8,6 +8,8 @@
   2. Arma la carpeta del paquete: lo compilado, el .exe renombrado y la librería de Velopack para C (actualizaciones).
      La librería no se versiona en el repo: se baja la primera vez a .cache\ y se verifica por su SHA-256 fijo (no viene
      firmada). HWiNFO ya no se empaqueta: la app sólo lee sus grados si el usuario lo tiene abierto.
+     Los módulos de PawnIO (windows\pawnio-modulos, LGPL 2.1, con COPYING y LEEME.txt) los copia CMake a
+     pawnio-modulos\ después de verificar su SHA-256; acá se vuelve a comprobar que estén. El driver PawnIO no se empaqueta.
   3. vpk download github (para el delta, si hay una versión anterior) y vpk pack (canal win, sin portable).
   4. Con -Upload: vpk upload github con el tag v<versión>. Falla si esa versión ya existe.
   El token sale de la cuenta personal de gh (K0W415KI) y nunca se imprime.
@@ -61,6 +63,12 @@ try {
     Copy-Item 'build\windows\x64\runner\Release' $paquete -Recurse
     Get-ChildItem $paquete -Directory -Filter hwinfo | ForEach-Object { [IO.Directory]::Delete($_.FullName, $true) }
     Move-Item (Join-Path $paquete 'monitor_sistema.exe') (Join-Path $paquete $exe)
+    $modulosPawnio = @{ 'IntelMSR.bin' = '30A5A302283DE1E080DFEE99E686ECA91D7E53E911095CB91A320FB961F1CE12'; 'AMDFamily17.bin' = 'DAE74615761B78BDF064DFB3E136252DDCC6FC727D88F14738D0E5800D427A91' }
+    foreach ($m in $modulosPawnio.Keys) {
+        $ruta = Join-Path $paquete "pawnio-modulos\$m"
+        if (-not (Test-Path $ruta) -or (Get-FileHash $ruta -Algorithm SHA256).Hash -ne $modulosPawnio[$m]) { throw "Falta el módulo de PawnIO $m o no coincide su SHA-256." }
+    }
+    foreach ($f in 'COPYING', 'LEEME.txt') { if (-not (Test-Path (Join-Path $paquete "pawnio-modulos\$f"))) { throw "Falta pawnio-modulos\$f (licencia LGPL de los módulos)." } }
 
     $cacheLibc = Join-Path $raiz '.cache\velopack-libc'
     $dllLibc = Join-Path $cacheLibc "lib\velopack_libc_win_x64_msvc.dll"

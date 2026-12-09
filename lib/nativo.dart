@@ -421,3 +421,176 @@ class HwInfo {
 
   double valor(int off) => (_v + off).cast<Double>().value;
 }
+
+// ---------- SHA-256, archivos bloqueados y ejecución elevada (PawnIO) ----------
+final _bcrypt = DynamicLibrary.open('bcrypt.dll');
+final _ole32 = DynamicLibrary.open('ole32.dll');
+
+final _bcryptOpen = _bcrypt.lookupFunction<Int32 Function(Pointer<IntPtr>, Pointer<Utf16>, Pointer<Utf16>, Uint32),
+    int Function(Pointer<IntPtr>, Pointer<Utf16>, Pointer<Utf16>, int)>('BCryptOpenAlgorithmProvider');
+final _bcryptHash = _bcrypt.lookupFunction<Int32 Function(IntPtr, Pointer<Uint8>, Uint32, Pointer<Uint8>, Uint32, Pointer<Uint8>, Uint32),
+    int Function(int, Pointer<Uint8>, int, Pointer<Uint8>, int, Pointer<Uint8>, int)>('BCryptHash');
+final _bcryptClose = _bcrypt.lookupFunction<Int32 Function(IntPtr, Uint32), int Function(int, int)>('BCryptCloseAlgorithmProvider');
+
+/// SHA-256 de [datos] con CNG (`BCryptHash`, Windows 10 o posterior).
+Uint8List sha256(Uint8List datos) {
+  final alg = calloc<IntPtr>(), nombre = 'SHA256'.toNativeUtf16(), entrada = calloc<Uint8>(datos.isEmpty ? 1 : datos.length), salida = calloc<Uint8>(32);
+  try {
+    if (_bcryptOpen(alg, nombre, nullptr, 0) != 0) throw StateError('BCryptOpenAlgorithmProvider falló');
+    try {
+      entrada.asTypedList(datos.length).setAll(0, datos);
+      final st = _bcryptHash(alg.value, nullptr, 0, entrada, datos.length, salida, 32);
+      if (st != 0) throw StateError('BCryptHash falló (0x${(st & 0xFFFFFFFF).toRadixString(16)})');
+      return Uint8List.fromList(salida.asTypedList(32));
+    } finally {
+      _bcryptClose(alg.value, 0);
+    }
+  } finally {
+    calloc.free(alg);
+    calloc.free(nombre);
+    calloc.free(entrada);
+    calloc.free(salida);
+  }
+}
+
+/// Bytes en hexadecimal, en minúsculas.
+String hex(List<int> b) => [for (final x in b) x.toRadixString(16).padLeft(2, '0')].join();
+
+final _createFile = _k32.lookupFunction<IntPtr Function(Pointer<Utf16>, Uint32, Uint32, Pointer<Void>, Uint32, Uint32, IntPtr),
+    int Function(Pointer<Utf16>, int, int, Pointer<Void>, int, int, int)>('CreateFileW');
+final _getFileSizeEx = _k32.lookupFunction<Int32 Function(IntPtr, Pointer<Int64>), int Function(int, Pointer<Int64>)>('GetFileSizeEx');
+final _readFile = _k32.lookupFunction<Int32 Function(IntPtr, Pointer<Uint8>, Uint32, Pointer<Uint32>, Pointer<Void>),
+    int Function(int, Pointer<Uint8>, int, Pointer<Uint32>, Pointer<Void>)>('ReadFile');
+final _getFinalPath = _k32.lookupFunction<Uint32 Function(IntPtr, Pointer<Utf16>, Uint32, Uint32), int Function(int, Pointer<Utf16>, int, int)>(
+    'GetFinalPathNameByHandleW');
+
+/// Un archivo abierto para leer que, mientras siga abierto, nadie puede escribir, renombrar ni borrar
+/// (`FILE_SHARE_READ` solamente).
+class ArchivoBloqueado {
+  ArchivoBloqueado._(this._h);
+  int _h;
+
+  static ArchivoBloqueado? abrir(String ruta) {
+    final r = ruta.toNativeUtf16();
+    try {
+      const genericRead = 0x80000000, fileShareRead = 1, openExisting = 3, normal = 0x80;
+      final h = _createFile(r, genericRead, fileShareRead, nullptr, openExisting, normal, 0);
+      return h == -1 || h == 0 ? null : ArchivoBloqueado._(h);
+    } finally {
+      calloc.free(r);
+    }
+  }
+
+  /// Todo el contenido, leído por este mismo handle (lo que se hashea es lo que queda bloqueado). Tope: 64 MB.
+  Uint8List? leer() {
+    final tam = calloc<Int64>(), leidos = calloc<Uint32>();
+    Pointer<Uint8> buf = nullptr;
+    try {
+      if (_getFileSizeEx(_h, tam) == 0 || tam.value > 64 << 20) return null;
+      final n = tam.value;
+      buf = calloc<Uint8>(n == 0 ? 1 : n);
+      var total = 0;
+      while (total < n) {
+        if (_readFile(_h, buf + total, n - total, leidos, nullptr) == 0 || leidos.value == 0) return null;
+        total += leidos.value;
+      }
+      return Uint8List.fromList(buf.asTypedList(n));
+    } finally {
+      calloc.free(tam);
+      calloc.free(leidos);
+      if (buf != nullptr) calloc.free(buf);
+    }
+  }
+
+  /// Ruta actual del archivo abierto (sin el prefijo `\\?\`), o null.
+  String? ruta() {
+    final buf = calloc<Uint16>(1024).cast<Utf16>();
+    try {
+      final n = _getFinalPath(_h, buf, 1024, 0); // FILE_NAME_NORMALIZED | VOLUME_NAME_DOS
+      if (n == 0 || n >= 1024) return null;
+      final r = buf.toDartString(length: n);
+      if (r.startsWith(r'\\?\UNC\')) return '\\\\${r.substring(8)}';
+      return r.startsWith(r'\\?\') ? r.substring(4) : r;
+    } finally {
+      calloc.free(buf);
+    }
+  }
+
+  void cerrar() {
+    if (_h != 0) _closeHandle(_h);
+    _h = 0;
+  }
+}
+
+final _shellExecuteEx = _shell32.lookupFunction<Int32 Function(Pointer<Uint8>), int Function(Pointer<Uint8>)>('ShellExecuteExW', isLeaf: true);
+final _getLastError = _k32.lookupFunction<Uint32 Function(), int Function()>('GetLastError', isLeaf: true);
+final _waitForSingleObject = _k32.lookupFunction<Uint32 Function(IntPtr, Uint32), int Function(int, int)>('WaitForSingleObject');
+final _getExitCodeProcess = _k32.lookupFunction<Int32 Function(IntPtr, Pointer<Uint32>), int Function(int, Pointer<Uint32>)>('GetExitCodeProcess');
+final _coInitializeEx = _ole32.lookupFunction<Int32 Function(Pointer<Void>, Uint32), int Function(Pointer<Void>, int)>('CoInitializeEx');
+final _coUninitialize = _ole32.lookupFunction<Void Function(), void Function()>('CoUninitialize');
+final _getCurrentProcessId = _k32.lookupFunction<Uint32 Function(), int Function()>('GetCurrentProcessId');
+
+/// La ventana en primer plano si es de este proceso (para que el UAC salga adelante), o 0.
+int ventanaPropiaAdelante() {
+  final w = _getForegroundWindow();
+  if (w == 0) return 0;
+  final p = calloc<Uint32>();
+  try {
+    _getWindowThreadProcessId(w, p);
+    return p.value == _getCurrentProcessId() ? w : 0;
+  } finally {
+    calloc.free(p);
+  }
+}
+
+/// Ejecuta [exe] con [parametros] pidiendo elevación (`ShellExecuteExW`, verbo `runas`), espera a que termine y
+/// devuelve su código de salida. −1 si el usuario canceló el UAC (error 1223); −4 si no se pudo lanzar.
+/// Bloquea hasta que el proceso termina: llamarla en un isolate aparte.
+int abrirElevado(String exe, String parametros, {int ventana = 0}) {
+  // SHELLEXECUTEINFOW en x64: 112 bytes.
+  final sei = calloc<Uint8>(112), verbo = 'runas'.toNativeUtf16(), f = exe.toNativeUtf16(), p = parametros.toNativeUtf16();
+  final codigo = calloc<Uint32>();
+  final com = _coInitializeEx(nullptr, 0x2 | 0x4); // COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE
+  try {
+    final d = sei.cast<Uint8>();
+    d.cast<Uint32>()[0] = 112; // cbSize
+    d.cast<Uint32>()[1] = 0x40 | 0x100 | 0x400; // SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI
+    (d + 8).cast<IntPtr>().value = ventana;
+    (d + 16).cast<Pointer<Utf16>>().value = verbo;
+    (d + 24).cast<Pointer<Utf16>>().value = f;
+    (d + 32).cast<Pointer<Utf16>>().value = p;
+    (d + 48).cast<Int32>().value = 0; // SW_HIDE
+    if (_shellExecuteEx(sei) == 0) {
+      return _getLastError() == 1223 ? -1 : -4; // ERROR_CANCELLED
+    }
+    final proceso = (d + 104).cast<IntPtr>().value;
+    if (proceso == 0) return -4;
+    try {
+      _waitForSingleObject(proceso, 0xFFFFFFFF);
+      return _getExitCodeProcess(proceso, codigo) == 0 ? -4 : codigo.value;
+    } finally {
+      _closeHandle(proceso);
+    }
+  } finally {
+    if (com == 0 || com == 1) _coUninitialize();
+    calloc.free(sei);
+    calloc.free(verbo);
+    calloc.free(f);
+    calloc.free(p);
+    calloc.free(codigo);
+  }
+}
+
+/// SHA-256 esperado de `monitor_sensores.exe`, en hexadecimal: lo incrusta en `monitor_sistema.exe` el paso de CMake
+/// que compila el helper (función exportada `MonitorSha256Sensores`). null si el ejecutable no la trae (pruebas).
+String? sha256EsperadoHelper() {
+  try {
+    final exe = DynamicLibrary.executable();
+    if (!exe.providesSymbol('MonitorSha256Sensores')) return null;
+    final f = exe.lookupFunction<Pointer<Utf8> Function(), Pointer<Utf8> Function()>('MonitorSha256Sensores');
+    final h = f().toDartString().toLowerCase();
+    return RegExp(r'^[0-9a-f]{64}$').hasMatch(h) ? h : null;
+  } catch (_) {
+    return null;
+  }
+}

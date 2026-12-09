@@ -2,6 +2,7 @@
 // La interfaz sólo recibe mapas simples; nunca toca FFI.
 // Los sensores son nativos (PDH, DXGI/D3DKMT, IOCTL de batería y discos). HWiNFO es una fuente opcional: si el usuario
 // ya lo tiene abierto con memoria compartida, se toman sólo sus grados del procesador. La app nunca lo abre.
+// PawnIO es la otra fuente opcional (y la preferida): el helper elevado publica los grados en memoria compartida.
 import 'dart:async';
 import 'dart:developer' as dev;
 import 'dart:io';
@@ -13,6 +14,7 @@ import 'sensores/apps.dart';
 import 'sensores/bateria.dart';
 import 'sensores/discos.dart';
 import 'sensores/gpu.dart';
+import 'sensores/pawnio.dart';
 import 'sensores/pdh.dart';
 import 'textos.dart';
 
@@ -56,6 +58,7 @@ class Lector {
   final LectorDiscos _discos;
   final Agrupador _agrupador;
   final LectorBateria _bateria;
+  final LectorPawnio _pawnio;
 
   /// `GPU Engine` se lee cada 2 ticks con la ventana visible y cada 5 con la ventana oculta.
   bool oculta = false;
@@ -84,19 +87,26 @@ class Lector {
   List<(String, int)> _offNucleos = const [];
 
   Lector._(this._pdh, this._motores, this._lenta, LectorGpu? gpu, LectorDiscos? discos, Agrupador? agrupador, LectorBateria? bateria,
-      void Function(String, Object)? anotar)
+      void Function(String, Object)? anotar, LectorPawnio? pawnio)
       : _anotar = anotar ?? _anotarLog,
+        _pawnio = pawnio ?? LectorPawnio(),
         _gpu = gpu ?? LectorGpu(_pdh),
         _discos = discos ?? LectorDiscos(),
         _agrupador = agrupador ?? Agrupador(nucleos: Platform.numberOfProcessors),
         _bateria = bateria ?? LectorBateria();
 
   factory Lector(
-      {FuentePdh? pdh, LectorGpu? gpu, LectorDiscos? discos, Agrupador? agrupador, LectorBateria? bateria, void Function(String fuente, Object error)? anotar}) {
-    if (pdh != null) return Lector._(pdh, null, null, gpu, discos, agrupador, bateria, anotar);
+      {FuentePdh? pdh,
+      LectorGpu? gpu,
+      LectorDiscos? discos,
+      Agrupador? agrupador,
+      LectorBateria? bateria,
+      void Function(String fuente, Object error)? anotar,
+      LectorPawnio? pawnio}) {
+    if (pdh != null) return Lector._(pdh, null, null, gpu, discos, agrupador, bateria, anotar, pawnio);
     final motores = Pdh(const [RutasGpu.motores]), lenta = Pdh(const [RutasPdh.cola]);
     final principales = [for (final r in [...RutasPdh.todas, RutasGpu.dedicada, RutasGpu.compartida]) if (r != RutasPdh.cola) r];
-    return Lector._(_PdhUnida(Pdh(principales), motores, lenta), motores, lenta, gpu, discos, agrupador, bateria, anotar);
+    return Lector._(_PdhUnida(Pdh(principales), motores, lenta), motores, lenta, gpu, discos, agrupador, bateria, anotar, pawnio);
   }
 
   static void _anotarLog(String fuente, Object error) => dev.log('falló la fuente $fuente: $error', name: 'lector');
@@ -215,6 +225,8 @@ class Lector {
     final e = _seguro<Energia?>('energia', energia, null);
     final tasa = bat?.tasaW;
     final potencia = _sostenerPotencia(pdh.potenciaCpuW);
+    // Grados del procesador: PawnIO si el helper publica; si no, HWiNFO (si está abierto).
+    final pawnio = _seguro<LecturaPawnio?>('pawnio', _pawnio.leer, null);
 
     return {
       't': ahora.millisecondsSinceEpoch,
@@ -228,7 +240,8 @@ class Lector {
       'topMem': [for (final x in topMem.take(5)) [x.key, x.value[0], x.value[1]]],
       'energia': e == null ? [true, 255, -1] : [e.enchufada, e.porcentaje, e.segundosRestantes],
       'discos': discos,
-      'hw': _seguro('hwinfo', _hw, const {'ok': false}),
+      'hw': combinarTemperaturas(pawnio, _seguro('hwinfo', _hw, const {'ok': false})),
+      'pawnio': pawnio?.aMapa(),
       'sen': {
         'potencia': potencia,
         'limiteRend': pdh.limiteRendPct,
@@ -345,11 +358,13 @@ class Lector {
     _gpu.cerrar();
     _pdh.cerrar();
     hw.cerrar();
+    _pawnio.cerrar();
   }
 }
 
 /// Lee cada 2 s, con la ventana visible u oculta (spec §9). Mensajes de la interfaz al lector: `'visible'` y `'oculta'`
-/// (GPU Engine cada 2 ticks visible y cada 5 oculta); otro String con ':' = URI a abrir.
+/// (GPU Engine cada 2 ticks visible y cada 5 oculta); `'pawnio:instalar'` y `'pawnio:quitar'` (corre el helper con UAC y
+/// responde por el stream de datos `{'evento': 'pawnio', 'accion': …, 'codigo': n}`); otro String con ':' = URI a abrir.
 Future<(Stream<Map<String, Object?>>, SendPort)> iniciarLector() async {
   final entrada = ReceivePort();
   // Un error que escape del isolate (no debería: cada fuente y cada tick lo atrapan) se anota en vez de perderse.
@@ -388,8 +403,22 @@ void _principal(SendPort salida) {
   }
   Timer(const Duration(milliseconds: 400), tick);
   Timer.periodic(const Duration(seconds: 2), (_) => tick());
+  var pawnioOcupado = false;
   comandos.listen((m) {
-    if (m == 'visible') {
+    final accion = m is String && m.startsWith('pawnio:') ? AccionPawnio.values.asNameMap()[m.substring(7)] : null;
+    if (accion != null) {
+      if (pawnioOcupado) return;
+      pawnioOcupado = true;
+      ejecutarAccionPawnio(accion)
+          .catchError((Object e) {
+            dev.log('falló pawnio:${accion.name}: $e', name: 'lector');
+            return codigoFalloLanzar;
+          })
+          .then((c) => salida.send(<String, Object?>{'evento': 'pawnio', 'accion': accion.name, 'codigo': c}))
+          .whenComplete(() => pawnioOcupado = false);
+    } else if (m is String && m.startsWith('pawnio:')) {
+      return; // acción desconocida: no es una URI
+    } else if (m == 'visible') {
       lector.oculta = false;
     } else if (m == 'oculta') {
       lector.oculta = true;

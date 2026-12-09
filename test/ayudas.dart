@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:monitor_sistema/incidentes.dart';
 import 'package:monitor_sistema/paleta.dart';
@@ -139,3 +141,31 @@ Widget envolver(Widget w, {Paleta p = Paleta.oscura, Size tam = const Size(1100,
         ),
       ),
     );
+
+/// Memoria compartida del helper (160 bytes, empaquetado 1, little-endian), como la publica la tarea 7.
+Uint8List compartida({
+  int magia = 0x5353444D,
+  int version = 1,
+  int estado = 0,
+  int secuencia = 4,
+  int fabricante = 1,
+  int marcaMs = 100000,
+  int paqueteDc = 610,
+  int tjMaxDc = 1000,
+  List<int> nucleosDc = const [600, 610, 620, 630, 580, 590, 605, 615],
+}) {
+  final b = ByteData(160);
+  b.setUint32(0, magia, Endian.little);
+  b.setUint16(4, version, Endian.little);
+  b.setUint16(6, estado, Endian.little);
+  b.setUint32(8, secuencia, Endian.little);
+  b.setUint32(12, fabricante, Endian.little);
+  b.setUint64(16, marcaMs, Endian.little);
+  b.setInt16(24, paqueteDc, Endian.little);
+  b.setInt16(26, tjMaxDc, Endian.little);
+  b.setUint16(28, nucleosDc.length, Endian.little);
+  for (var i = 0; i < 64; i++) {
+    b.setInt16(30 + 2 * i, i < nucleosDc.length ? nucleosDc[i] : -32768, Endian.little);
+  }
+  return b.buffer.asUint8List();
+}

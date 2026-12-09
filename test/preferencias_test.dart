@@ -70,4 +70,14 @@ void main() {
     expect(i.minimizada, isTrue);
     expect(run.leer('Monitor del sistema'), isNot(contains(r'C:\viejo')));
   });
+
+  test('ida y vuelta de «Sensores» (PawnIO habilitado)', () {
+    final a = AlmacenMemoria();
+    expect(leerPawnioHabilitado(a), isFalse);
+    expect(guardarPawnioHabilitado(true, a), isTrue);
+    expect(a.leer('Sensores'), '1');
+    expect(leerPawnioHabilitado(a), isTrue);
+    expect(guardarPawnioHabilitado(false, a), isTrue);
+    expect(leerPawnioHabilitado(a), isFalse);
+  });
 }

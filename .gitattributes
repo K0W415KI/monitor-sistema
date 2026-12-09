@@ -1,0 +1,2 @@
+# Módulos de PawnIO: se verifican por SHA-256; git no les toca los fines de línea.
+windows/pawnio-modulos/*.bin binary

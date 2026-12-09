@@ -1,4 +1,4 @@
-// Preferencias del usuario: inicio con Windows, actualizaciones, tema y avisos.
+// Preferencias del usuario: inicio con Windows, actualizaciones, tema, avisos y sensores.
 // Todo vive en el registro de Windows (HKCU, sin administrador). Las funciones reciben un
 // [AlmacenPref] opcional para poder probarlas en memoria.
 import 'dart:io';
@@ -110,6 +110,13 @@ bool guardarTema(TemaElegido t, [AlmacenPref? a]) => (a ?? _almacenApp).escribir
 bool leerAvisoCerrar([AlmacenPref? a]) => (a ?? _almacenApp).leer('AvisoCerrar') == '1';
 
 bool guardarAvisoCerrar(bool hecho, [AlmacenPref? a]) => (a ?? _almacenApp).escribir('AvisoCerrar', hecho ? '1' : '0');
+
+// ---------- Sensores (PawnIO) ----------
+
+/// El usuario activó la lectura con PawnIO desde Ajustes y el helper terminó bien (valor `Sensores`).
+bool leerPawnioHabilitado([AlmacenPref? a]) => (a ?? _almacenApp).leer('Sensores') == '1';
+
+bool guardarPawnioHabilitado(bool habilitado, [AlmacenPref? a]) => (a ?? _almacenApp).escribir('Sensores', habilitado ? '1' : '0');
 
 // ---------- Avisos ----------
 
