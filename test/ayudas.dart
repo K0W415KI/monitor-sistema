@@ -50,6 +50,7 @@ Muestra muestra({
   bool freno = false,
   Presion? presion,
   double? limiteRend,
+  int? limiteFlags,
   Map<String, Object?>? gpu,
   List<Map<String, Object?>>? gpus,
   int? batCiclos,
@@ -60,7 +61,7 @@ Muestra muestra({
 }) =>
     Muestra.desde(mapaMuestra(
         cpu: cpu, ramPct: ramPct, temp: temp, potencia: potencia, batPct: batPct, enchufada: enchufada,
-        discos: discos, hwOk: hwOk, freno: freno, presion: presion, limiteRend: limiteRend, gpu: gpu, gpus: gpus, batCiclos: batCiclos, nucleos: nucleos, hora: hora,
+        discos: discos, hwOk: hwOk, freno: freno, presion: presion, limiteRend: limiteRend, limiteFlags: limiteFlags, gpu: gpu, gpus: gpus, batCiclos: batCiclos, nucleos: nucleos, hora: hora,
         topCpu: topCpu, topMem: topMem));
 
 /// Lo mismo que [muestra] pero como `Map` crudo, tal como lo manda el lector por el `Stream`.
@@ -76,6 +77,7 @@ Map<String, Object?> mapaMuestra({
   bool freno = false,
   Presion? presion,
   double? limiteRend,
+  int? limiteFlags,
   Map<String, Object?>? gpu,
   List<Map<String, Object?>>? gpus,
   int? batCiclos,
@@ -107,6 +109,7 @@ Map<String, Object?> mapaMuestra({
     'sen': {
       'presion': (presion ?? (freno ? Presion.frenando : Presion.normal)).name,
       'limiteRend': limiteRend,
+      'limiteFlags': limiteFlags,
       'potencia': potencia,
       'bat': {'desgaste': 5.0, 'wh': 40.0, 'tasaCarga': null, 'tasaDescarga': null, 'ciclos': batCiclos, 'disenoWh': null},
     },

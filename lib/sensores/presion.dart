@@ -24,15 +24,14 @@ class EvaluadorPresion {
     final tibia = (cpuTemp != null && cpuTemp >= U.tempElevada) || (zonaC != null && zonaC >= U.tempElevada);
     _tibias = tibia ? _tibias + 1 : 0;
 
+    // Histéresis: frenando entra con 50 % de la ventana limitada y sale por debajo de 40 %; el calor de 85 °C o más debe
+    // sostenerse tres muestras seguidas para subir a elevada; sólo se vuelve a normal con menos de 10 % limitada.
     var nuevo = Presion.normal;
-    // Bandas de histéresis: se entra a frenando con 50 % limitada y se sale por debajo de 40 %; el calor de 85 °C o más
-    // debe sostenerse tres muestras seguidas para subir a elevada.
     if (fraccion >= 0.5 || sostenida || (_estado == Presion.frenando && fraccion >= 0.4)) {
       nuevo = Presion.frenando;
     } else if (fraccion >= 0.2 || _tibias >= U.muestrasTibia) {
       nuevo = Presion.elevada;
     } else if (_estado != Presion.normal && fraccion >= 0.1) {
-      // Histéresis: sólo vuelve a normal con menos de 10 % limitada en toda la ventana.
       nuevo = Presion.elevada;
     }
     return _estado = nuevo;

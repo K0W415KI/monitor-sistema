@@ -322,7 +322,7 @@ class _Incidentes extends StatelessWidget {
         Pildora(textoNivel(i.nivel), nivel: i.nivel),
         const SizedBox(width: 10),
         Flexible(
-          child: Text(i.dato.isEmpty ? i.titulo : '${i.titulo}$sepPunto${i.dato}',
+          child: Text(tituloYDato(i),
               maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: p.tx)),
         ),
         const SizedBox(width: 10),

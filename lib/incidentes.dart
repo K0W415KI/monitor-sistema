@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'formato.dart';
 import 'modelo.dart';
 import 'paleta.dart';
 
@@ -111,3 +112,9 @@ abstract interface class ProveedorIncidentes {
   /// (día, de) o null si ya aprendió.
   (int, int)? get aprendiendo;
 }
+
+/// «Título · dato», sin el separador cuando el incidente no tiene dato.
+String tituloYDato(Incidente i) => i.dato.isEmpty ? i.titulo : '${i.titulo}$sepPunto${i.dato}';
+
+/// Cuerpo de un aviso del sistema: el dato, o el título si no hay (nunca vacío).
+String cuerpoAviso(Incidente i) => i.dato.isEmpty ? i.titulo : i.dato;

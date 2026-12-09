@@ -238,6 +238,7 @@ class Lector {
         'presion': presion.name,
         'potencia': potencia,
         'limiteRend': pdh.limiteRendPct,
+        'limiteFlags': pdh.limiteFlags,
         'mhzEfectivo': pdh.mhzEfectivo,
         'hardRate': pdh.paginasLeidasSeg,
         'softRate': pdh.fallosTransicionSeg,

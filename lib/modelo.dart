@@ -132,6 +132,7 @@ class Muestra {
 
   /// Sensores nativos (PDH): % Performance Limit, MHz efectivos, fallos duros y blandos por segundo, cola del procesador
   /// y la zona térmica ACPI más caliente.
+  final int? limiteFlags;
   final double? limiteRend, mhzEfectivo, hardRate, softRate, cola, zonaTermica;
 
   /// Working set del proceso «Memory Compression».
@@ -174,6 +175,7 @@ class Muestra {
     required this.batDisenoWh,
     required this.batCiclos,
     required this.limiteRend,
+    required this.limiteFlags,
     required this.mhzEfectivo,
     required this.hardRate,
     required this.softRate,
@@ -196,10 +198,10 @@ class Muestra {
     return mhzEfectivo == null ? null : mhzEfectivo! / 1000;
   }
 
-  /// El procesador está limitando su rendimiento (por calor o por potencia).
-  /// No hay ninguna señal térmica: ni límite de rendimiento, ni zona térmica, ni grados.
-  bool get sinSenalTermica => limiteRend == null && zonaTermica == null && cpuTemp == null;
+  /// No hay ninguna señal térmica (límite, banderas de límite, zona ni grados) y la presión es normal.
+  bool get sinSenalTermica => limiteRend == null && limiteFlags == null && zonaTermica == null && cpuTemp == null && presion == Presion.normal;
 
+  /// El procesador está limitando su rendimiento (por calor o por potencia).
   bool get freno => presion == Presion.frenando;
 
   /// La primera placa dedicada o, si no hay, la primera.
@@ -299,6 +301,7 @@ class Muestra {
       batDisenoWh: d(bt['disenoWh']),
       batCiclos: bt['ciclos'] as int?,
       limiteRend: d(sen['limiteRend']),
+      limiteFlags: (sen['limiteFlags'] as num?)?.toInt(),
       mhzEfectivo: d(sen['mhzEfectivo']),
       hardRate: d(sen['hardRate']),
       softRate: d(sen['softRate']),

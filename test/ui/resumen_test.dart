@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:monitor_sistema/estado.dart';
+import 'package:monitor_sistema/formato.dart';
 import 'package:monitor_sistema/graficos.dart';
 import 'package:monitor_sistema/modelo.dart';
 import 'package:monitor_sistema/incidentes.dart';
@@ -47,6 +48,19 @@ class _Mut implements ProveedorIncidentes {
 }
 
 void main() {
+  testWidgets('la franja de un incidente sin dato no deja separador colgado', (t) async {
+    final prov = _Mut()..lista = [incidente(TipoIncidente.temperatura, Nivel.advertencia)];
+    await _montar(t, _estado(prov));
+    expect(find.text(TipoIncidente.temperatura.name), findsOneWidget);
+    expect(find.textContaining(sepPunto), findsNothing);
+  });
+
+  testWidgets('sólo flags de límite con presión frenando: la tarjeta muestra Frenando, no Sin datos', (t) async {
+    await _montar(t, _estado(ReglasDePiso(), presion: Presion.frenando, temp: null, potencia: null));
+    expect(find.textContaining('${Tx.presionTermica} · ${Tx.presionFrenando}', findRichText: true), findsOneWidget);
+    expect(find.textContaining('${Tx.presionTermica} · ${Tx.sinDatos}', findRichText: true), findsNothing);
+  });
+
   testWidgets('sin incidentes no hay franja', (t) async {
     await _montar(t, _estado(ReglasDePiso()));
     expect(find.text(Tx.verDetalles), findsNothing);

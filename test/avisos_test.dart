@@ -124,6 +124,13 @@ void main() {
     expect(ventana.globos, isEmpty);
   });
 
+  test('un incidente sin dato avisa con el título como cuerpo, nunca vacío', () async {
+    estado.oculto = true;
+    await abrir([_inc(TipoIncidente.temperatura, Nivel.advertencia, titulo: 'Rendimiento limitado', dato: '')]);
+    expect(ventana.notificados.single['cuerpo'], 'Rendimiento limitado');
+    expect(cuerpoAviso(_inc(TipoIncidente.cpu, Nivel.info, dato: '')), isNotEmpty);
+  });
+
   test('visible pero sin foco también notifica', () async {
     estado.enfocada = false;
     await abrir([_inc(TipoIncidente.memoria, Nivel.advertencia)]);

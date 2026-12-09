@@ -85,7 +85,7 @@ class Avisos {
       _anotar('no avisa ${i.id}: pantalla completa');
       return;
     }
-    final toast = await _ventana.notificar(id: i.id, titulo: i.titulo, cuerpo: i.dato, botones: const [
+    final toast = await _ventana.notificar(id: i.id, titulo: i.titulo, cuerpo: cuerpoAviso(i), botones: const [
       {'id': botonVer, 'texto': Tx.verDetalles},
     ]);
     switch (toast) {
@@ -100,7 +100,7 @@ class Avisos {
       case ResultadoToast.noDisponible:
         break;
     }
-    final globo = await _ventana.globo(titulo: i.titulo, cuerpo: i.dato, id: i.id);
+    final globo = await _ventana.globo(titulo: i.titulo, cuerpo: cuerpoAviso(i), id: i.id);
     if (!globo) devolverLugar();
     _anotar('aviso ${i.id}: ${globo ? 'globo' : 'globo falló'}');
   }

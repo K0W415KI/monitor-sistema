@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:monitor_sistema/modelo.dart';
 import 'package:monitor_sistema/paleta.dart';
 import 'package:monitor_sistema/textos.dart';
+import 'package:monitor_sistema/ui/comunes.dart';
 import 'package:monitor_sistema/ui/equipo.dart';
 
 import '../ayudas.dart';
@@ -56,6 +57,14 @@ void main() {
     await _montar(t, muestra(temp: null, hwOk: false));
     expect(find.text(Tx.sinDatos), findsOneWidget);
     expect(find.text(Tx.sinTemperaturas), findsNothing);
+  });
+
+  testWidgets('píldora de núcleos: sólo flags con presión frenando no dice Sin datos y es neutra', (t) async {
+    await _montar(t, muestra(freno: true, temp: null, hwOk: false, limiteFlags: 1));
+    expect(find.text(Tx.sinDatos), findsNothing);
+    expect(find.text(Tx.rendimientoLimitado), findsOneWidget);
+    final p = t.widget<Pildora>(find.widgetWithText(Pildora, Tx.rendimientoLimitado));
+    expect(p.nivel, isNull);
   });
 
   testWidgets('píldora de núcleos: freno por límite con grados fríos es neutro; con 85 o más, por calor', (t) async {

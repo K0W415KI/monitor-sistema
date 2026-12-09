@@ -69,7 +69,7 @@ class _Franja extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.p;
-    final aviso = '${inc.titulo}$sepPunto${inc.dato}';
+    final aviso = tituloYDato(inc);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
       decoration: BoxDecoration(color: p.s1, border: Border.all(color: p.bordeAviso), borderRadius: BorderRadius.circular(10)),
