@@ -183,7 +183,7 @@ void main() {
     }
     expect(lb.aprendiendo, isNull);
     File('${dir.path}/lineas-base.bin').writeAsBytesSync(lb.guardar());
-    final motor = MotorInteligente(datos: dir, reloj: () => t0);
+    final motor = MotorInteligente(datos: dir, reloj: () => t0, evaluador: (_, _, _) async => null);
     await motor.cargar();
     expect(motor.aprendiendo, isNull);
     await motor.guardar();

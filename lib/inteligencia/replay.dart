@@ -11,6 +11,7 @@ import '../historial/almacen.dart';
 import '../historial/apps_guardadas.dart';
 import '../incidentes_base.dart';
 import '../modelo.dart';
+import 'autoevaluacion.dart';
 import 'motor.dart';
 import 'proyecciones.dart';
 import 'umbrales.dart';
@@ -282,35 +283,47 @@ Incidente _liviano(Incidente i) => Incidente(
       limite: i.limite,
     );
 
-/// Análisis horario de [ruta] hasta [ahora], sin cubetas que cierran después (en vivo todavía no existen).
-Future<AnalisisHorario> _analisisHasta(String ruta, DateTime ahora) => Isolate.run(() async {
-      final h = await leerHorarias(Directory(ruta), ahora: ahora);
-      final fin = ahora.millisecondsSinceEpoch;
-      return analizar({
-        for (final MapEntry(key: c, value: pts) in h.entries)
-          c: [
-            for (final p in pts)
-              if (p.t.add(c == 'presion' ? const Duration(minutes: 1) : const Duration(hours: 1)).millisecondsSinceEpoch <= fin) p
-          ],
-      });
-    });
+/// Series horarias de [ruta] hasta [ahora], sin cubetas que cierran después (en vivo todavía no existen).
+Future<Map<String, List<PuntoHistorico>>> _horariasHasta(String ruta, DateTime ahora) async {
+  final h = await leerHorarias(Directory(ruta), ahora: ahora);
+  final fin = ahora.millisecondsSinceEpoch;
+  return {
+    for (final MapEntry(key: c, value: pts) in h.entries)
+      c: [
+        for (final p in pts)
+          if (p.t.add(c == 'presion' ? const Duration(minutes: 1) : const Duration(hours: 1)).millisecondsSinceEpoch <= fin) p
+      ],
+  };
+}
+
+/// Análisis horario de [ruta] hasta [ahora] (ver [_horariasHasta]).
+Future<AnalisisHorario> _analisisHasta(String ruta, DateTime ahora) =>
+    Isolate.run(() async => analizar(await _horariasHasta(ruta, ahora)));
+
+/// Autoevaluación nocturna del replay: con lo que había hasta [ahora] (la hora de la muestra, nunca el reloj de pared).
+Future<Map<String, ResultadoEvaluacion>?> evaluacionHasta(String ruta, DateTime ahora, Map<String, double> escalas) =>
+    Isolate.run(() async => evaluarSeries(await _horariasHasta(ruta, ahora), ahora: ahora, escalas: escalas));
 
 /// Corre las [muestras] por un `MotorInteligente` nuevo con `reloj` = hora de cada muestra, las apps tal como se
 /// guardaron y las proyecciones leyendo las series horarias de [datos] (si se da) hasta la hora de la muestra. Las
 /// [inyecciones] cuentan desde [inicio] (por omisión, la primera muestra). Determinista: el análisis horario se espera
-/// antes del tick siguiente y se aplica en el mismo tick que en vivo. [costo] recibe `ultimoTick` de cada tick.
+/// antes del tick siguiente y se aplica en el mismo tick que en vivo; lo mismo la autoevaluación nocturna (con la hora de
+/// la muestra y las series hasta ella, ver [evaluacionHasta]; no escribe evaluacion.json en [datos]). [costo] recibe `ultimoTick` de cada tick.
 Future<List<TickReplay>> reproducir(Iterable<Muestra> muestras,
     {Directory? datos,
     List<Inyeccion> inyecciones = const [],
     DateTime? inicio,
     void Function(Duration)? costo,
-    List<TickReplay>? detector}) async {
+    List<TickReplay>? detector,
+    Evaluador evaluador = evaluacionHasta}) async {
   var ahora = DateTime.fromMillisecondsSinceEpoch(0);
   final motor = MotorInteligente(
     reloj: () => ahora,
     appsReproducidas: true,
     datos: datos,
     fuente: datos == null ? null : FuenteProyecciones(leer: _analisisHasta),
+    evaluador: evaluador,
+    guardarEvaluacion: false,
   );
   final out = <TickReplay>[];
   final abiertas = <String, DateTime>{};

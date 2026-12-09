@@ -115,6 +115,32 @@ void main() {
     expect(b, a);
   }, timeout: const Timeout(Duration(minutes: 5)));
 
+  test('con la autoevaluación nocturna (cruzando las 03:00) dos corridas dan incidentes idénticos', () async {
+    // La evaluación se pide con la hora de la muestra y se espera en cada tick: aunque tarde distinto en cada corrida,
+    // se aplica en el mismo tick. No escribe evaluacion.json en la carpeta reproducida.
+    final desde = dia.add(const Duration(hours: 2, minutes: 40));
+    final iny = [Escalon('cpu', 90, const Duration(minutes: 10), const Duration(minutes: 3)), Escalon('cpu', 90, const Duration(minutes: 30), const Duration(minutes: 3))];
+    Future<(String, List<DateTime>)> correr(Duration demora) async {
+      final llamadas = <DateTime>[];
+      final ticks = await reproducir(muestrasDesde(dir, desde: desde, hasta: dia.add(const Duration(hours: 3, minutes: 20))),
+          datos: dir, inyecciones: iny, inicio: desde, evaluador: (ruta, ahora, escalas) async {
+        llamadas.add(ahora);
+        await Future<void>.delayed(demora);
+        return evaluacionHasta(ruta, ahora, escalas);
+      });
+      return (_firma(ticks), llamadas);
+    }
+
+    final (a, la) = await correr(Duration.zero);
+    final (b, lb) = await correr(const Duration(milliseconds: 300));
+    expect(la, hasLength(1));
+    expect(la.single.hour, 3, reason: 'hora de la muestra, no del reloj de pared');
+    expect(lb, la);
+    expect(a, contains('cpu:'));
+    expect(b, a);
+    expect(File('${dir.path}${Platform.pathSeparator}evaluacion.json').existsSync(), isFalse);
+  }, timeout: const Timeout(Duration(minutes: 5)));
+
   test('inyecciones: escalón, rampa y pico sólo dentro de su ventana', () {
     final m = muestra(cpu: 20, ramPct: 40);
     final e = Escalon('cpu', 50, const Duration(minutes: 1), const Duration(minutes: 2));

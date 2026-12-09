@@ -4,6 +4,7 @@
 import 'dart:math' as math;
 
 import 'estadistica.dart';
+import 'umbrales.dart';
 
 /// Suavizado exponencial (A,Ad,N): nivel y tendencia amortiguada por φ (Gardner y McKenzie, 1985). O(1) por dato.
 class EtsAmortiguado {
@@ -66,6 +67,9 @@ class Aci {
   double _alfa;
   final _errores = <bool>[];
 
+  /// Registros desde siempre y cuántos había en el último [empujar] (para empujar sólo con datos nuevos).
+  int _total = 0, _marca = 0;
+
   /// Topes de la escala: una banda nunca se ensancha más de [escalaMax] ni se achica por debajo de [escalaMin] (nunca
   /// queda en ancho 0) [propuesta].
   static const escalaMax = 5.0;
@@ -76,10 +80,30 @@ class Aci {
     final err = real < math.min(p10, p90) || real > math.max(p10, p90);
     _alfa += gamma * ((1 - objetivo) - (err ? 1 : 0));
     _errores.add(err);
+    _total++;
     if (_errores.length > tamBuffer) _errores.removeAt(0);
   }
 
-  Map<String, Object> toJson() => {'a': _alfa, 'e': [for (final e in _errores) e ? 1 : 0]};
+  /// Empujón de la autoevaluación nocturna: α se mueve una sola vez hacia la [cobertura] medida, a lo sumo
+  /// U.empujeAciMax (cobertura baja → α baja → banda más ancha). No toca el buffer ni reinicia nada; marca los
+  /// registros hasta acá como ya usados ([nuevos] vuelve a 0).
+  void empujar(double cobertura) {
+    if (!cobertura.isFinite) return;
+    _alfa = (_alfa + (cobertura - objetivo).clamp(-U.empujeAciMax, U.empujeAciMax)).clamp(0.0, 1.0).toDouble();
+    _marca = _total;
+  }
+
+  /// Registros agregados desde el último [empujar] (o desde siempre).
+  int get nuevos => _total - _marca;
+
+  /// Cobertura de los últimos [k] registros del buffer (null sin registros).
+  double? coberturaUltimos(int k) {
+    final n = math.min(k, _errores.length);
+    if (n <= 0) return null;
+    return _errores.sublist(_errores.length - n).where((e) => !e).length / n;
+  }
+
+  Map<String, Object> toJson() => {'a': _alfa, 'e': [for (final e in _errores) e ? 1 : 0], 'n': _total, 'm': _marca};
 
   /// Null si [j] no tiene la forma de [toJson].
   static Aci? deJson(Object? j) {
@@ -90,9 +114,16 @@ class Aci {
     for (final v in e) {
       if (v is num) x._errores.add(v != 0);
     }
+    // Un JSON anterior no tiene los contadores: todo lo del buffer cuenta como nuevo.
+    final n = j['n'], m = j['m'];
+    x._total = n is int && n >= e.length ? n : e.length;
+    x._marca = m is int ? m.clamp(0, x._total) : 0;
     if (x._errores.length > x.tamBuffer) x._errores.removeRange(0, x._errores.length - x.tamBuffer);
     return x;
   }
+
+  /// Registros en el buffer (bandas verificadas, a lo sumo [tamBuffer]).
+  int get registros => _errores.length;
 
   /// Cobertura empírica de los últimos [tamBuffer] registros (null sin registros).
   double? get cobertura => _errores.isEmpty ? null : _errores.where((e) => !e).length / _errores.length;

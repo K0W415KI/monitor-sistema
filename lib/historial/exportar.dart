@@ -7,6 +7,7 @@ import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
 
+import '../inteligencia/autoevaluacion.dart' show archivoEvaluacion;
 import '../inteligencia/motor.dart' show archivoEstadoMotor, archivoLineasBase;
 import '../nativo.dart' as nativo;
 import '../textos.dart';
@@ -17,9 +18,6 @@ import 'segmentos.dart';
 
 /// Encabezado del CSV (separador `;`, como el resto de la app en español).
 const encabezadoCsv = 'nivel;inicio;columna;n;media;min;max;ultimo';
-
-/// Archivo de evaluación de la calibración (tarea 17), si existe junto al historial.
-const archivoEvaluacion = 'evaluacion.json';
 
 String _dos(int n) => n.toString().padLeft(2, '0');
 String _numero(double v) => v.isFinite ? v.toStringAsFixed(4).replaceFirst(RegExp(r'\.?0+$'), '') : '';
