@@ -44,7 +44,7 @@ class _CompartidaCaliente implements FuenteCompartida {
 
 class _DiscosRotos extends LectorDiscos {
   @override
-  List<DiscoFisico> leer(DateTime ahora) => throw StateError('IOCTL roto');
+  List<DiscoFisico> leer(DateTime ahora, {List<String>? unidades}) => throw StateError('IOCTL roto');
 }
 
 class _GpuRota extends LectorGpu {

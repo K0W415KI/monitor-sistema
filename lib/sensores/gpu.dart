@@ -175,8 +175,10 @@ Map<int, double> _cargasPorLuid(Map<String, double> motores, Map<String, (int, S
   };
 }
 
+final _reAdaptador = RegExp(r'luid_0x[0-9a-fA-F]+_0x([0-9a-fA-F]+)_phys', caseSensitive: false);
+
 int? _luidDeAdaptadorPdh(String instancia) {
-  final m = RegExp(r'luid_0x[0-9a-fA-F]+_0x([0-9a-fA-F]+)_phys', caseSensitive: false).firstMatch(instancia);
+  final m = _reAdaptador.firstMatch(instancia);
   return m == null ? null : int.parse(m.group(1)!, radix: 16);
 }
 
@@ -206,8 +208,10 @@ class LectorGpu {
   List<GpuLeida> leer({bool completo = true}) {
     if (_cerrado) return const [];
     final ahora = _ahora();
-    // Una enumeración vacía o fallida no se guarda para siempre: se reintenta; la buena se renueva cada 10 minutos.
-    if (_adaptadores.isEmpty || ahora.difference(_ultimaEnumeracion!).inMinutes >= 10) {
+    // Una enumeración vacía o fallida se reintenta a los 60 s (no en cada tick: DXGI cuesta); la buena se renueva cada
+    // 10 minutos.
+    final ult = _ultimaEnumeracion;
+    if (ult == null || ahora.difference(ult) >= (_adaptadores.isEmpty ? const Duration(seconds: 60) : const Duration(minutes: 10))) {
       _cerrarHandles();
       _adaptadores = _enumerar();
       _ultimaEnumeracion = ahora;

@@ -195,6 +195,17 @@ void main() {
     expect(io2.llamadas[52], isNull);
   });
 
+  test('con las letras ya pedidas en el tick no vuelve a pedirlas', () {
+    var pedidas = 0;
+    final io = _FalsoIo(discos: 1, fallaNvmeEn: {}, bus: {0: 17});
+    final l = LectorDiscos(io: io, letras: () {
+      pedidas++;
+      return ['C'];
+    });
+    expect(l.leer(DateTime(2026, 12, 8, 10), unidades: const ['C']).single.letras, ['C']);
+    expect(pedidas, 0);
+  });
+
   test('cadencia: dos ticks dentro de 4 s no repiten las consultas 50 y 52', () {
     final io = _FalsoIo(discos: 1, fallaNvmeEn: {}, bus: {0: 17});
     final l = LectorDiscos(io: io, letras: () => ['C']);

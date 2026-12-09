@@ -304,6 +304,11 @@ class LectorPawnio {
   int? _ultimoIntento;
   int _ultimaBuena = 0;
 
+  /// Lecturas seguidas con el PCI ocupado (estado 6): el helper repite los últimos grados buenos; pasadas
+  /// [maxOcupadas] ya no se muestran como vivos.
+  int _ocupadas = 0;
+  static const maxOcupadas = 5;
+
   LecturaPawnio? leer() {
     final ahora = _reloj();
     if (_fuente != null && ahora - _ultimaBuena >= _reintentoMs) {
@@ -320,7 +325,12 @@ class LectorPawnio {
     }
     final b = _fuente!.leerBytes();
     final l = b == null ? null : parsearCompartida(b, ahora);
-    if (l != null) _ultimaBuena = ahora;
+    if (l == null) return null;
+    _ultimaBuena = ahora;
+    _ocupadas = l.estado == 6 ? _ocupadas + 1 : 0;
+    if (_ocupadas > maxOcupadas) {
+      return LecturaPawnio(tjMaxC: l.tjMaxC, estado: l.estado, version: l.version, fabricante: l.fabricante);
+    }
     return l;
   }
 

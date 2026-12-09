@@ -168,10 +168,11 @@ class LectorDiscos {
   int get estados => _discos.length;
 
   /// Lee cada disco físico que tiene alguna letra fija. Un error en un dato lo deja en null y sigue con el resto.
-  List<DiscoFisico> leer(DateTime ahora) {
+  /// [unidades]: las letras fijas ya pedidas en este tick (si no, se piden con [letras]).
+  List<DiscoFisico> leer(DateTime ahora, {List<String>? unidades}) {
     final renovar = _letrasEn == null || ahora.difference(_letrasEn!) >= letrasCada;
     if (renovar) _letrasEn = ahora;
-    final actuales = letras();
+    final actuales = unidades ?? letras();
     // Una unidad que ya no está (un USB que se quitó) se olvida.
     _letraDisco.removeWhere((l, _) => !actuales.contains(l));
     _letraFallida.removeWhere((l, _) => !actuales.contains(l));

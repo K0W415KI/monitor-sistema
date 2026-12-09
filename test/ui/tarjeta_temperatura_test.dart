@@ -1,7 +1,6 @@
 // Medidas con la fuente real de la app (Segoe UI Variable, de Windows): la fuente de prueba da 1 em por letra y no
 // sirve para saber si un texto se corta. Archivo aparte: la fuente cargada vale para todo el archivo.
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';

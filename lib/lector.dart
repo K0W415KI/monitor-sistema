@@ -237,8 +237,10 @@ class Lector {
     final gpus = _seguro('gpu', () => _gpu.leer(completo: completo), const <GpuLeida>[]);
     if (_tick % 5 == 1) _bat = _seguro('bateria', _bateria.leer, null);
     final bat = _bat;
-    final fisicos = _seguro('discos', () => _discos.leer(ahora), const <DiscoFisico>[]);
-    final discos = _seguro('unidades', () => _armarDiscos(fisicos), const <Map<String, Object?>>[]);
+    // Letras fijas una sola vez por tick: las usan el lector de discos y el armado de las unidades.
+    final unidades = _seguro('unidadesFijas', unidadesFijas, const <String>[]);
+    final fisicos = _seguro('discos', () => _discos.leer(ahora, unidades: unidades), const <DiscoFisico>[]);
+    final discos = _seguro('unidades', () => _armarDiscos(fisicos, unidades), const <Map<String, Object?>>[]);
     final e = _seguro<Energia?>('energia', energia, null);
     final tasa = bat?.tasaW;
     final potencia = _sostenerPotencia(pdh.potenciaCpuW);
@@ -332,8 +334,8 @@ class Lector {
 
   /// Une las unidades de Windows (espacio libre) con los discos físicos (salud y rendimiento).
   /// Una unidad que no se pudo asociar a ningún disco físico aparece sola, sin salud.
-  List<Map<String, Object?>> _armarDiscos(List<DiscoFisico> fisicos) {
-    final espacios = {for (final l in unidadesFijas()) l: espacio('$l:\\')};
+  List<Map<String, Object?>> _armarDiscos(List<DiscoFisico> fisicos, List<String> unidades) {
+    final espacios = {for (final l in unidades) l: espacio('$l:\\')};
     final usadas = <String>{};
     final out = <Map<String, Object?>>[];
     final modelos = <String, int>{};

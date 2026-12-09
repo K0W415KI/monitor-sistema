@@ -301,6 +301,29 @@ void main() {
   });
 
   group('LectorPawnio', () {
+    test('AMD con el PCI ocupado (estado 6) más de 5 lecturas seguidas: sin dato, no el último como vivo', () {
+      var ahora = 100000;
+      final f = _FuenteFalsa(compartida(marcaMs: ahora, estado: 6, fabricante: 2));
+      final l = LectorPawnio(abrir: () => f, reloj: () => ahora);
+      for (var i = 0; i < 5; i++) {
+        expect(l.leer()!.paqueteC, 61.0, reason: 'lectura $i');
+        ahora += 2000;
+        f.bytes = compartida(marcaMs: ahora, estado: 6, fabricante: 2);
+      }
+      final sexta = l.leer()!;
+      expect(sexta.estado, 6);
+      expect(sexta.paqueteC, isNull);
+      expect(sexta.nucleosC, isEmpty);
+      // Vuelve a leer bien: los grados vuelven y la cuenta empieza de nuevo.
+      ahora += 2000;
+      f.bytes = compartida(marcaMs: ahora, fabricante: 2);
+      expect(l.leer()!.paqueteC, 61.0);
+      ahora += 2000;
+      f.bytes = compartida(marcaMs: ahora, estado: 6, fabricante: 2);
+      expect(l.leer()!.paqueteC, 61.0);
+    });
+
+
     test('lee de la fuente, reintenta abrir cada 30 s y cierra la que quedó vieja', () {
       var ahora = 100000;
       var aperturas = 0;

@@ -139,11 +139,17 @@ void main() {
       l.cerrar(); // idempotente
     });
 
-    test('una enumeración vacía se reintenta y la buena se renueva a los 10 minutos', () {
+    test('una enumeración vacía se reintenta a los 60 s y la buena se renueva a los 10 minutos', () {
       var llamadas = 0;
       var hora = DateTime(2026, 1, 1);
       final l = LectorGpu(_FalsaPdh({}), enumerar: () => ++llamadas == 1 ? [] : [_ad('A', 1)], ahora: () => hora);
       expect(l.leer(), isEmpty);
+      hora = hora.add(const Duration(seconds: 2));
+      expect(l.leer(), isEmpty, reason: 'la vacía se guarda 60 s');
+      hora = hora.add(const Duration(seconds: 57));
+      expect(l.leer(), isEmpty);
+      expect(llamadas, 1);
+      hora = hora.add(const Duration(seconds: 1));
       expect(l.leer(), hasLength(1));
       expect(llamadas, 2);
       l.leer();
