@@ -35,8 +35,10 @@ String nombreExportacion(DateTime t) =>
     'monitor-historial-${t.year.toString().padLeft(4, '0')}${_dos(t.month)}${_dos(t.day)}-${_dos(t.hour)}${_dos(t.minute)}.csv';
 
 /// Registros de un segmento; si el archivo desapareció o no se puede leer (la retención lo borró), ninguno.
-List<(int, Uint8List)> _leer(File f) {
+/// Un error que no sea «no existe» (permisos, archivo bloqueado) hace fallar la exportación.
+List<(int, Uint8List)> _leer(File f, void Function(String segmento)? alLeer) {
   try {
+    alLeer?.call(f.path);
     return leerSegmento(f).toList();
   } on PathNotFoundException {
     return const [];
@@ -56,12 +58,14 @@ List<File> _segs(Directory d) {
 /// isolate: no bloquea la interfaz. Lanza si no se puede escribir.
 ///
 /// [alEscribir] (sólo pruebas; función de nivel superior) se llama con la carpeta de datos y el temporal ya abierto, para simular un fallo.
-Future<File> exportarCsv(Directory datos, Directory destino, {DateTime? ahora, @visibleForTesting void Function(String datos)? alEscribir}) {
+/// [alLeer] (sólo pruebas; ídem) se llama con la ruta de cada segmento, ya listado y justo antes de leerlo.
+Future<File> exportarCsv(Directory datos, Directory destino,
+    {DateTime? ahora, @visibleForTesting void Function(String datos)? alEscribir, @visibleForTesting void Function(String segmento)? alLeer}) {
   final dd = datos.path, dest = destino.path, t = ahora ?? DateTime.now();
-  return Isolate.run(() => _exportar(dd, dest, t, alEscribir));
+  return Isolate.run(() => _exportar(dd, dest, t, alEscribir, alLeer));
 }
 
-File _exportar(String datos, String destino, DateTime ahora, void Function(String datos)? alEscribir) {
+File _exportar(String datos, String destino, DateTime ahora, void Function(String datos)? alEscribir, void Function(String segmento)? alLeer) {
   final sep = Platform.pathSeparator;
   Directory(destino).createSync(recursive: true);
   final base = nombreExportacion(ahora).replaceFirst(RegExp(r'\.csv$'), '');
@@ -83,7 +87,7 @@ File _exportar(String datos, String destino, DateTime ahora, void Function(Strin
     String iso(DateTime t) => t.toIso8601String();
     for (final (nivel, nombre) in [('1min', 'minuto'), ('1h', 'hora')]) {
       for (final f in _segs(Directory('$datos$sep$nombre'))) {
-        for (final (tipo, pl) in _leer(f)) {
+        for (final (tipo, pl) in _leer(f, alLeer)) {
           if (tipo != TipoRegistro.rollup) continue;
           final DateTime inicio;
           final Map<String, Cubeta> cubetas;
@@ -107,7 +111,7 @@ File _exportar(String datos, String destino, DateTime ahora, void Function(Strin
     final primera = <String, int>{};
     for (final f in _segs(Directory('$datos${sep}crudo'))) {
       final nombres = <int, String>{};
-      for (final (tipo, pl) in _leer(f)) {
+      for (final (tipo, pl) in _leer(f, alLeer)) {
         try {
           if (tipo == TipoRegistro.diccionario) {
             final (id, _, nombre) = decodificarDiccionario(pl);

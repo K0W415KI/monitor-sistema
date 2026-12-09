@@ -33,7 +33,15 @@ void _grabar(Directory dir, {int horas = 2}) {
   a.cerrar();
 }
 
-void _borraDatos(String datos) => Directory(datos).deleteSync(recursive: true);
+/// Borra la carpeta de datos al ir a leer el primer segmento (ya listado): desaparece de verdad en medio de la lectura.
+void _borraDatosAlLeer(String segmento) {
+  final datos = File(segmento).parent.parent;
+  if (datos.existsSync()) datos.deleteSync(recursive: true);
+}
+
+/// Leer un segmento falla por permisos (no es «no existe»).
+void _sinPermiso(String segmento) =>
+    throw FileSystemException('Acceso denegado', segmento, const OSError('Acceso denegado.', 5));
 
 void _fallaEnMedio(String _) => throw StateError('falla simulada');
 
@@ -110,12 +118,30 @@ void main() {
     expect(tmps(), isEmpty);
   });
 
-  test('exportarCsv: si la carpeta de datos desaparece en medio de la exportación, exporta lo que pudo', () async {
+  test('exportarCsv: si la carpeta de datos desaparece tras listar los segmentos y antes de leerlos, exporta lo que pudo', () async {
     _grabar(dir, horas: 1);
-    final f = await exportarCsv(dir, destino, ahora: DateTime(2026, 1, 2, 3, 6), alEscribir: _borraDatos);
+    addTearDown(() => dir.createSync()); // el tearDown la borra; se recrea aunque falle un expect
+    expect(Directory('${dir.path}/minuto').listSync().where((e) => e.path.endsWith('.seg')), isNotEmpty);
+    final f = await exportarCsv(dir, destino, ahora: DateTime(2026, 1, 2, 3, 6), alLeer: _borraDatosAlLeer);
     expect(dir.existsSync(), isFalse);
     expect(f.readAsLinesSync(), [encabezadoCsv]);
-    dir.createSync(); // para el tearDown
+    expect(destino.listSync().where((e) => e.path.endsWith('.tmp')), isEmpty);
+  });
+
+  test('exportarCsv: un error de permisos al leer un segmento hace fallar la exportación y no deja .tmp', () async {
+    _grabar(dir, horas: 1);
+    await expectLater(
+      exportarCsv(dir, destino, ahora: DateTime(2026, 1, 2, 3, 7), alLeer: _sinPermiso),
+      throwsA(isA<FileSystemException>().having((e) => e, 'no es «no existe»', isNot(isA<PathNotFoundException>()))),
+    );
+    expect(destino.listSync(), isEmpty, reason: 'ni CSV ni .tmp');
+  });
+
+  test('Directory.listSync sobre una carpeta que no existe lanza PathNotFoundException (lo que _segs ignora)', () async {
+    final falta = Directory('${dir.path}/no-existe');
+    expect(falta.listSync, throwsA(isA<PathNotFoundException>()));
+    final f = await exportarCsv(falta, destino, ahora: DateTime(2026, 1, 2, 3, 8));
+    expect(f.readAsLinesSync(), [encabezadoCsv]);
   });
 
   test('exportarCsv sin historial: sólo el encabezado, y crea el destino', () async {
@@ -239,6 +265,25 @@ void main() {
       expect(malo.mensaje, Tx.exportarFallo);
       expect(malo.error, isTrue);
       malo.dispose();
+    });
+
+    test('exportar: un error de permisos al leer el historial muestra exportarFallo y no deja .tmp', () async {
+      _grabar(dir, horas: 1);
+      final mostrados = <String>[];
+      final c = ControlPrivacidad(
+        datos: dir,
+        enviar: (_) {},
+        destino: () async => destino,
+        exportar: (d, o) => exportarCsv(d, o, alLeer: _sinPermiso),
+        mostrarArchivo: (r) async => mostrados.add(r),
+      );
+      addTearDown(c.dispose);
+      await c.exportar();
+      expect(c.mensaje, Tx.exportarFallo);
+      expect(c.error, isTrue);
+      expect(c.ocupado, isFalse);
+      expect(mostrados, isEmpty);
+      expect(destino.listSync(), isEmpty, reason: 'ni CSV ni .tmp');
     });
 
     test('borrar: manda «borrarHistorial» y reinicia el motor sólo cuando el lector avisa que terminó', () {
