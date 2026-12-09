@@ -33,6 +33,25 @@ Future<void> _montar(WidgetTester t, EstadoApp e, {Paleta p = Paleta.oscura, Siz
   await t.pumpWidget(envolver(w, p: p, tam: tam));
 }
 
+class _ConAumento extends _Fijo implements TendenciasApps {
+  _ConAumento(this.enAumento) : super(const []);
+  @override
+  final Set<String> enAumento;
+}
+
+App _app(String n, double cpu, int priv, {double io = 0, int procesos = 1}) => App(
+    clave: '${n.toLowerCase()}|00000000',
+    nombre: n,
+    procesos: procesos,
+    privBytes: priv,
+    wsPrivBytes: priv,
+    cpuPct: cpu,
+    fallosDurosSeg: 0,
+    fallosBlandosSeg: 0,
+    ioBytesSeg: io,
+    cpuSeg: 0,
+    primerPlano: false);
+
 class _Fijo implements ProveedorIncidentes {
   _Fijo(this.lista);
   final List<Incidente> lista;
@@ -162,7 +181,7 @@ void main() {
     await _montar(t, e);
     expect(find.text('40 $uPct'), findsOneWidget);
     expect(find.text('15 $uPct'), findsOneWidget); // suma de Chrome
-    expect(find.text(sinDato), findsNWidgets(2)); // Zoom sin memoria, Teams sin CPU
+    expect(find.text(sinDato), findsNWidgets(5)); // Zoom sin memoria, Teams sin CPU y los 3 sin disco (topCpu/topMem no lo traen)
     double y(String n) => t.getTopLeft(find.text(n)).dy;
     expect(y('Zoom'), lessThan(y('Chrome')));
     expect(y('Chrome'), lessThan(y('Teams')));
@@ -174,6 +193,35 @@ void main() {
     await t.pump();
     expect(y('Chrome'), lessThan(y('Teams')));
     expect(y('Teams'), lessThan(y('Zoom')));
+  });
+
+  testWidgets('Procesos desde m.apps: nombre visible, CPU, memoria, disco y «en aumento»', (t) async {
+    final e = EstadoApp(proveedor: _ConAumento({'chrome|00000000'}));
+    e.recibir(Muestra.desde({
+      ...mapaMuestra(),
+      'apps': [
+        _app('chrome', 12, 6 * _gb, io: 3 * 1024 * 1024, procesos: 12).toList(),
+        _app('Zoom', 40, _gb ~/ 2).toList(),
+        _app('ms-teams', 2, _gb).toList(),
+      ],
+    }));
+    await _montar(t, e);
+    expect(find.text('chrome'), findsNothing);
+    expect(find.text('Chrome'), findsOneWidget);
+    expect(find.text('Microsoft Teams'), findsOneWidget);
+    expect(find.text(Tx.disco.toUpperCase()), findsOneWidget);
+    expect(find.text(porSegundo(3 * 1024 * 1024)), findsOneWidget);
+    expect(find.text('6,0 GB'), findsOneWidget);
+    final aumento = t.widget<Text>(find.text(Tx.enAumento));
+    expect(aumento.style!.color, Paleta.oscura.warn);
+    double y(String n) => t.getTopLeft(find.text(n)).dy;
+    expect(y('Zoom'), lessThan(y('Chrome'))); // por CPU
+    await t.tap(find.textContaining(Tx.memoria.toUpperCase()));
+    await t.pump();
+    expect(y('Chrome'), lessThan(y('Microsoft Teams')));
+    await t.tap(find.textContaining(Tx.disco.toUpperCase()));
+    await t.pump();
+    expect(y('Chrome'), lessThan(y('Zoom')));
   });
 
   testWidgets('Equipo sin GPU ni batería sólo muestra Núcleos', (t) async {

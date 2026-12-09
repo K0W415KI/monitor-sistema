@@ -164,4 +164,43 @@ abstract final class U {
 
   /// Más que esto entre dos muestras es un hueco (suspensión, app cerrada).
   static const huecoHistorial = Duration(seconds: 10);
+
+  /// Culpables (09-ranking-atribucion §1 y §6, 08-paginacion «Culpable y víctima») [propuesta]: EWMA del puntaje
+  /// (α ≈ 0,3), top-k con histéresis (entra si supera al k-ésimo por δ durante 2 ticks, sale tras 3).
+  static const alfaPuntaje = 0.3;
+  static const topKCulpables = 3;
+  static const deltaTopK = 0.05;
+  static const ticksEntrarTopK = 2;
+  static const ticksSalirTopK = 3;
+
+  /// El aumento de memoria se mide desde el inicio del incidente menos esto; las instantáneas por minuto cubren hasta
+  /// [ventanaAumentoMax] hacia atrás (un incidente más largo mide desde la más vieja).
+  static const ventanaAumento = Duration(minutes: 5);
+  static const ventanaAumentoMax = Duration(minutes: 65);
+
+  /// Una app que no aparece en las muestras durante esto se olvida (su memoria deja de arrastrarse).
+  static const olvidoApp = Duration(minutes: 2);
+
+  /// Penalización de la cuota de memoria de una víctima (R_i > 1 o en churn, con privados estables o en baja).
+  static const penalVictima = 0.5;
+
+  /// Adelanto: la serie de la app pasa su base + 2σ entre 2 y 6 ticks antes que la del sistema.
+  static const zAdelanto = 2.0;
+  static const adelantoMinTicks = 2;
+  static const adelantoMaxTicks = 6;
+
+  /// Confianza (09 §6): alta con cuota ≥ 0,5, margen ≥ 2× la segunda y (adelanto o cuota ≥ 0,7); media con cuota
+  /// ≥ 0,3; baja en otro caso. Con cuota < [repartida] o confianza baja: «carga repartida», sin culpable.
+  static const cuotaAlta = 0.5;
+  static const margenAlta = 2.0;
+  static const cuotaMuyAlta = 0.7;
+  static const cuotaMedia = 0.3;
+  static const repartida = 0.30;
+
+  /// La app en primer plano sólo es causa con anomalía clara: cuota y z sobre su propia base.
+  static const cuotaPrimerPlano = 0.5;
+  static const zPrimerPlano = zEntrar;
+
+  /// «En aumento» (Mayor consumo, Procesos): z de la CPU o de los privados de la app sobre su propia base.
+  static const zAumento = 2.0;
 }

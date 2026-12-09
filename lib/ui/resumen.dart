@@ -6,6 +6,7 @@ import '../estado.dart';
 import '../formato.dart';
 import '../graficos.dart';
 import '../incidentes.dart';
+import '../inteligencia/cargas_conocidas.dart';
 import '../modelo.dart';
 import '../paleta.dart';
 import '../reglas.dart';
@@ -42,7 +43,7 @@ class Resumen extends StatelessWidget {
                   children: [
                     Expanded(flex: 7, child: _Ultimos15(estado: estado, inc: inc, anim: anim)),
                     const SizedBox(width: 10),
-                    Expanded(flex: 5, child: _MayorConsumo(m: m, inc: inc)),
+                    Expanded(flex: 5, child: _MayorConsumo(m: m, inc: inc, aumento: estado.enAumento)),
                   ],
                 ),
               ),
@@ -305,9 +306,12 @@ class _Ultimos15 extends StatelessWidget {
 }
 
 class _MayorConsumo extends StatelessWidget {
-  const _MayorConsumo({required this.m, required this.inc});
+  const _MayorConsumo({required this.m, required this.inc, required this.aumento});
   final Muestra m;
   final Incidente? inc;
+
+  /// Claves de las apps en aumento según el proveedor.
+  final Set<String> aumento;
 
   static const _alto = 32.0;
 
@@ -315,9 +319,14 @@ class _MayorConsumo extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.p;
     final porMemoria = inc?.tipo == TipoIncidente.memoria || inc?.tipo == TipoIncidente.fuga;
-    final filas = porMemoria
-        ? [for (final (n, _, b) in m.topMem.take(5)) (n, gb(b))]
-        : [for (final (n, _, v) in m.topCpu.take(5)) (n, pct(v))];
+    // Por app (nombre visible); sin apps en la muestra, los procesos sueltos de topCpu/topMem.
+    final List<(String, String, bool)> filas;
+    if (m.apps.isNotEmpty) {
+      final apps = [...m.apps]..sort((a, b) => porMemoria ? b.privBytes.compareTo(a.privBytes) : b.cpuPct.compareTo(a.cpuPct));
+      filas = [for (final a in apps.take(5)) (nombreVisible(a.nombre), porMemoria ? gb(a.privBytes) : pct(a.cpuPct), aumento.contains(a.clave))];
+    } else {
+      filas = porMemoria ? [for (final (n, _, b) in m.topMem.take(5)) (n, gb(b), false)] : [for (final (n, _, v) in m.topCpu.take(5)) (n, pct(v), false)];
+    }
     final causa = inc?.causa?.app.toLowerCase();
     return Tarjeta(
       etiqueta: Tx.mayorConsumo,
@@ -329,7 +338,7 @@ class _MayorConsumo extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                for (final (nombre, valor) in visibles)
+                for (final (nombre, valor, enAumento) in visibles)
                   Container(
                     height: _alto,
                     decoration: BoxDecoration(border: Border(top: BorderSide(color: p.ln))),
@@ -337,7 +346,7 @@ class _MayorConsumo extends StatelessWidget {
                       children: [
                         Expanded(child: Text(nombre, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: p.tx))),
                         const SizedBox(width: 8),
-                        if (causa != null && nombre.toLowerCase() == causa)
+                        if (enAumento || (causa != null && nombre.toLowerCase() == causa))
                           Text.rich(
                             TextSpan(children: [
                               TextSpan(text: '$valor$sepPunto', style: TextStyle(color: p.t2)),

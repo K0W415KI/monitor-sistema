@@ -49,6 +49,9 @@ void main() {
     expect(Tx.quedanLibres('4 GB'), 'Quedan 4 GB libres');
     expect(Tx.sinApp('Chrome'), 'Sin Chrome, la memoria estaría en');
     expect(Tx.antesQueElResto('3 min'), '3 min antes que el resto');
+    expect(Tx.sinAppCpu('Chrome'), 'Sin Chrome, la CPU estaría en');
+    expect(Tx.esperado(Tx.cargaUpdate), 'esperado: Windows Update');
+    expect(Tx.papelEsperado, 'esperado');
     expect(Tx.entreDias('3', '5'), 'entre 3 y 5 días');
     expect(Tx.masProbable('4'), 'más probable: 4 días');
     expect(Tx.abrirAlIniciar, 'Abrir al iniciar sesión');

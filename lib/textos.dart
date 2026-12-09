@@ -91,7 +91,7 @@ abstract final class Tx {
   static const causa = 'causa';
   static const afectado = 'afectado';
   static const estable = 'estable';
-  static const esperado = 'esperado';
+  static const papelEsperado = 'esperado';
   static String desde(String h, String d) => 'desde $h · $d';
   static String yMas(int n) => 'y $n más';
 
@@ -110,6 +110,46 @@ abstract final class Tx {
   static String sinApp(String app) => 'Sin $app, la memoria estaría en';
   static const empezo = 'Empezó';
   static String antesQueElResto(String d) => '$d antes que el resto';
+  static String sinAppCpu(String app) => 'Sin $app, la CPU estaría en';
+  static const parteDeLaCpu = 'Parte de la CPU';
+  static String esperado(String carga) => 'esperado: $carga';
+
+  // Cargas conocidas (se muestran como «esperado», nunca como causa)
+  static const cargaDefender = 'Análisis de Windows Defender';
+  static const cargaUpdate = 'Windows Update';
+  static const cargaIndexacion = 'Indexación de Windows';
+  static const cargaCompilacion = 'Compilación';
+
+  /// Nombre de producto por imagen (en minúsculas, sin `.exe`); las que no están se muestran tal cual.
+  static const nombresApps = {
+    'chrome': 'Chrome',
+    'msedge': 'Microsoft Edge',
+    'firefox': 'Firefox',
+    'brave': 'Brave',
+    'opera': 'Opera',
+    'code': 'Visual Studio Code',
+    'devenv': 'Visual Studio',
+    'ms-teams': 'Microsoft Teams',
+    'teams': 'Microsoft Teams',
+    'outlook': 'Outlook',
+    'olk': 'Outlook',
+    'winword': 'Word',
+    'excel': 'Excel',
+    'powerpnt': 'PowerPoint',
+    'onenote': 'OneNote',
+    'onedrive': 'OneDrive',
+    'explorer': 'Explorador de archivos',
+    'msmpeng': 'Microsoft Defender',
+    'searchindexer': 'Indexador de búsqueda',
+    'tiworker': 'Instalador de módulos de Windows',
+    'spotify': 'Spotify',
+    'discord': 'Discord',
+    'slack': 'Slack',
+    'zoom': 'Zoom',
+    'steam': 'Steam',
+    'vmmem': 'WSL y máquinas virtuales',
+    'vmmemwsl': 'WSL',
+  };
 
   // Historial
   static const periodo1h = '1 h';

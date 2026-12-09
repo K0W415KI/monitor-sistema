@@ -6,6 +6,7 @@ import '../estado.dart';
 import '../formato.dart';
 import '../graficos.dart';
 import '../incidentes.dart';
+import '../inteligencia/cargas_conocidas.dart';
 import '../modelo.dart';
 import '../paleta.dart';
 import '../textos.dart';
@@ -111,7 +112,7 @@ class _RendimientoEstado extends State<Rendimiento> {
                       anim: widget.anim,
                       alElegir: (id) => setState(() => _idSel = id),
                     ),
-                  VistaRendimiento.procesos => m == null ? const SizedBox.shrink() : _Procesos(m: m),
+                  VistaRendimiento.procesos => m == null ? const SizedBox.shrink() : _Procesos(m: m, aumento: e.enAumento),
                   VistaRendimiento.equipo => m == null ? const SizedBox.shrink() : Equipo(m: m, compacto: ModoMarco.de(context) == ModoMarco.compacto, abiertos: e.incidentes),
                 },
               ),
@@ -322,11 +323,15 @@ class _Causa extends StatelessWidget {
     }
     final muestra = m;
     final porMemoria = inc.tipo == TipoIncidente.memoria || inc.tipo == TipoIncidente.fuga;
-    final filas = muestra == null
-        ? const <(String, String)>[]
-        : porMemoria
-            ? [for (final (n, _, b) in muestra.topMem.take(4)) (n, gb(b))]
-            : [for (final (n, _, v) in muestra.topCpu.take(4)) (n, pct(v))];
+    final List<(String, String)> filas;
+    if (muestra == null) {
+      filas = const [];
+    } else if (muestra.apps.isNotEmpty) {
+      final apps = [...muestra.apps]..sort((a, b) => porMemoria ? b.privBytes.compareTo(a.privBytes) : b.cpuPct.compareTo(a.cpuPct));
+      filas = [for (final a in apps.take(4)) (nombreVisible(a.nombre), porMemoria ? gb(a.privBytes) : pct(a.cpuPct))];
+    } else {
+      filas = porMemoria ? [for (final (n, _, b) in muestra.topMem.take(4)) (n, gb(b))] : [for (final (n, _, v) in muestra.topCpu.take(4)) (n, pct(v))];
+    }
     // Carga repartida: se dice así, sin nombrar a nadie como causa, y debajo se listan los mayores consumos.
     return Tarjeta(
       etiqueta: inc.cargaRepartida ? Tx.causaProbable : Tx.mayorConsumo,
@@ -426,21 +431,27 @@ String _textoPapel(Papel p) => switch (p) {
       Papel.causa => Tx.causa,
       Papel.afectado => Tx.afectado,
       Papel.estable => Tx.estable,
-      Papel.esperado => Tx.esperado,
+      Papel.esperado => Tx.papelEsperado,
     };
 
 // ---------- Procesos ----------
 
 class _Procesos extends StatefulWidget {
-  const _Procesos({required this.m});
+  const _Procesos({required this.m, required this.aumento});
   final Muestra m;
+
+  /// Claves de las apps en aumento según el proveedor.
+  final Set<String> aumento;
 
   @override
   State<_Procesos> createState() => _ProcesosEstado();
 }
 
+/// Una fila de la vista Procesos: nombre visible, CPU (%), memoria y disco (bytes/s) y si está en aumento.
+typedef _FilaProceso = ({String nombre, double? cpu, int? mem, double? disco, bool aumento});
+
 class _ProcesosEstado extends State<_Procesos> {
-  int _col = 1; // 0 nombre, 1 CPU, 2 memoria
+  int _col = 1; // 0 nombre, 1 CPU, 2 memoria, 3 disco
   bool _desc = true;
 
   void _ordenar(int i) => setState(() {
@@ -452,27 +463,34 @@ class _ProcesosEstado extends State<_Procesos> {
         }
       });
 
-  /// Une topCpu (suma % por nombre) y topMem (suma bytes por nombre) por app.
-  List<(String, double?, int?)> _filas() {
-    final cpu = <String, double>{}, mem = <String, int>{};
-    for (final (n, _, v) in widget.m.topCpu) {
-      cpu[n] = (cpu[n] ?? 0) + v;
-    }
-    for (final (n, _, b) in widget.m.topMem) {
-      mem[n] = (mem[n] ?? 0) + b;
-    }
-    final filas = [for (final n in {...cpu.keys, ...mem.keys}) (n, cpu[n], mem[n])];
-    int cmp((String, double?, int?) a, (String, double?, int?) b) {
-      switch (_col) {
-        case 0:
-          final r = a.$1.toLowerCase().compareTo(b.$1.toLowerCase());
-          return _desc ? -r : r;
-        default:
-          final num? x = _col == 1 ? a.$2 : a.$3, y = _col == 1 ? b.$2 : b.$3;
-          if (x == null || y == null) return x == y ? 0 : (x == null ? 1 : -1); // sin dato, al final
-          final r = x.compareTo(y);
-          return _desc ? -r : r;
+  /// Por app desde m.apps; sin apps en la muestra, une topCpu (suma % por nombre) y topMem (suma bytes por nombre).
+  List<_FilaProceso> _filas() {
+    final m = widget.m;
+    final List<_FilaProceso> filas;
+    if (m.apps.isNotEmpty) {
+      filas = [
+        for (final a in m.apps)
+          (nombre: nombreVisible(a.nombre), cpu: a.cpuPct, mem: a.privBytes, disco: a.ioBytesSeg, aumento: widget.aumento.contains(a.clave)),
+      ];
+    } else {
+      final cpu = <String, double>{}, mem = <String, int>{};
+      for (final (n, _, v) in m.topCpu) {
+        cpu[n] = (cpu[n] ?? 0) + v;
       }
+      for (final (n, _, b) in m.topMem) {
+        mem[n] = (mem[n] ?? 0) + b;
+      }
+      filas = [for (final n in {...cpu.keys, ...mem.keys}) (nombre: n, cpu: cpu[n], mem: mem[n], disco: null, aumento: false)];
+    }
+    int cmp(_FilaProceso a, _FilaProceso b) {
+      if (_col == 0) {
+        final r = a.nombre.toLowerCase().compareTo(b.nombre.toLowerCase());
+        return _desc ? -r : r;
+      }
+      final num? x = switch (_col) { 1 => a.cpu, 2 => a.mem, _ => a.disco }, y = switch (_col) { 1 => b.cpu, 2 => b.mem, _ => b.disco };
+      if (x == null || y == null) return x == y ? 0 : (x == null ? 1 : -1); // sin dato, al final
+      final r = x.compareTo(y);
+      return _desc ? -r : r;
     }
 
     filas.sort(cmp);
@@ -485,16 +503,26 @@ class _ProcesosEstado extends State<_Procesos> {
     return Tarjeta(
       child: Expanded(
         child: TablaPaginada(
-          columnas: [Tx.proceso, Tx.cpu, Tx.memoria],
-          derecha: const {1, 2},
+          columnas: [Tx.proceso, Tx.cpu, Tx.memoria, Tx.disco],
+          derecha: const {1, 2, 3},
           alTocarCabecera: _ordenar,
           orden: (_col, _desc),
           filas: [
-            for (final (n, c, b) in _filas())
+            for (final f in _filas())
               [
-                Text(n, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: p.tx)),
-                Text(c == null ? sinDato : pct(c)),
-                Text(b == null ? sinDato : gb(b)),
+                Row(
+                  children: [
+                    Flexible(
+                        child: Text(f.nombre, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: p.tx))),
+                    if (f.aumento) ...[
+                      const SizedBox(width: 6),
+                      Text(Tx.enAumento, maxLines: 1, style: TextStyle(fontSize: 11, color: p.warn)),
+                    ],
+                  ],
+                ),
+                Text(f.cpu == null ? sinDato : pct(f.cpu!)),
+                Text(f.mem == null ? sinDato : gb(f.mem!)),
+                Text(f.disco == null ? sinDato : porSegundo(f.disco!)),
               ],
           ],
         ),

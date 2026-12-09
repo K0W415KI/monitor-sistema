@@ -37,6 +37,34 @@ Future<void> _montar(WidgetTester t, EstadoApp e, {Paleta p = Paleta.oscura, Siz
 
 Valor _valor(WidgetTester t, String numero) => t.widget<Valor>(find.byWidgetPredicate((w) => w is Valor && w.numero == numero));
 
+/// Proveedor sin incidentes que informa apps en aumento (por clave).
+class _ConAumento implements ProveedorIncidentes, TendenciasApps {
+  _ConAumento(this.enAumento);
+  @override
+  final Set<String> enAumento;
+  @override
+  List<Incidente> actualizar(Muestra m) => const [];
+  @override
+  List<Proyeccion> get proyecciones => const [];
+  @override
+  (int, int)? get aprendiendo => null;
+}
+
+App _app(String n, double cpu, int priv, {int procesos = 1}) => App(
+    clave: '${n.toLowerCase()}|00000000',
+    nombre: n,
+    procesos: procesos,
+    privBytes: priv,
+    wsPrivBytes: priv,
+    cpuPct: cpu,
+    fallosDurosSeg: 0,
+    fallosBlandosSeg: 0,
+    ioBytesSeg: 0,
+    cpuSeg: 0,
+    primerPlano: false);
+
+Muestra _conApps(List<App> apps) => Muestra.desde({...mapaMuestra(), 'apps': [for (final a in apps) a.toList()]});
+
 class _Mut implements ProveedorIncidentes {
   List<Incidente> lista = const [];
   @override
@@ -144,6 +172,22 @@ void main() {
     final spans = (causa.textSpan! as TextSpan).children!.cast<TextSpan>();
     expect(spans.last.text, Tx.enAumento);
     expect(spans.last.style!.color, Paleta.oscura.warn);
+  });
+
+  testWidgets('Mayor consumo usa m.apps con el nombre visible y «en aumento» en warn para las apps en aumento', (t) async {
+    final e = EstadoApp(proveedor: _ConAumento({'chrome|00000000'}));
+    e.recibir(_conApps([_app('chrome', 40, 2 * _gb, procesos: 12), _app('ms-teams', 10, _gb), _app('rara', 5, _gb)]));
+    await _montar(t, e);
+    expect(find.text('chrome'), findsNothing);
+    expect(find.text('Chrome'), findsOneWidget);
+    expect(find.text('Microsoft Teams'), findsOneWidget);
+    expect(find.text('rara'), findsOneWidget);
+    final fila = t.widget<Text>(find.byWidgetPredicate((w) => w is Text && (w.textSpan?.toPlainText() ?? '') == '40 % · ${Tx.enAumento}'));
+    final spans = (fila.textSpan! as TextSpan).children!.cast<TextSpan>();
+    expect(spans.last.style!.color, Paleta.oscura.warn);
+    expect(find.text('10 %'), findsOneWidget); // Teams no está en aumento
+    double y(String n) => t.getTopLeft(find.text(n)).dy;
+    expect(y('Chrome'), lessThan(y('Microsoft Teams')));
   });
 
   for (final (nombre, p) in [('oscura', Paleta.oscura), ('clara', Paleta.clara)]) {

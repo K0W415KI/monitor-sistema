@@ -13,6 +13,7 @@ import '../incidentes.dart';
 import '../modelo.dart';
 import '../reglas.dart';
 import '../textos.dart';
+import 'culpables.dart';
 import 'deteccion.dart';
 import 'lineas_base.dart';
 import 'senales.dart';
@@ -89,6 +90,7 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
   CalculadorSenales? _calc;
   final _presion = PresionMemoria();
   final _sobrecarga = SobrecargaCpu();
+  final _culpables = DetectorCulpables();
   final _detectores = [for (final s in const ['cpu', 'commit', 'memStall', 'potencia', 'temp']) DetectorSerie(s)];
   final _rastros = {for (final s in const ['cpu', 'commit', 'memStall', 'potencia', 'temp', 'ram']) s: _Rastro()};
 
@@ -200,8 +202,10 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
       if (d.congela != _lb.congelada(d.serie)) _lb.congelar(d.serie, d.congela);
       if (d.abierta) fuentes.add(_estadistica(d, x, m, _lb.esperado(d.serie, ctx, fr), t));
     }
+    // Culpables antes de que la base aprenda esta muestra: z y cruces contra lo normal de antes.
+    _culpables.agregar(m, s, _lb);
     _lb.agregar(m, s, corte: corte);
-    _enAumento = aprendido ? _apps(m, s) : const {};
+    _enAumento = aprendido ? _culpables.enAumento : const {};
     _crudos = _juntar(fuentes);
     return _mezclar(dePiso, _crudos, t);
   }
@@ -225,18 +229,6 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
       _ => _Fuente('temperatura:', TipoIncidente.temperatura, Nivel.advertencia, desde, Tx.temperaturaAlta, conHabitual(grados, (v) => v), 'temp',
           prioridad: 1),
     };
-  }
-
-  /// Apps cuya memoria privada está sobre su línea base (z > U.zEntrar). Provisorio hasta la atribución (tarea 14).
-  Set<String> _apps(Muestra m, Senales s) {
-    final out = <String>{};
-    for (final a in m.apps) {
-      final serie = 'app:${a.clave}:priv';
-      if ((_lb.minutos(serie) ?? 0) < U.calentamientoBase.inMinutes) continue;
-      final x = LineasBase.valor(serie, m, s);
-      if (x != null && _lb.z(serie, x) > U.zEntrar) out.add(a.nombre);
-    }
-    return out;
   }
 
   /// Un incidente por id: nivel máximo, desde más temprano; título y dato de la fuente de más nivel y prioridad.
@@ -288,7 +280,30 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
     for (final id in _mostrados.keys.where((k) => !vistos.contains(k)).toList()) {
       _cierres[id] = (_mostrados.remove(id)!, t);
     }
-    return out;
+    return [for (final i in out) _atribuido(i)];
+  }
+
+  /// Completa el incidente (propio o del piso) con la atribución: confianza, causa o «carga repartida», involucrados y,
+  /// si lo encabeza una carga conocida, «esperado: …» en el dato. También mientras aprende: la cuota no depende de la base.
+  Incidente _atribuido(Incidente i) {
+    final a = _culpables.atribuir(i.tipo, i.desde);
+    if (identical(a, Atribucion.vacia)) return i;
+    final e = a.esperado;
+    return Incidente(
+      id: i.id,
+      tipo: i.tipo,
+      nivel: i.nivel,
+      desde: i.desde,
+      titulo: i.titulo,
+      dato: e == null ? i.dato : (i.dato.isEmpty ? Tx.esperado(e) : '${i.dato}$sepPunto${Tx.esperado(e)}'),
+      confianza: a.confianza,
+      causa: a.causa(i.tipo),
+      cargaRepartida: a.repartida,
+      involucrados: a.involucrados,
+      unidad: i.unidad,
+      serie: i.serie,
+      limite: i.limite,
+    );
   }
 
   /// Título, dato, gráfico y límite salen juntos del que gana (el de más nivel; empate, el motor).
