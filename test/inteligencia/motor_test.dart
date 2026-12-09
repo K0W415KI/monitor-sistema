@@ -118,6 +118,35 @@ void main() {
     expect(g.motor.ultimoTick, greaterThan(Duration.zero));
   });
 
+  test('una serie que aparece después del aprendizaje espera min(24 h, lo observado) de base antes de detectar', () async {
+    // 73 h aprendidas sin temperatura (sin sensor); después aparece y queda alta y variable: no avisa a los 30 min.
+    final dir = Directory.systemTemp.createTempSync('motor_tarde_');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final lb = LineasBase(reloj: () => _t0);
+    final calc = CalculadorSenales(nucleos: 4);
+    final r = math.Random(7);
+    for (var t = _t0.subtract(const Duration(hours: 73)); t.isBefore(_t0); t = t.add(const Duration(minutes: 1))) {
+      final m = _m(t, cpu: 20 + r.nextDouble() * 4 - 2, temp: null, potencia: 10 + r.nextDouble() - 0.5);
+      lb.agregar(m, calc.calcular(m));
+    }
+    expect(lb.aprendiendo, isNull);
+    File('${dir.path}${Platform.pathSeparator}lineas-base.bin').writeAsBytesSync(lb.guardar());
+    _ahora = _t0;
+    final mo = MotorInteligente(evaluador: _sinEvaluar, datos: dir, reloj: () => _ahora, piso: _SinPiso());
+    await mo.cargar();
+    var t = _t0;
+    // 40 min a 60 °C (la base nueva aprende eso), después 85 °C sostenidos: sin la espera abriría «Temperatura alta».
+    for (var i = 0; i < 40 * 30; i++) {
+      mo.actualizar(_m(t = t.add(_paso), temp: 60 + r.nextDouble()));
+    }
+    expect(mo.lineasBase.nacioTarde('temp'), isTrue);
+    expect(mo.lineasBase.nacioTarde('cpu'), isFalse);
+    for (var i = 0; i < 10 * 30; i++) {
+      _ahora = t = t.add(_paso);
+      expect(mo.actualizar(_m(t, temp: 85)).where((x) => x.id == 'temperatura:'), isEmpty, reason: 'a ${t.difference(_t0)}');
+    }
+  });
+
   test('pico de 10 s al 95 % no abre nada', () async {
     final g = _Guion(await _aprendido());
     for (var i = 0; i < 30; i++) {

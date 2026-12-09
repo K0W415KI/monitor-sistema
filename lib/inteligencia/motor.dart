@@ -278,7 +278,11 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps, ConPisoDe
     final fr = franja(t);
     for (final d in _detectores) {
       final x = LineasBase.valor(d.serie, m, s);
-      final maduro = (_lb.minutos(d.serie) ?? 0) >= U.calentamientoBase.inMinutes;
+      // Una serie nacida después del aprendizaje global (un sensor nuevo) necesita además min(24 h, lo observado) de
+      // base propia: con sólo el calentamiento avisaría de su primer pico a los 30 min.
+      final min = _lb.minutos(d.serie) ?? 0;
+      final maduro = min >= U.calentamientoBase.inMinutes &&
+          (!_lb.nacioTarde(d.serie) || min >= math.min(U.aprendizajeMinHoras * 60.0, _lb.horasObservadas * 60));
       if (aprendido && maduro) {
         d.agregar(x == null ? 0 : _lb.z(d.serie, x), sobrePiso: x != null && _sobrePiso(d.serie, x, s), dt: dt, t: t);
       } else {

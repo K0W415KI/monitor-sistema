@@ -37,6 +37,9 @@ class _Serie {
   final horas = <int, Uint8List>{};
   DDSketch? actual;
   int? horaActual;
+
+  /// Nació con el aprendizaje global ya terminado (un sensor que aparece después).
+  bool tarde = false;
   _Serie(this.e);
 }
 
@@ -134,7 +137,8 @@ class LineasBase {
   _Serie _serie(String nombre) => _series.putIfAbsent(
       nombre,
       () => _Serie(EwmaRobusta(tau: U.tauBase, pisoSigma: _piso(nombre), calentamiento: U.calentamientoBase)
-        ..congelada = _congeladas.contains(nombre)));
+        ..congelada = _congeladas.contains(nombre))
+        ..tarde = aprendiendo == null);
 
   /// [corte]: la muestra viene tras un hueco que detectó quien llama (suspensión, cambio de hora); su intervalo cuenta
   /// como el nominal, no como el delta real.
@@ -316,6 +320,13 @@ class LineasBase {
     return e == null ? null : e.segundos / 60;
   }
 
+  /// La serie nació con el aprendizaje global ya terminado: antes de detectar le hace falta su propia base
+  /// (min(U.aprendizajeMinHoras, [horasObservadas])).
+  bool nacioTarde(String serie) => _series[serie]?.tarde ?? false;
+
+  /// Horas observadas en total (sin los huecos).
+  double get horasObservadas => _segObs / 3600;
+
   /// Media cruda del bin de contexto y franja; null si no tiene datos.
   double? mediaBin(String serie, ContextoBase c, int franja) {
     final b = franja >= 0 && franja < 48 ? _series[serie]?.bins[c.indice * 48 + franja] : null;
@@ -385,6 +396,7 @@ class LineasBase {
       'series': {
         for (final e in _series.entries)
           e.key: {
+            if (e.value.tarde) 't': true,
             'e': e.value.e.toJson(),
             'b': {for (final b in e.value.bins.entries) '${b.key}': [b.value.suma, b.value.minutos]},
             'h': {
@@ -424,7 +436,8 @@ class LineasBase {
         final x = v as Map<String, Object?>;
         final se = _Serie(EwmaRobusta.deJson((x['e'] as Map).cast<String, Object?>(),
             tau: U.tauBase, pisoSigma: _piso(nombre), calentamiento: U.calentamientoBase)
-          ..congelada = cong.contains(nombre) || _congeladas.contains(nombre));
+          ..congelada = cong.contains(nombre) || _congeladas.contains(nombre))
+          ..tarde = x['t'] == true;
         (x['b'] as Map<String, Object?>).forEach((k, p) {
           final clave = int.parse(k), l = p as List;
           final minutos = noNeg(l[1]);

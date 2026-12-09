@@ -80,6 +80,19 @@ void main() {
     expect(b.aprendiendo, isNull); // ~73 h: pasa el máximo aunque haya pocas franjas
   });
 
+  test('nacioTarde: la serie que aparece con el aprendizaje terminado queda marcada, también al guardar y cargar', () {
+    final b = LineasBase();
+    _alimentar(b, _lunes, 73 * 60, s: _s(commit: null));
+    expect(b.aprendiendo, isNull);
+    expect(b.horasObservadas, closeTo(73, 0.1));
+    b.agregar(_m(_lunes.add(const Duration(hours: 74))), _s(commit: 0.5));
+    expect(b.nacioTarde('commit'), isTrue);
+    expect(b.nacioTarde('cpu'), isFalse);
+    final c = LineasBase()..cargar(b.guardar());
+    expect(c.nacioTarde('commit'), isTrue);
+    expect(c.nacioTarde('cpu'), isFalse);
+  });
+
   test('aprendiendo: null a las 24 h si se cubren 24 franjas', () {
     final b = LineasBase();
     _alimentar(b, _lunes, 24 * 60);
