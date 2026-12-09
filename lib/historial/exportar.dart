@@ -43,19 +43,25 @@ List<(int, Uint8List)> _leer(File f) {
   }
 }
 
-List<File> _segs(Directory d) => !d.existsSync()
-    ? const []
-    : ([for (final f in d.listSync().whereType<File>()) if (f.path.endsWith('.seg')) f]..sort((a, b) => a.path.compareTo(b.path)));
+List<File> _segs(Directory d) {
+  try {
+    return [for (final f in d.listSync().whereType<File>()) if (f.path.endsWith('.seg')) f]..sort((a, b) => a.path.compareTo(b.path));
+  } on FileSystemException {
+    return const []; // la carpeta no está (o desapareció durante la exportación)
+  }
+}
 
 /// Escribe en [destino] el CSV con las cubetas de 1 min y de 1 h (`nivel;inicio;columna;n;media;min;max;ultimo`) y, al
 /// final, una fila por app con su nombre visible (`app`: CPU % de lo que sigue en el historial crudo). Corre en otro
 /// isolate: no bloquea la interfaz. Lanza si no se puede escribir.
-Future<File> exportarCsv(Directory datos, Directory destino, {DateTime? ahora}) {
+///
+/// [alEscribir] (sólo pruebas; función de nivel superior) se llama con el temporal ya abierto, para simular un fallo.
+Future<File> exportarCsv(Directory datos, Directory destino, {DateTime? ahora, @visibleForTesting void Function()? alEscribir}) {
   final dd = datos.path, dest = destino.path, t = ahora ?? DateTime.now();
-  return Isolate.run(() => _exportar(dd, dest, t));
+  return Isolate.run(() => _exportar(dd, dest, t, alEscribir));
 }
 
-File _exportar(String datos, String destino, DateTime ahora) {
+File _exportar(String datos, String destino, DateTime ahora, void Function()? alEscribir) {
   final sep = Platform.pathSeparator;
   Directory(destino).createSync(recursive: true);
   final base = nombreExportacion(ahora).replaceFirst(RegExp(r'\.csv$'), '');
@@ -65,8 +71,9 @@ File _exportar(String datos, String destino, DateTime ahora) {
   }
   final tmp = File('${salida.path}.tmp');
   final o = tmp.openSync(mode: FileMode.write);
-  var bien = false;
+  var bien = false, cerrado = false;
   try {
+    alEscribir?.call();
     final b = StringBuffer('$encabezadoCsv\r\n');
     void vaciar() {
       o.writeStringSync(b.toString());
@@ -131,9 +138,12 @@ File _exportar(String datos, String destino, DateTime ahora) {
     }
     vaciar();
     o.flushSync();
+    o.closeSync();
+    cerrado = true;
+    tmp.renameSync(salida.path);
     bien = true;
   } finally {
-    o.closeSync();
+    if (!cerrado) o.closeSync();
     if (!bien) {
       try {
         tmp.deleteSync();
@@ -142,7 +152,6 @@ File _exportar(String datos, String destino, DateTime ahora) {
       }
     }
   }
-  tmp.renameSync(salida.path);
   return salida;
 }
 

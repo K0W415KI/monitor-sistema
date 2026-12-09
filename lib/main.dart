@@ -362,6 +362,7 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
     }
     _desliz.dispose();
     _pawnio.dispose();
+    widget.privacidad?.dispose();
     _tema.dispose();
     _act.dispose();
     super.dispose();

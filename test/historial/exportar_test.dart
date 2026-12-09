@@ -33,6 +33,8 @@ void _grabar(Directory dir, {int horas = 2}) {
   a.cerrar();
 }
 
+void _fallaEnMedio() => throw StateError('falla simulada');
+
 void main() {
   late Directory dir, destino;
   setUp(() {
@@ -91,14 +93,24 @@ void main() {
     expect(destino.listSync().where((e) => e.path.endsWith('.tmp')), isEmpty);
   });
 
-  test('exportarCsv: si no puede escribir, no deja el .tmp', () async {
-    // El destino es un archivo: createSync falla antes de abrir nada.
+  test('exportarCsv: ante cualquier fallo con el temporal ya abierto no queda ningún .tmp', () async {
+    List<String> tmps() => [for (final e in destino.listSync(recursive: true)) if (e.path.endsWith('.tmp')) e.path];
+    // 1) Falla algo que no es un error de archivo, después de abrir el .tmp.
+    await expectLater(exportarCsv(dir, destino, ahora: DateTime(2026, 1, 2, 3, 4), alEscribir: _fallaEnMedio), throwsStateError);
+    expect(tmps(), isEmpty);
+    // 2) Falla el renombrado: una carpeta ocupa el nombre final (File.existsSync no la ve, así que no cambia el nombre).
+    Directory('${destino.path}/monitor-historial-20260102-0305.csv').createSync();
+    await expectLater(exportarCsv(dir, destino, ahora: DateTime(2026, 1, 2, 3, 5)), throwsA(isA<FileSystemException>()));
+    expect(tmps(), isEmpty);
+    // 3) El destino no es una carpeta: falla antes de abrir nada.
     final noEsCarpeta = File('${destino.path}/archivo')..writeAsStringSync('x');
     await expectLater(exportarCsv(dir, Directory(noEsCarpeta.path)), throwsA(isA<FileSystemException>()));
-    // Salida bloqueada: una carpeta con el nombre del archivo final impide el renombrado y el .tmp se borra.
-    final ahora = DateTime(2026, 1, 2, 3, 4);
-    Directory('${destino.path}/monitor-historial-20260102-0304.csv.tmp').createSync();
-    await expectLater(exportarCsv(dir, destino, ahora: ahora), throwsA(isA<FileSystemException>()));
+    expect(tmps(), isEmpty);
+  });
+
+  test('exportarCsv: si la carpeta de datos desaparece, exporta sólo el encabezado', () async {
+    final f = await exportarCsv(Directory('${dir.path}/no-esta'), destino, ahora: DateTime(2026, 1, 2, 3, 6));
+    expect(f.readAsLinesSync(), [encabezadoCsv]);
   });
 
   test('exportarCsv sin historial: sólo el encabezado, y crea el destino', () async {

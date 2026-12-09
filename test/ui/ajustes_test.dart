@@ -272,8 +272,10 @@ void main() {
 
     testWidgets('«Borrar historial» pide confirmación; «Cancelar» no borra y «Borrar» sí', (t) async {
       final enviados = <Object?>[];
+      final c = ctl(enviados);
+      addTearDown(c.dispose);
       await _superficie(t);
-      await t.pumpWidget(_pantalla(ValueNotifier(TemaElegido.sistema), AlmacenMemoria(), AlmacenMemoria(), privacidad: ctl(enviados)));
+      await t.pumpWidget(_pantalla(ValueNotifier(TemaElegido.sistema), AlmacenMemoria(), AlmacenMemoria(), privacidad: c));
       expect(find.text(Tx.privacidad.toUpperCase()), findsOneWidget);
       expect(find.text(Tx.privacidadNota), findsOneWidget);
       expect(t.getSize(find.text(Tx.privacidadNota)).height, lessThan(34), reason: "el pie ocupa a lo sumo dos líneas");
