@@ -10,4 +10,18 @@ abstract final class U {
 
   /// Un proceso que termina con menos vida que esto genera un evento (procesos efímeros).
   static const vidaCorta = Duration(seconds: 30);
+
+  /// Muestras que entran en la ventana de las señales derivadas (30 s a 2 s por muestra).
+  static const ventanaSenales = 15;
+
+  /// Latencia por operación (s) cuando el disco no la informa, según el bus.
+  static const latenciaPorBus = {'nvme': 0.0001, 'sata': 0.0005};
+  static const latenciaOtroBus = 0.008;
+
+  /// Cola del procesador por núcleo y utilización p90 (%) sobre las que hay saturación de CPU.
+  static const colaPorCpuSatura = 2.0;
+  static const cpuP90Satura = 90.0;
+
+  /// Intervalo (s) cuando no se puede medir entre dos muestras.
+  static const intervaloDefecto = 2.0;
 }
