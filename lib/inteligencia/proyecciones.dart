@@ -300,7 +300,6 @@ Map<double, List<double>> _recortar(Map<double, List<double>> errores) => {
       for (final e in errores.entries) e.key: (e.value.length > U.erroresMax ? e.value.sublist(e.value.length - U.erroresMax) : e.value)..sort()
     };
 
-
 /// Índice de x (ordenada) más cercano a [v], buscando desde [desde].
 int _cercano(List<double> x, double v, int desde) {
   var lo = desde, hi = x.length - 1;
@@ -561,7 +560,6 @@ List<Proyeccion> proyectar(DatosProyeccion d, Map<String, ResultadoEvaluacion> e
 
 List<_Entrada> _entradas(List<Muestra> l) => [for (final m in [...l]..sort((x, y) => x.hora.compareTo(y.hora))) _Entrada(m)];
 
-
 // ---------------------------------------------------------------------------------------------------------------------
 // Disco.
 
@@ -768,7 +766,12 @@ List<Proyeccion> _discos(AnalisisHorario a, _Entrada ult, Map<String, double> es
     filas.add(Proyeccion(
       id: id,
       titulo: titulo,
-      valor: p90 == null ? Tx.enMasDeDias(p10.round()) : Tx.entreDias(p10.round(), p90.round()),
+      // Una advertencia nunca se lee tranquilizadora: sin p90, «podría llenarse en ≈ N días» en vez de «en más de N días».
+      valor: p90 != null
+          ? Tx.entreDias(p10.round(), p90.round())
+          : p10Alerta <= U.p10Incidente
+              ? Tx.podriaLlenarseEn(p10.round())
+              : Tx.enMasDeDias(p10.round()),
       nivel: p10Alerta <= U.p10Incidente ? Nivel.advertencia : null,
       mostrar: mostrar(id),
       confianza: !calibrada

@@ -198,6 +198,24 @@ void main() {
       expect(incidentesDe(l, _fin, recientes).map((i) => i.id), ['espacio:C']);
     });
 
+    test('con tendencia, p90 más allá del tope y p10 de aviso ≤ 3: «podría llenarse en ≈ N días», nunca «en más de»', () {
+      // 0,1 GB/día y dos instalaciones de 150 GB; 25 GB libres: mediana ≈ 250 d, p90 > 365, p10 ≈ 2,5 d.
+      final r = math.Random(16);
+      final pts = [
+        for (var h = 0; h < 30 * 24; h++)
+          () {
+            final v = 300 + 0.1 * h / 24 + (h >= 8 * 24 ? 150 : 0) + (h >= 22 * 24 ? 150 : 0) + 0.05 * _normal(r);
+            return PuntoHistorico(_fin.subtract(Duration(hours: 30 * 24 - 1 - h)), v, v, v);
+          }(),
+      ];
+      final recientes = [_conDisco(libre: 25 * _gb)];
+      final c = _id(proyectar(DatosProyeccion(horarias: {'usado:C': pts}, recientes: recientes), const {}), 'espacio:C');
+      expect(c.medianaDias, isNotNull);
+      expect(c.p90Dias, isNull);
+      expect(c.nivel, Nivel.advertencia);
+      expect(c.valor, Tx.podriaLlenarseEn(c.p10Dias!.round()));
+    });
+
     test('un borrado y una instalación no son dos escalones positivos: sin advertencia', () {
       final a = analizar({'usado:C': saltos([(8, -40), (22, 40)])});
       expect(a.discos['C']!.escalones, 1);

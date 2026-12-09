@@ -39,7 +39,8 @@ void main() {
     expect(Tx.enDias(1), 'en ≈ 1 día');
     expect(Tx.enDias(2), 'en ≈ 2 días');
     expect(Tx.entreDias(0, 0), Tx.enMenosDeUnDia);
-    expect(Tx.entreDias(0, 1), 'entre 0 y 1 día');
+    expect(Tx.entreDias(0, 1), 'en menos de 1 día');
+    expect(Tx.entreDias(0, 2), 'en menos de 2 días');
     expect(Tx.entreDias(1, 1), 'en ≈ 1 día');
     expect(Tx.entreDias(1, 2), 'entre 1 y 2 días');
     expect(Tx.masProbable(0), 'más probable: menos de un día');

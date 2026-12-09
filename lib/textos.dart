@@ -125,12 +125,15 @@ abstract final class Tx {
   /// «1 día», «N días».
   static String dias(int n) => n == 1 ? '1 día' : '$n días';
 
-  /// «entre 12 y 20 días»; con los dos iguales, «en ≈ N días»; con el máximo en 0, «en menos de un día».
+  /// «entre 12 y 20 días»; con los dos iguales, «en ≈ N días»; desde 0, «en menos de N días»; con el máximo en 0,
+  /// «en menos de un día».
   static String entreDias(int a, int b) => b <= 0
       ? enMenosDeUnDia
       : a == b
           ? enDias(a)
-          : 'entre $a y ${dias(b)}';
+          : a <= 0
+              ? 'en menos de ${dias(b)}'
+              : 'entre $a y ${dias(b)}';
   static String masProbable(int d) => d <= 0 ? 'más probable: menos de un día' : 'más probable: ${dias(d)}';
   static const metrica = 'Métrica';
   static String discoSeLlena(String u) => 'Disco $u: se llena';
