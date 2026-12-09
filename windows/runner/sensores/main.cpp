@@ -11,7 +11,12 @@
 // 11 falta un módulo o su SHA-256 no coincide, 12 error de la tarea, 13 error
 // al copiar, 14 sin elevación, 15 CPU no soportada, 16 un objeto con nombre
 // del helper (mutex del servicio, evento de salida o sección) lo ocupa otro
-// dueño (no Administradores ni SYSTEM): el servicio no arranca.
+// dueño (no Administradores ni SYSTEM): el servicio no arranca, 17 no se pudo
+// crear el espacio de nombres privado o un objeto con nombre del servicio
+// (queda en el registro de depuración; ver Registrar).
+//
+// --instalar también sale con 11 si el exe que está en la ruta ya no es el
+// archivo de la imagen en ejecución (lo renombraron y pusieron otro).
 
 #include <windows.h>
 #include <intrin.h>
@@ -43,8 +48,12 @@ enum Salida : int {
   kSinElevacion = 14,
   kCpuNoSoportada = 15,
   kObjetoAjeno = 16,
+  kErrorObjetos = 17,
   kUso = 2,
 };
+
+static_assert(kFaltanModulos == kCodigoModuloInvalido, "código 11");
+static_assert(kErrorCopia == kCodigoErrorCopia, "código 13");
 
 constexpr wchar_t kClavePawnIo[] =
     L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\PawnIO";
@@ -232,6 +241,55 @@ std::wstring CarpetaInstalacion() {
   return base.empty() ? L"" : Unir(base, L"Sensores");
 }
 
+// Registro del servicio (no tiene consola): siempre OutputDebugStringW (se ve
+// con DebugView) y, si la variable MONITOR_LOG_SENSORES tiene algún valor,
+// también una línea en <carpeta de instalación>\servicio.log. El valor de la
+// variable no se usa como ruta: el servicio corre elevado y no debe escribir
+// donde diga el entorno del usuario. La carpeta de instalación sólo la
+// escriben los administradores.
+void Registrar(const std::wstring& texto) {
+  ::OutputDebugStringW((L"[monitor_sensores] " + texto + L"\n").c_str());
+  wchar_t valor[8];
+  if (::GetEnvironmentVariableW(L"MONITOR_LOG_SENSORES", valor, 8) == 0) {
+    return;
+  }
+  const std::wstring carpeta = CarpetaInstalacion();
+  if (carpeta.empty()) return;
+  const std::wstring ruta = Unir(carpeta, L"servicio.log");
+  // Tope de 1 MB: si lo supera, se empieza de nuevo.
+  WIN32_FILE_ATTRIBUTE_DATA datos{};
+  const bool grande =
+      ::GetFileAttributesExW(ruta.c_str(), GetFileExInfoStandard, &datos) &&
+      (datos.nFileSizeHigh != 0 || datos.nFileSizeLow > 1024 * 1024);
+  HANDLE h = ::CreateFileW(ruta.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ,
+                           nullptr, grande ? CREATE_ALWAYS : OPEN_ALWAYS,
+                           FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (h == INVALID_HANDLE_VALUE) return;
+  SYSTEMTIME hora{};
+  ::GetLocalTime(&hora);
+  wchar_t prefijo[32];
+  swprintf_s(prefijo, L"%04u-%02u-%02u %02u:%02u:%02u ", hora.wYear,
+             hora.wMonth, hora.wDay, hora.wHour, hora.wMinute, hora.wSecond);
+  const std::wstring linea = prefijo + texto + L"\r\n";
+  const int n = ::WideCharToMultiByte(CP_UTF8, 0, linea.c_str(),
+                                      static_cast<int>(linea.size()), nullptr,
+                                      0, nullptr, nullptr);
+  if (n > 0) {
+    std::string utf8(static_cast<size_t>(n), '\0');
+    ::WideCharToMultiByte(CP_UTF8, 0, linea.c_str(),
+                          static_cast<int>(linea.size()), utf8.data(), n,
+                          nullptr, nullptr);
+    DWORD escritos = 0;
+    ::WriteFile(h, utf8.data(), static_cast<DWORD>(utf8.size()), &escritos,
+                nullptr);
+  }
+  ::CloseHandle(h);
+}
+
+std::wstring ConError(const std::wstring& texto, DWORD error) {
+  return texto + L" (error " + std::to_wstring(error) + L")";
+}
+
 bool AppAbierta() {
   // Se abre y se cierra en el acto: si el helper retuviera el handle, el
   // mutex seguiría existiendo cuando la app se cierra.
@@ -245,7 +303,11 @@ enum class EstadoServicio { kNo, kSi, kAjeno };
 
 // Con READ_CONTROL (la DACL lo da a los usuarios interactivos) se puede mirar
 // el dueño también sin elevar.
+// Sin el espacio privado (no existe: el servicio no corre) no se busca el
+// nombre.
 EstadoServicio ConsultarServicio() {
+  EspacioPrivado espacio;
+  if (!espacio.Abrir()) return EstadoServicio::kNo;
   HANDLE h = ::OpenMutexW(READ_CONTROL, FALSE, kNombreMutexServicio);
   if (h == nullptr) {
     return ::GetLastError() == ERROR_FILE_NOT_FOUND ? EstadoServicio::kNo
@@ -262,10 +324,16 @@ bool ServicioCorriendo() {
 
 // Pide al servicio que salga y espera (hasta 10 s) a que termine.
 void DetenerServicio() {
-  HANDLE evento = ::OpenEventW(EVENT_MODIFY_STATE, FALSE, kNombreEventoSalir);
-  if (evento != nullptr) {
-    ::SetEvent(evento);
-    ::CloseHandle(evento);
+  {
+    EspacioPrivado espacio;
+    if (!espacio.Abrir()) return;  // no hay servicio corriendo
+    HANDLE evento =
+        ::OpenEventW(EVENT_MODIFY_STATE | READ_CONTROL, FALSE,
+                     kNombreEventoSalir);
+    if (evento != nullptr) {
+      if (DuenoConfiable(evento)) ::SetEvent(evento);
+      ::CloseHandle(evento);
+    }
   }
   const ULONGLONG limite = ::GetTickCount64() + kEsperaServicioMs;
   while (ServicioCorriendo() && ::GetTickCount64() < limite) ::Sleep(100);
@@ -636,6 +704,22 @@ int Instalar(const std::wstring& dirAppCrudo) {
     Imprimir(L"Hace falta ejecutar como administrador.");
     return kSinElevacion;
   }
+  // Lo primero: los bytes del exe propio, leídos del archivo que respalda la
+  // imagen en ejecución (por su nombre del administrador de objetos, que
+  // sigue al archivo aunque lo renombren) y abierto sólo con FILE_SHARE_READ.
+  // Si en la ruta del exe ya hay otro archivo (alguien renombró el exe en
+  // ejecución y puso otro en su lugar), no se instala.
+  std::vector<uint8_t> bytesExe;
+  const int leido =
+      LeerArchivoDeVista(::GetModuleHandleW(nullptr), RutaExe(), &bytesExe);
+  if (leido == kFaltanModulos) {
+    Imprimir(L"El helper en disco no es el que está en ejecución.");
+    return kFaltanModulos;
+  }
+  if (leido != kBien) {
+    Imprimir(L"No se pudo leer el helper.");
+    return kErrorCopia;
+  }
   std::wstring carpetaPawnIo;
   if (!PawnIoInstalado(&carpetaPawnIo, nullptr)) {
     Imprimir(L"PawnIO no instalado");
@@ -671,15 +755,6 @@ int Instalar(const std::wstring& dirAppCrudo) {
                        L" no es el esperado (SHA-256 distinto).");
     return kFaltanModulos;
   }
-  // El exe propio, desde la imagen en ejecución: abierto sólo con
-  // FILE_SHARE_READ (sin FILE_SHARE_WRITE ni FILE_SHARE_DELETE), así nadie
-  // lo cambia mientras se lee.
-  std::vector<uint8_t> bytesExe;
-  if (!LeerArchivo(RutaExe().c_str(), &bytesExe)) {
-    Imprimir(L"No se pudo leer el helper.");
-    return kErrorCopia;
-  }
-
   DetenerServicio();
 
   const std::wstring destino = CarpetaInstalacion();
@@ -730,24 +805,49 @@ ULONGLONG SiguienteEspera(ULONGLONG espera) {
 }
 
 int Servicio(const std::wstring& dirAppCrudo) {
-  if (!Elevado()) return kSinElevacion;
-  // Una sola instancia. Los objetos con nombre se crean con dueño
-  // Administradores; si otro proceso ocupó el nombre antes, no se arranca.
+  if (!Elevado()) {
+    Registrar(L"Servicio sin elevación.");
+    return kSinElevacion;
+  }
+  // Los objetos con nombre van en el espacio privado; el handle queda
+  // abierto mientras corre el servicio.
+  EspacioPrivado espacio;
+  if (!espacio.Crear()) {
+    Registrar(ConError(L"No se pudo crear el espacio de nombres privado",
+                       ::GetLastError()));
+    return kErrorObjetos;
+  }
+  // Una sola instancia. Los objetos se crean con dueño Administradores; si
+  // otro ocupó el nombre antes, no se arranca.
   void* unico = nullptr;
   const Creacion cUnico =
       CrearObjetoProtegido(TipoObjeto::kMutex, kNombreMutexServicio, &unico);
-  if (cUnico == Creacion::kAjeno) return kObjetoAjeno;
+  if (cUnico == Creacion::kExistente) {
+    ::CloseHandle(unico);
+    Registrar(L"Ya hay otra instancia del servicio.");
+    return kBien;
+  }
   if (cUnico != Creacion::kNuevo) {
-    if (unico != nullptr) ::CloseHandle(unico);
-    return kBien;  // ya hay otra instancia (o no se pudo crear el mutex)
+    const DWORD error = ::GetLastError();
+    Registrar(ConError(cUnico == Creacion::kAjeno
+                           ? L"El mutex del servicio es de otro dueño"
+                           : L"No se pudo crear el mutex del servicio",
+                       error));
+    return cUnico == Creacion::kAjeno ? kObjetoAjeno : kErrorObjetos;
   }
   void* salir = nullptr;
   const Creacion cSalir =
       CrearObjetoProtegido(TipoObjeto::kEvento, kNombreEventoSalir, &salir);
   if (salir == nullptr) {
+    const DWORD error = ::GetLastError();
     ::CloseHandle(unico);
-    return cSalir == Creacion::kAjeno ? kObjetoAjeno : kBien;
+    Registrar(ConError(cSalir == Creacion::kAjeno
+                           ? L"El evento de salida es de otro dueño"
+                           : L"No se pudo crear el evento de salida",
+                       error));
+    return cSalir == Creacion::kAjeno ? kObjetoAjeno : kErrorObjetos;
   }
+  Registrar(L"Servicio iniciado.");
   const std::wstring dirApp = SinBarraFinal(dirAppCrudo);
   const std::wstring carpetaModulos = Carpeta(RutaExe());
   const Cpu cpu = DetectarCpu();
@@ -760,8 +860,10 @@ int Servicio(const std::wstring& dirAppCrudo) {
     // basta: hacen falta kFaltasParaQuitar sondeos seguidos.
     faltas = AppDesinstalada(dirApp) ? faltas + 1 : 0;
     if (faltas >= kFaltasParaQuitar) {
+      Registrar(L"La app ya no está instalada: el helper se quita solo.");
       ::CloseHandle(salir);
       ::CloseHandle(unico);
+      espacio.Cerrar();
       return Quitar(true);
     }
     if (!AppAbierta()) {
@@ -771,16 +873,24 @@ int Servicio(const std::wstring& dirAppCrudo) {
 
     Publicador publicador;
     const Creacion cSeccion = publicador.Crear();
-    if (cSeccion == Creacion::kAjeno) {
-      codigo = kObjetoAjeno;
+    if (cSeccion == Creacion::kAjeno || cSeccion == Creacion::kError) {
+      // Sin sección no hay dónde publicar: se sale con error (la tarea lo
+      // reinicia hasta 3 veces) en vez de sondear sin avisar.
+      Registrar(ConError(cSeccion == Creacion::kAjeno
+                             ? L"La sección es de otro dueño o tiene otra "
+                               L"cabecera"
+                             : L"No se pudo crear la sección",
+                         ::GetLastError()));
+      codigo = cSeccion == Creacion::kAjeno ? kObjetoAjeno : kErrorObjetos;
       break;
-    }
-    if (cSeccion == Creacion::kError) {
-      terminar = ::WaitForSingleObject(salir, kSondeoAppMs) == WAIT_OBJECT_0;
-      continue;
     }
     Lector lector;
     uint16_t estado = lector.Iniciar(cpu, carpetaModulos);
+    if (estado != kEstadoBien) {
+      Registrar(ConError(L"Lector sin iniciar: estado " +
+                             std::to_wstring(estado),
+                         lector.UltimoError()));
+    }
     ULONGLONG ultimoInicio = ::GetTickCount64();
     ULONGLONG espera = kReintentoMinMs;
     while (!terminar && AppAbierta()) {
@@ -812,6 +922,7 @@ int Servicio(const std::wstring& dirAppCrudo) {
   }
   ::CloseHandle(salir);
   ::CloseHandle(unico);
+  Registrar(L"Servicio terminado (código " + std::to_wstring(codigo) + L").");
   return codigo;
 }
 

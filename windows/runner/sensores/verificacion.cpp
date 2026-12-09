@@ -2,7 +2,9 @@
 
 #include <windows.h>
 #include <bcrypt.h>
+#include <psapi.h>
 
+#include <cstring>
 #include <cwchar>
 
 namespace sensores {
@@ -74,6 +76,53 @@ int LeerModuloVerificado(const std::wstring& ruta, const wchar_t* modulo,
   return LeerVerificado(ruta, *esperado, datos);
 }
 
+namespace {
+
+// Lee todo el archivo abierto en `h` desde el principio.
+bool LeerHandle(HANDLE h, std::vector<uint8_t>* datos) {
+  datos->clear();
+  LARGE_INTEGER tam{};
+  bool ok = ::GetFileSizeEx(h, &tam) != FALSE && tam.QuadPart > 0 &&
+            tam.QuadPart < kMaxArchivo;
+  if (ok) {
+    datos->resize(static_cast<size_t>(tam.QuadPart));
+    OVERLAPPED desde{};  // desplazamiento 0
+    DWORD leidos = 0;
+    ok = ::ReadFile(h, datos->data(), static_cast<DWORD>(datos->size()),
+                    &leidos, &desde) != FALSE &&
+         leidos == datos->size();
+  }
+  if (!ok) datos->clear();
+  return ok;
+}
+
+constexpr DWORD kAtributosQueTraban =
+    FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM;
+// Reintentos si el destino está en uso (p. ej., el servicio anterior todavía
+// no soltó el exe): 4 × 250 ms.
+constexpr int kReintentosEnUso = 4;
+constexpr DWORD kEsperaEnUsoMs = 250;
+
+// Escribe `datos` en un archivo nuevo (CREATE_NEW, sin compartir) y lo
+// vuelca a disco. Si falla, lo borra.
+bool EscribirNuevo(const std::wstring& ruta,
+                   const std::vector<uint8_t>& datos) {
+  HANDLE h = ::CreateFileW(ruta.c_str(), GENERIC_WRITE | DELETE, 0, nullptr,
+                           CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (h == INVALID_HANDLE_VALUE) return false;
+  DWORD escritos = 0;
+  const bool ok =
+      (datos.empty() ||
+       ::WriteFile(h, datos.data(), static_cast<DWORD>(datos.size()),
+                   &escritos, nullptr) != FALSE) &&
+      escritos == datos.size() && ::FlushFileBuffers(h) != FALSE;
+  ::CloseHandle(h);
+  if (!ok) ::DeleteFileW(ruta.c_str());
+  return ok;
+}
+
+}  // namespace
+
 bool LeerArchivo(const wchar_t* ruta, std::vector<uint8_t>* datos) {
   datos->clear();
   // Sólo FILE_SHARE_READ: falla si alguien lo tiene abierto para escribir o
@@ -81,48 +130,142 @@ bool LeerArchivo(const wchar_t* ruta, std::vector<uint8_t>* datos) {
   HANDLE h = ::CreateFileW(ruta, GENERIC_READ, FILE_SHARE_READ, nullptr,
                            OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
   if (h == INVALID_HANDLE_VALUE) return false;
-  LARGE_INTEGER tam{};
-  bool ok = ::GetFileSizeEx(h, &tam) != FALSE && tam.QuadPart > 0 &&
-            tam.QuadPart < kMaxArchivo;
-  if (ok) {
-    datos->resize(static_cast<size_t>(tam.QuadPart));
-    DWORD leidos = 0;
-    ok = ::ReadFile(h, datos->data(), static_cast<DWORD>(datos->size()),
-                    &leidos, nullptr) != FALSE &&
-         leidos == datos->size();
-  }
+  const bool ok = LeerHandle(h, datos);
   ::CloseHandle(h);
-  if (!ok) datos->clear();
   return ok;
 }
 
 bool EscribirArchivo(const std::wstring& ruta,
                      const std::vector<uint8_t>& datos) {
   if (datos.size() > MAXDWORD) return false;
-  // Si el servicio anterior tarda en soltar el exe, se reintenta un poco.
-  for (int intento = 0; intento < 20; ++intento) {
-    HANDLE h = ::CreateFileW(ruta.c_str(), GENERIC_WRITE, 0, nullptr,
-                             CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (h == INVALID_HANDLE_VALUE) {
-      const DWORD error = ::GetLastError();
-      if (error != ERROR_SHARING_VIOLATION && error != ERROR_ACCESS_DENIED &&
-          error != ERROR_USER_MAPPED_FILE) {
-        return false;
+  // Temporal en la misma carpeta (mismo volumen: el cambio de nombre es
+  // atómico). Si algo falla, el destino queda como estaba.
+  const std::wstring temporal =
+      ruta + L"." + std::to_wstring(::GetCurrentProcessId()) + L"." +
+      std::to_wstring(::GetTickCount64()) + L".tmp";
+  if (!EscribirNuevo(temporal, datos)) return false;
+  bool atributosQuitados = false;
+  bool ok = false;
+  for (int intento = 0; intento <= kReintentosEnUso && !ok; ++intento) {
+    ok = ::MoveFileExW(temporal.c_str(), ruta.c_str(),
+                       MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) !=
+         FALSE;
+    if (ok) break;
+    const DWORD error = ::GetLastError();
+    if (error == ERROR_ACCESS_DENIED && !atributosQuitados) {
+      // Un destino de sólo lectura, oculto o de sistema no se reemplaza: se
+      // le quitan los atributos una vez y se reintenta en el acto.
+      const DWORD atributos = ::GetFileAttributesW(ruta.c_str());
+      if (atributos != INVALID_FILE_ATTRIBUTES &&
+          (atributos & FILE_ATTRIBUTE_DIRECTORY) == 0 &&
+          (atributos & kAtributosQueTraban) != 0) {
+        atributosQuitados = true;
+        if (::SetFileAttributesW(ruta.c_str(), FILE_ATTRIBUTE_NORMAL)) {
+          --intento;  // no cuenta como reintento por uso
+          continue;
+        }
       }
-      ::Sleep(250);
-      continue;
     }
-    DWORD escritos = 0;
-    const bool ok =
-        (datos.empty() ||
-         ::WriteFile(h, datos.data(), static_cast<DWORD>(datos.size()),
-                     &escritos, nullptr) != FALSE) &&
-        escritos == datos.size() && ::FlushFileBuffers(h) != FALSE;
-    ::CloseHandle(h);
-    if (!ok) ::DeleteFileW(ruta.c_str());
-    return ok;
+    if (error != ERROR_SHARING_VIOLATION && error != ERROR_ACCESS_DENIED &&
+        error != ERROR_USER_MAPPED_FILE) {
+      break;
+    }
+    if (intento < kReintentosEnUso) ::Sleep(kEsperaEnUsoMs);
   }
-  return false;
+  if (!ok) {
+    const DWORD error = ::GetLastError();
+    ::DeleteFileW(temporal.c_str());
+    ::SetLastError(error);
+  }
+  return ok;
+}
+
+bool IdentidadArchivo::operator==(const IdentidadArchivo& otra) const {
+  if (volumen != otra.volumen) return false;
+  for (size_t i = 0; i < sizeof(id); ++i) {
+    if (id[i] != otra.id[i]) return false;
+  }
+  return true;
+}
+
+bool Identidad(void* handle, IdentidadArchivo* salida) {
+  *salida = IdentidadArchivo();
+  if (handle == nullptr || handle == INVALID_HANDLE_VALUE) return false;
+  FILE_ID_INFO info{};
+  if (::GetFileInformationByHandleEx(static_cast<HANDLE>(handle), FileIdInfo,
+                                     &info, sizeof(info))) {
+    salida->volumen = info.VolumeSerialNumber;
+    static_assert(sizeof(info.FileId.Identifier) == sizeof(salida->id),
+                  "FILE_ID_128");
+    std::memcpy(salida->id, info.FileId.Identifier, sizeof(salida->id));
+    return true;
+  }
+  // Sistemas de archivos sin FileIdInfo (FAT): índice de 64 bits.
+  BY_HANDLE_FILE_INFORMATION basica{};
+  if (!::GetFileInformationByHandle(static_cast<HANDLE>(handle), &basica)) {
+    return false;
+  }
+  salida->volumen = basica.dwVolumeSerialNumber;
+  const uint64_t indice =
+      (static_cast<uint64_t>(basica.nFileIndexHigh) << 32) |
+      basica.nFileIndexLow;
+  std::memcpy(salida->id, &indice, sizeof(indice));
+  return true;
+}
+
+void* AbrirArchivoDeVista(const void* direccion) {
+  if (direccion == nullptr) return INVALID_HANDLE_VALUE;
+  // Nombre del administrador de objetos del archivo de la sección
+  // (\Device\HarddiskVolumeN\...). Lo da el objeto archivo, no la ruta con
+  // la que se lanzó el proceso, así que sigue al archivo si lo renombran.
+  std::vector<wchar_t> nombre(1024);
+  for (;;) {
+    const DWORD n = ::GetMappedFileNameW(
+        ::GetCurrentProcess(), const_cast<void*>(direccion), nombre.data(),
+        static_cast<DWORD>(nombre.size()));
+    if (n == 0) return INVALID_HANDLE_VALUE;
+    if (n < nombre.size() - 1) {
+      nombre.resize(n);
+      break;
+    }
+    if (nombre.size() >= 32768) return INVALID_HANDLE_VALUE;
+    nombre.resize(nombre.size() * 2);
+  }
+  const std::wstring ruta =
+      L"\\\\?\\GLOBALROOT" + std::wstring(nombre.begin(), nombre.end());
+  return ::CreateFileW(ruta.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                       OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+}
+
+int LeerArchivoDeVista(const void* direccion, const std::wstring& ruta,
+                       std::vector<uint8_t>* datos) {
+  datos->clear();
+  HANDLE imagen = static_cast<HANDLE>(AbrirArchivoDeVista(direccion));
+  if (imagen == INVALID_HANDLE_VALUE) return kCodigoErrorCopia;
+  // La ruta se abre sólo para saber qué archivo es (sin leerla).
+  HANDLE porRuta = ::CreateFileW(
+      ruta.c_str(), FILE_READ_ATTRIBUTES,
+      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+      OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+  int codigo = kCodigoErrorCopia;
+  if (porRuta != INVALID_HANDLE_VALUE) {
+    IdentidadArchivo deImagen;
+    IdentidadArchivo deRuta;
+    if (Identidad(imagen, &deImagen) && Identidad(porRuta, &deRuta)) {
+      if (deImagen != deRuta) {
+        codigo = kCodigoModuloInvalido;
+      } else if (LeerHandle(imagen, datos)) {
+        codigo = 0;
+      }
+    }
+    ::CloseHandle(porRuta);
+  } else if (::GetLastError() == ERROR_FILE_NOT_FOUND) {
+    // La ruta ya no existe (la movieron): tampoco es la imagen.
+    codigo = kCodigoModuloInvalido;
+  }
+  ::CloseHandle(imagen);
+  if (codigo != 0) datos->clear();
+  return codigo;
 }
 
 }  // namespace sensores

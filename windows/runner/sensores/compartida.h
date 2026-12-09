@@ -12,20 +12,74 @@
 
 namespace sensores {
 
-constexpr wchar_t kNombreSeccion[] = L"Local\\MonitorDelSistema.Sensores";
-constexpr wchar_t kNombreEventoSalir[] =
-    L"Local\\MonitorDelSistema.Sensores.Salir";
-constexpr wchar_t kNombreMutexServicio[] =
-    L"Local\\MonitorDelSistema.Sensores.Servicio";
+// Los tres objetos con nombre del helper (sección, evento de salida y mutex
+// del servicio) viven en un espacio de nombres privado y no en
+// \Sessions\N\BaseNamedObjects, donde un proceso del usuario podría ocupar el
+// nombre o redirigirlo con un enlace simbólico del administrador de objetos.
+//
+// Límite (boundary descriptor): nombre kBordeEspacio + el SID de
+// BUILTIN\Administradores (S-1-5-32-544). Para crear el espacio, el token
+// tiene que tener ese SID habilitado (administrador elevado); un token
+// filtrado por UAC lo tiene «sólo para denegar» y recibe ERROR_ACCESS_DENIED
+// (comprobado en esta máquina). Para abrirlo no se mira el límite, sólo la
+// DACL del espacio (kSddlEspacio), que deja a los usuarios interactivos
+// recorrerlo y consultarlo, pero no crear objetos adentro. El límite tiene
+// que coincidir entero (nombre y SID) para abrir el espacio.
+//
+// Secuencia del lector (la app, integridad media, sin elevar):
+//   b = CreateBoundaryDescriptorW(kBordeEspacio, 0);
+//   AddSIDToBoundaryDescriptor(&b, <SID de WinBuiltinAdministratorsSid>);
+//   ns = OpenPrivateNamespaceW(b, kAliasEspacio);   // nullptr: sin helper
+//   s = OpenFileMappingW(FILE_MAP_READ | READ_CONTROL, FALSE, kNombreSeccion);
+//   ... control de dueño, MapViewOfFile, seqlock, magia/versión ...
+//   ClosePrivateNamespace(ns, 0); DeleteBoundaryDescriptor(b);
+// Si OpenPrivateNamespaceW falla, el nombre NO se usa: sin el espacio abierto,
+// «MonitorDelSistema\Sensores» se resolvería en BaseNamedObjects, donde
+// cualquiera puede crear un directorio con ese nombre.
+constexpr wchar_t kBordeEspacio[] = L"MonitorDelSistema";
+constexpr wchar_t kAliasEspacio[] = L"MonitorDelSistema";
+constexpr wchar_t kNombreSeccion[] = L"MonitorDelSistema\\Sensores";
+constexpr wchar_t kNombreEventoSalir[] = L"MonitorDelSistema\\Salir";
+constexpr wchar_t kNombreMutexServicio[] = L"MonitorDelSistema\\Servicio";
 constexpr uint32_t kTamSeccion = 4096;
-// SDDL de los tres objetos con nombre del helper (sección, evento de salida y
-// mutex del servicio): dueño Administradores (O:BA, que el token elevado puede
-// poner y uno de usuario no), todo para SYSTEM y Administradores, lectura para
-// usuarios interactivos y etiqueta de integridad media con «no escribir hacia
-// arriba».
+// SDDL del espacio: dueño Administradores, todo para SYSTEM y
+// Administradores, y para los usuarios interactivos sólo DIRECTORY_QUERY |
+// DIRECTORY_TRAVERSE (0x3). Sin ese permiso, OpenPrivateNamespaceW da
+// ERROR_ACCESS_DENIED (comprobado); sin DIRECTORY_CREATE_OBJECT no pueden
+// crear ni ocupar nombres adentro.
+constexpr wchar_t kSddlEspacio[] =
+    L"O:BAD:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x3;;;IU)S:(ML;;NW;;;ME)";
+// SDDL de los tres objetos: dueño Administradores (O:BA, que el token elevado
+// puede poner y uno de usuario no), todo para SYSTEM y Administradores,
+// lectura para usuarios interactivos y etiqueta de integridad media con «no
+// escribir hacia arriba».
 constexpr wchar_t kSddlObjetos[] =
     L"O:BAD:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GR;;;IU)S:(ML;;NW;;;ME)";
-constexpr const wchar_t* kSddlSeccion = kSddlObjetos;
+
+// Handle del espacio de nombres privado. El proceso lo tiene que tener
+// abierto mientras usa los nombres de arriba (el alias es por proceso).
+class EspacioPrivado {
+ public:
+  EspacioPrivado() = default;
+  ~EspacioPrivado();
+  EspacioPrivado(const EspacioPrivado&) = delete;
+  EspacioPrivado& operator=(const EspacioPrivado&) = delete;
+
+  // Helper elevado: crea el espacio con kSddlEspacio; si ya existe (lo tiene
+  // abierto la app, o lo creó otra instancia; en los dos casos, alguien con
+  // el SID de Administradores habilitado), lo abre. false si falla
+  // (GetLastError tiene el motivo; ERROR_ACCESS_DENIED sin elevación).
+  bool Crear();
+  // Lector: sólo abre. false si no existe o no se puede abrir.
+  bool Abrir();
+  void Cerrar();
+  bool Abierto() const { return espacio_ != nullptr; }
+
+ private:
+  bool PrepararLimite();
+  void* limite_ = nullptr;   // HANDLE del boundary descriptor
+  void* espacio_ = nullptr;  // HANDLE del espacio
+};
 
 // Defensa contra la ocupación de nombres: un proceso sin privilegios podría
 // crear antes un objeto con el mismo nombre (y su propia DACL). Sólo se
@@ -135,8 +189,14 @@ class Publicador {
   SensoresCompartidos* vista_ = nullptr;
 };
 
-// Lector (para --diagnostico; la app hace lo mismo desde Dart). Abre con
-// FILE_MAP_READ | READ_CONTROL y descarta la sección si el dueño no es
+// Cabecera aceptable para reusar una sección que ya existía: en ceros (recién
+// creada) o con kMagia y kVersion. Cualquier otra cosa es de otro programa y
+// no se toca.
+bool CabeceraAceptable(const SensoresCompartidos& cabecera);
+
+// Lector (para --diagnostico; la app hace lo mismo desde Dart). Abre el
+// espacio privado (si no puede, false sin usar ningún nombre), abre la
+// sección con FILE_MAP_READ | READ_CONTROL y la descarta si el dueño no es
 // confiable. false si no existe, es ajena o no se pudo leer una copia
 // consistente.
 bool LeerCompartida(SensoresCompartidos* salida);

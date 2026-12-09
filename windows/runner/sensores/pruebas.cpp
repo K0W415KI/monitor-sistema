@@ -199,6 +199,153 @@ int main() {
     ::CloseHandle(ocupante);
   }
 
+  // EscribirArchivo: temporal + MoveFileExW, sin dejar restos; un destino
+  // oculto, de sistema y de sólo lectura se reemplaza sin esperar 5 s.
+  {
+    wchar_t base[MAX_PATH];
+    ::GetTempPathW(MAX_PATH, base);
+    const std::wstring carpeta =
+        std::wstring(base) + L"mds-escribir-" +
+        std::to_wstring(::GetCurrentProcessId());
+    ::CreateDirectoryW(carpeta.c_str(), nullptr);
+    const std::wstring destino = carpeta + L"\\destino.bin";
+    VERIFICAR(EscribirArchivo(destino, {'a', 'b', 'c'}));
+    VERIFICAR(::SetFileAttributesW(destino.c_str(),
+                                   FILE_ATTRIBUTE_HIDDEN |
+                                       FILE_ATTRIBUTE_SYSTEM |
+                                       FILE_ATTRIBUTE_READONLY));
+    const ULONGLONG inicio = ::GetTickCount64();
+    VERIFICAR(EscribirArchivo(destino, {'n', 'u', 'e', 'v', 'o'}));
+    VERIFICAR(::GetTickCount64() - inicio < 1500);
+    std::vector<uint8_t> datos;
+    VERIFICAR(LeerArchivo(destino.c_str(), &datos) && datos.size() == 5 &&
+              datos[0] == 'n');
+    // En la carpeta sólo queda el destino (ningún temporal).
+    int archivos = 0;
+    WIN32_FIND_DATAW encontrado;
+    HANDLE busqueda =
+        ::FindFirstFileW((carpeta + L"\\*").c_str(), &encontrado);
+    if (busqueda != INVALID_HANDLE_VALUE) {
+      do {
+        if ((encontrado.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0) {
+          ++archivos;
+        }
+      } while (::FindNextFileW(busqueda, &encontrado));
+      ::FindClose(busqueda);
+    }
+    VERIFICAR(archivos == 1);
+    // Carpeta inexistente: falla sin esperar.
+    const ULONGLONG inicio2 = ::GetTickCount64();
+    VERIFICAR(!EscribirArchivo(carpeta + L"\\no\\existe.bin", {'x'}));
+    VERIFICAR(::GetTickCount64() - inicio2 < 1500);
+    ::SetFileAttributesW(destino.c_str(), FILE_ATTRIBUTE_NORMAL);
+    ::DeleteFileW(destino.c_str());
+    ::RemoveDirectoryW(carpeta.c_str());
+  }
+
+  // Identidad de archivos: el mismo archivo abierto dos veces es el mismo;
+  // dos archivos distintos, no.
+  {
+    const std::wstring a = ArchivoTemporal({'a'});
+    const std::wstring b = ArchivoTemporal({'b'});
+    HANDLE ha1 = ::CreateFileW(a.c_str(), FILE_READ_ATTRIBUTES,
+                               FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                               OPEN_EXISTING, 0, nullptr);
+    HANDLE ha2 = ::CreateFileW(a.c_str(), FILE_READ_ATTRIBUTES,
+                               FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                               OPEN_EXISTING, 0, nullptr);
+    HANDLE hb = ::CreateFileW(b.c_str(), FILE_READ_ATTRIBUTES,
+                              FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                              OPEN_EXISTING, 0, nullptr);
+    IdentidadArchivo ia1, ia2, ib;
+    VERIFICAR(Identidad(ha1, &ia1) && Identidad(ha2, &ia2) &&
+              Identidad(hb, &ib));
+    VERIFICAR(ia1 == ia2);
+    VERIFICAR(ia1 != ib);
+    ::CloseHandle(ha1);
+    ::CloseHandle(ha2);
+    ::CloseHandle(hb);
+    ::DeleteFileW(a.c_str());
+    ::DeleteFileW(b.c_str());
+  }
+
+  // LeerArchivoDeVista: se leen los bytes del archivo que respalda la vista;
+  // si en la ruta pusieron otro archivo (renombrar el original y crear uno
+  // nuevo con el mismo nombre, como se puede hacer con un exe en ejecución),
+  // se rechaza con 11.
+  {
+    const std::wstring original = ArchivoTemporal({'u', 'n', 'o'});
+    HANDLE archivo = ::CreateFileW(original.c_str(), GENERIC_READ,
+                                   FILE_SHARE_READ | FILE_SHARE_DELETE,
+                                   nullptr, OPEN_EXISTING, 0, nullptr);
+    HANDLE seccion = ::CreateFileMappingW(archivo, nullptr, PAGE_READONLY, 0,
+                                          0, nullptr);
+    const void* vista = seccion != nullptr
+                            ? ::MapViewOfFile(seccion, FILE_MAP_READ, 0, 0, 0)
+                            : nullptr;
+    ::CloseHandle(seccion);
+    ::CloseHandle(archivo);
+    VERIFICAR(vista != nullptr);
+    std::vector<uint8_t> datos;
+    VERIFICAR(LeerArchivoDeVista(vista, original, &datos) == 0);
+    VERIFICAR(datos.size() == 3 && datos[0] == 'u');
+    const std::wstring movido = original + L".movido";
+    VERIFICAR(::MoveFileExW(original.c_str(), movido.c_str(), 0));
+    HANDLE nuevo = ::CreateFileW(original.c_str(), GENERIC_WRITE, 0, nullptr,
+                                 CREATE_NEW, 0, nullptr);
+    DWORD escritos = 0;
+    ::WriteFile(nuevo, "dos", 3, &escritos, nullptr);
+    ::CloseHandle(nuevo);
+    VERIFICAR(LeerArchivoDeVista(vista, original, &datos) == 11);
+    VERIFICAR(datos.empty());
+    VERIFICAR(LeerArchivoDeVista(vista, movido, &datos) == 0);
+    VERIFICAR(datos.size() == 3 && datos[0] == 'u');
+    VERIFICAR(LeerArchivoDeVista(nullptr, movido, &datos) == 13);
+    ::UnmapViewOfFile(vista);
+    ::DeleteFileW(original.c_str());
+    ::DeleteFileW(movido.c_str());
+  }
+  // La imagen propia en ejecución: es el archivo de GetModuleFileNameW.
+  {
+    wchar_t propio[MAX_PATH];
+    ::GetModuleFileNameW(nullptr, propio, MAX_PATH);
+    std::vector<uint8_t> datos;
+    VERIFICAR(LeerArchivoDeVista(::GetModuleHandleW(nullptr), propio,
+                                 &datos) == 0);
+    VERIFICAR(datos.size() > 2 && datos[0] == 'M' && datos[1] == 'Z');
+  }
+
+  // Cabecera de una sección que ya existía: en ceros o con magia/versión.
+  {
+    SensoresCompartidos c{};
+    VERIFICAR(CabeceraAceptable(c));
+    c.magia = kMagia;
+    c.version = kVersion;
+    VERIFICAR(CabeceraAceptable(c));
+    c.version = kVersion + 1;
+    VERIFICAR(!CabeceraAceptable(c));
+    c.magia = 0x41414141;
+    c.version = kVersion;
+    VERIFICAR(!CabeceraAceptable(c));
+    SensoresCompartidos solo{};
+    solo.version = kVersion;  // sin magia
+    VERIFICAR(!CabeceraAceptable(solo));
+  }
+
+  // Espacio de nombres privado: sin elevar (Administradores «sólo para
+  // denegar») no se puede crear, así que nadie del usuario lo ocupa antes.
+  if (!EsAdministradorElevado()) {
+    EspacioPrivado espacio;
+    VERIFICAR(!espacio.Crear());
+    VERIFICAR(::GetLastError() == ERROR_ACCESS_DENIED);
+    VERIFICAR(!espacio.Abierto());
+    // Sin el helper corriendo, tampoco existe para abrir, y el lector no
+    // encuentra nada.
+    VERIFICAR(!espacio.Abrir());
+    SensoresCompartidos copia{};
+    VERIFICAR(!LeerCompartida(&copia));
+  }
+
   // Contrato de la memoria compartida (160: ver compartida.h).
   volatile size_t tam = sizeof(SensoresCompartidos);  // evita C4127
   VERIFICAR(tam == 160);

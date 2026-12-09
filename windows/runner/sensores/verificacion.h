@@ -60,10 +60,48 @@ int LeerModuloVerificado(const std::wstring& ruta, const wchar_t* modulo,
 // no existe o falla la lectura.
 bool LeerArchivo(const wchar_t* ruta, std::vector<uint8_t>* datos);
 
-// Escribe `datos` en `ruta` (lo crea o lo reemplaza) sin compartir el
-// archivo mientras escribe. Reintenta un poco si está en uso. false si falla.
+// Escribe `datos` en `ruta` (lo crea o lo reemplaza) sin dejar nunca un
+// archivo a medias: escribe un temporal en la misma carpeta, sin compartir,
+// y lo pone en su lugar con MoveFileExW(MOVEFILE_REPLACE_EXISTING). Si el
+// destino es de sólo lectura, oculto o de sistema, le quita los atributos
+// una vez y reintenta. Si está en uso, reintenta poco (hasta ~1 s). false si
+// falla (el temporal se borra y el destino queda como estaba).
 bool EscribirArchivo(const std::wstring& ruta,
                      const std::vector<uint8_t>& datos);
+
+// Código de salida de --instalar cuando no se puede leer o escribir un
+// archivo (el mismo valor que kErrorCopia de main.cpp).
+constexpr int kCodigoErrorCopia = 13;
+
+// Identidad de un archivo: volumen + id de archivo (FileIdInfo; si el sistema
+// de archivos no lo da, el índice de BY_HANDLE_FILE_INFORMATION).
+struct IdentidadArchivo {
+  uint64_t volumen = 0;
+  uint8_t id[16] = {};
+  bool operator==(const IdentidadArchivo& otra) const;
+  bool operator!=(const IdentidadArchivo& otra) const {
+    return !(*this == otra);
+  }
+};
+
+// Identidad del archivo abierto en `handle` (HANDLE; hace falta
+// FILE_READ_ATTRIBUTES). false si no se puede obtener.
+bool Identidad(void* handle, IdentidadArchivo* salida);
+
+// Abre, por el nombre del administrador de objetos (GetMappedFileNameW +
+// \\?\GLOBALROOT), el archivo que respalda la vista mapeada en `direccion`
+// (p. ej., GetModuleHandleW(nullptr) para la imagen propia). Ese nombre sigue
+// al archivo aunque lo renombren. GENERIC_READ con FILE_SHARE_READ como único
+// modo compartido. INVALID_HANDLE_VALUE si falla.
+void* AbrirArchivoDeVista(const void* direccion);
+
+// Lee los bytes del archivo que respalda la vista en `direccion` y comprueba
+// que `ruta` sea ese mismo archivo (misma identidad). 0 y los bytes en
+// `datos` si coincide; kCodigoModuloInvalido si `ruta` es otro archivo (lo
+// cambiaron después de arrancar); kCodigoErrorCopia si no se puede abrir o
+// leer. Así copia --instalar su propia imagen.
+int LeerArchivoDeVista(const void* direccion, const std::wstring& ruta,
+                       std::vector<uint8_t>* datos);
 
 }  // namespace sensores
 

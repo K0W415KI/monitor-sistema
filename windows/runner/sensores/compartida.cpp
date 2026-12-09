@@ -51,6 +51,80 @@ Creacion CrearConDueno(CrearFn crear, HANDLE* salida) {
 
 }  // namespace
 
+EspacioPrivado::~EspacioPrivado() { Cerrar(); }
+
+bool EspacioPrivado::PrepararLimite() {
+  if (limite_ != nullptr) return true;
+  HANDLE limite = ::CreateBoundaryDescriptorW(kBordeEspacio, 0);
+  if (limite == nullptr) return false;
+  BYTE sid[SECURITY_MAX_SID_SIZE];
+  DWORD tam = sizeof(sid);
+  if (!::CreateWellKnownSid(WinBuiltinAdministratorsSid, nullptr, sid, &tam) ||
+      !::AddSIDToBoundaryDescriptor(&limite, sid)) {
+    const DWORD error = ::GetLastError();
+    ::DeleteBoundaryDescriptor(limite);
+    ::SetLastError(error);
+    return false;
+  }
+  limite_ = limite;
+  return true;
+}
+
+bool EspacioPrivado::Crear() {
+  if (espacio_ != nullptr) return true;
+  if (!PrepararLimite()) return false;
+  PSECURITY_DESCRIPTOR descriptor = nullptr;
+  if (!::ConvertStringSecurityDescriptorToSecurityDescriptorW(
+          kSddlEspacio, SDDL_REVISION_1, &descriptor, nullptr)) {
+    return false;
+  }
+  SECURITY_ATTRIBUTES atributos{sizeof(atributos), descriptor, FALSE};
+  HANDLE espacio = ::CreatePrivateNamespaceW(&atributos, limite_,
+                                             kAliasEspacio);
+  DWORD error = ::GetLastError();
+  ::LocalFree(descriptor);
+  if (espacio == nullptr && error == ERROR_ALREADY_EXISTS) {
+    // Ya existe con este mismo límite: lo creó alguien con el SID de
+    // Administradores habilitado (la app lo mantiene abierto, o es otra
+    // instancia del helper).
+    espacio = ::OpenPrivateNamespaceW(limite_, kAliasEspacio);
+    error = ::GetLastError();
+  }
+  if (espacio == nullptr) {
+    ::SetLastError(error);
+    return false;
+  }
+  espacio_ = espacio;
+  return true;
+}
+
+bool EspacioPrivado::Abrir() {
+  if (espacio_ != nullptr) return true;
+  if (!PrepararLimite()) return false;
+  HANDLE espacio = ::OpenPrivateNamespaceW(limite_, kAliasEspacio);
+  if (espacio == nullptr) return false;
+  espacio_ = espacio;
+  return true;
+}
+
+void EspacioPrivado::Cerrar() {
+  if (espacio_ != nullptr) {
+    ::ClosePrivateNamespace(static_cast<HANDLE>(espacio_), 0);
+    espacio_ = nullptr;
+  }
+  if (limite_ != nullptr) {
+    ::DeleteBoundaryDescriptor(static_cast<HANDLE>(limite_));
+    limite_ = nullptr;
+  }
+}
+
+bool CabeceraAceptable(const SensoresCompartidos& cabecera) {
+  const bool enCeros = cabecera.magia == 0 && cabecera.version == 0;
+  const bool nuestra =
+      cabecera.magia == kMagia && cabecera.version == kVersion;
+  return enCeros || nuestra;
+}
+
 bool SidConfiable(const void* sid) {
   if (sid == nullptr) return false;
   PSID p = const_cast<PSID>(sid);
@@ -108,6 +182,15 @@ Creacion Publicador::Crear() {
     ::SetLastError(e);
     return Creacion::kError;
   }
+  if (r == Creacion::kExistente &&
+      !CabeceraAceptable(*static_cast<const SensoresCompartidos*>(vista))) {
+    // Existe, es de un dueño confiable, pero no tiene nuestra cabecera: no
+    // se escribe encima.
+    ::UnmapViewOfFile(vista);
+    ::CloseHandle(seccion);
+    ::SetLastError(ERROR_ALREADY_EXISTS);
+    return Creacion::kAjeno;
+  }
   seccion_ = seccion;
   vista_ = static_cast<SensoresCompartidos*>(vista);
   // Si la sección ya existía (otra instancia que se cayó a mitad de una
@@ -150,6 +233,10 @@ void Publicador::Cerrar() {
 }
 
 bool LeerCompartida(SensoresCompartidos* salida) {
+  // Sin el espacio privado abierto no se usa el nombre (se resolvería en
+  // BaseNamedObjects).
+  EspacioPrivado espacio;
+  if (!espacio.Abrir()) return false;
   // READ_CONTROL para leer el dueño: una sección ajena no se lee.
   HANDLE seccion =
       ::OpenFileMappingW(FILE_MAP_READ | READ_CONTROL, FALSE, kNombreSeccion);
@@ -171,7 +258,8 @@ bool LeerCompartida(SensoresCompartidos* salida) {
       ::MemoryBarrier();
       std::memcpy(salida, vista, sizeof(SensoresCompartidos));
       ::MemoryBarrier();
-      ok = *Secuencia(vista) == antes && salida->magia == kMagia;
+      ok = *Secuencia(vista) == antes && salida->magia == kMagia &&
+           salida->version == kVersion;
     }
     ::UnmapViewOfFile(vista);
   }
