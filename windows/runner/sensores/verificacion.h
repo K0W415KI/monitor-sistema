@@ -100,8 +100,27 @@ void* AbrirArchivoDeVista(const void* direccion);
 // `datos` si coincide; kCodigoModuloInvalido si `ruta` es otro archivo (lo
 // cambiaron después de arrancar); kCodigoErrorCopia si no se puede abrir o
 // leer. Así copia --instalar su propia imagen.
+// Antes de leer, comprueba que el handle abierto por nombre sea de verdad el
+// archivo de la vista (MismoArchivoMapeado): si no, kCodigoModuloInvalido.
 int LeerArchivoDeVista(const void* direccion, const std::wstring& ruta,
                        std::vector<uint8_t>* datos);
+
+// 1 si `archivo` (HANDLE con GENERIC_READ) es el archivo que respalda la
+// vista mapeada en `vista`. Si `vista` es de imagen (el exe propio), mapea
+// el handle y compara con NtAreMappedFilesTheSame, que mira el archivo del
+// kernel y no nombres. Si es de datos (esa función sólo acepta una imagen
+// como primer argumento), compara sin distinguir mayúsculas
+// GetMappedFileNameW de la vista con GetFinalPathNameByHandleW(FILE_NAME_OPENED
+// | VOLUME_NAME_NT)
+// del handle. 0 si son archivos distintos; -1 si no se pudo comparar.
+int MismoArchivoMapeado(const void* vista, void* archivo);
+
+// LeerArchivoDeVista con el handle `imagenAbierta` ya abierto (no lo cierra).
+// Separado para probar el caso de la carrera: un handle de otro archivo con
+// la misma ruta da kCodigoModuloInvalido.
+int LeerArchivoAbiertoDeVista(const void* direccion, void* imagenAbierta,
+                              const std::wstring& ruta,
+                              std::vector<uint8_t>* datos);
 
 }  // namespace sensores
 

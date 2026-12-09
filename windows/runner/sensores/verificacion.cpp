@@ -213,35 +213,98 @@ bool Identidad(void* handle, IdentidadArchivo* salida) {
   return true;
 }
 
-void* AbrirArchivoDeVista(const void* direccion) {
-  if (direccion == nullptr) return INVALID_HANDLE_VALUE;
-  // Nombre del administrador de objetos del archivo de la sección
-  // (\Device\HarddiskVolumeN\...). Lo da el objeto archivo, no la ruta con
-  // la que se lanzó el proceso, así que sigue al archivo si lo renombran.
+namespace {
+
+// Nombre del administrador de objetos del archivo de la sección
+// (\Device\HarddiskVolumeN\...). Lo da el objeto archivo, no la ruta con la
+// que se lanzó el proceso, así que sigue al archivo si lo renombran. Vacío
+// si falla.
+std::wstring NombreDeVista(const void* direccion) {
+  if (direccion == nullptr) return std::wstring();
   std::vector<wchar_t> nombre(1024);
   for (;;) {
     const DWORD n = ::GetMappedFileNameW(
         ::GetCurrentProcess(), const_cast<void*>(direccion), nombre.data(),
         static_cast<DWORD>(nombre.size()));
-    if (n == 0) return INVALID_HANDLE_VALUE;
-    if (n < nombre.size() - 1) {
-      nombre.resize(n);
-      break;
-    }
-    if (nombre.size() >= 32768) return INVALID_HANDLE_VALUE;
+    if (n == 0) return std::wstring();
+    if (n < nombre.size() - 1) return std::wstring(nombre.data(), n);
+    if (nombre.size() >= 32768) return std::wstring();
     nombre.resize(nombre.size() * 2);
   }
-  const std::wstring ruta =
-      L"\\\\?\\GLOBALROOT" + std::wstring(nombre.begin(), nombre.end());
+}
+
+}  // namespace
+
+void* AbrirArchivoDeVista(const void* direccion) {
+  const std::wstring nombre = NombreDeVista(direccion);
+  if (nombre.empty()) return INVALID_HANDLE_VALUE;
+  const std::wstring ruta = L"\\\\?\\GLOBALROOT" + nombre;
   return ::CreateFileW(ruta.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
                        OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
 }
 
-int LeerArchivoDeVista(const void* direccion, const std::wstring& ruta,
-                       std::vector<uint8_t>* datos) {
+int MismoArchivoMapeado(const void* vista, void* archivo) {
+  using NtAreMappedFilesTheSameFn = LONG(NTAPI*)(PVOID, PVOID);
+  // ntdll siempre está cargada (no hay búsqueda de DLL).
+  HMODULE ntdll = ::GetModuleHandleW(L"ntdll.dll");
+  auto comparar =
+      ntdll == nullptr
+          ? nullptr
+          : reinterpret_cast<NtAreMappedFilesTheSameFn>(
+                ::GetProcAddress(ntdll, "NtAreMappedFilesTheSame"));
+  if (vista == nullptr || comparar == nullptr || archivo == nullptr ||
+      archivo == INVALID_HANDLE_VALUE) {
+    return -1;
+  }
+  HANDLE seccion = ::CreateFileMappingW(static_cast<HANDLE>(archivo), nullptr,
+                                        PAGE_READONLY, 0, 0, nullptr);
+  if (seccion == nullptr) return -1;
+  void* otra = ::MapViewOfFile(seccion, FILE_MAP_READ, 0, 0, 0);
+  ::CloseHandle(seccion);
+  if (otra == nullptr) return -1;
+  MEMORY_BASIC_INFORMATION memoria{};
+  const bool esImagen =
+      ::VirtualQuery(vista, &memoria, sizeof(memoria)) != 0 &&
+      memoria.Type == MEM_IMAGE;
+  if (esImagen) {
+    // El primer argumento tiene que ser una vista de imagen (SEC_IMAGE), como
+    // la del exe propio: STATUS_SUCCESS (0) si es el mismo archivo y
+    // STATUS_NOT_SAME_DEVICE si no (comprobado: con una vista de datos como
+    // primer argumento siempre da STATUS_NOT_SAME_DEVICE).
+    const LONG estado = comparar(const_cast<void*>(vista), otra);
+    ::UnmapViewOfFile(otra);
+    return estado == 0 ? 1 : 0;
+  }
+  ::UnmapViewOfFile(otra);
+  // Vista de datos: se comparan los nombres del administrador de objetos
+  // (\Device\HarddiskVolumeN\...) de la vista y del handle.
+  const std::wstring deVista = NombreDeVista(vista);
+  std::vector<wchar_t> final_(32768);
+  const DWORD n = ::GetFinalPathNameByHandleW(
+      static_cast<HANDLE>(archivo), final_.data(),
+      static_cast<DWORD>(final_.size()), FILE_NAME_OPENED | VOLUME_NAME_NT);
+  if (deVista.empty() || n == 0 || n >= final_.size()) return -1;
+  return ::CompareStringOrdinal(deVista.c_str(), -1, final_.data(),
+                                static_cast<int>(n), TRUE) == CSTR_EQUAL
+             ? 1
+             : 0;
+}
+
+int LeerArchivoAbiertoDeVista(const void* direccion, void* imagenAbierta,
+                              const std::wstring& ruta,
+                              std::vector<uint8_t>* datos) {
   datos->clear();
-  HANDLE imagen = static_cast<HANDLE>(AbrirArchivoDeVista(direccion));
-  if (imagen == INVALID_HANDLE_VALUE) return kCodigoErrorCopia;
+  HANDLE imagen = static_cast<HANDLE>(imagenAbierta);
+  if (imagen == nullptr || imagen == INVALID_HANDLE_VALUE) {
+    return kCodigoErrorCopia;
+  }
+  // El handle se abrió por nombre, y un cambio de nombre en el medio (entre
+  // GetMappedFileNameW y CreateFileW) podría haber dejado otro archivo con
+  // ese nombre. Como el handle no comparte el borrado, ese archivo ya no se
+  // puede mover; se comprueba que sea el que respalda la vista.
+  const int mismo = MismoArchivoMapeado(direccion, imagen);
+  if (mismo == 0) return kCodigoModuloInvalido;
+  if (mismo < 0) return kCodigoErrorCopia;
   // La ruta se abre sólo para saber qué archivo es (sin leerla).
   HANDLE porRuta = ::CreateFileW(
       ruta.c_str(), FILE_READ_ATTRIBUTES,
@@ -263,8 +326,17 @@ int LeerArchivoDeVista(const void* direccion, const std::wstring& ruta,
     // La ruta ya no existe (la movieron): tampoco es la imagen.
     codigo = kCodigoModuloInvalido;
   }
-  ::CloseHandle(imagen);
   if (codigo != 0) datos->clear();
+  return codigo;
+}
+
+int LeerArchivoDeVista(const void* direccion, const std::wstring& ruta,
+                       std::vector<uint8_t>* datos) {
+  datos->clear();
+  HANDLE imagen = static_cast<HANDLE>(AbrirArchivoDeVista(direccion));
+  if (imagen == INVALID_HANDLE_VALUE) return kCodigoErrorCopia;
+  const int codigo = LeerArchivoAbiertoDeVista(direccion, imagen, ruta, datos);
+  ::CloseHandle(imagen);
   return codigo;
 }
 

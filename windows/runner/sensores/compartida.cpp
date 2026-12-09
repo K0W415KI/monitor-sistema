@@ -5,6 +5,7 @@
 #include <sddl.h>
 
 #include <cstring>
+#include <string>
 
 namespace sensores {
 
@@ -51,11 +52,76 @@ Creacion CrearConDueno(CrearFn crear, HANDLE* salida) {
 
 }  // namespace
 
+std::wstring NombreLimite(unsigned long sesion) {
+  return std::wstring(kPrefijoLimite) + L"-" + std::to_wstring(sesion);
+}
+
+std::wstring NombreLimite() {
+  DWORD sesion = 0;
+  if (!::ProcessIdToSessionId(::GetCurrentProcessId(), &sesion)) {
+    // No debería fallar con el propio pid; si falla, se usa un nombre que no
+    // coincide con ninguna sesión real (nadie lo abre por error).
+    return std::wstring(kPrefijoLimite) + L"-sin-sesion";
+  }
+  return NombreLimite(sesion);
+}
+
+bool DaclEspacioAceptable(const void* dacl) {
+  if (dacl == nullptr) return false;  // DACL nula: acceso total para todos
+  PACL acl = const_cast<PACL>(static_cast<const ACL*>(dacl));
+  if (!::IsValidAcl(acl)) return false;
+  for (DWORD i = 0; i < acl->AceCount; ++i) {
+    void* ace = nullptr;
+    if (!::GetAce(acl, i, &ace)) return false;
+    const auto* cabecera = static_cast<const ACE_HEADER*>(ace);
+    switch (cabecera->AceType) {
+      case ACCESS_DENIED_ACE_TYPE:
+      case ACCESS_DENIED_OBJECT_ACE_TYPE:
+      case ACCESS_DENIED_CALLBACK_ACE_TYPE:
+      case ACCESS_DENIED_CALLBACK_OBJECT_ACE_TYPE:
+      case SYSTEM_AUDIT_ACE_TYPE:
+      case SYSTEM_ALARM_ACE_TYPE:
+        continue;  // no dan acceso
+      case ACCESS_ALLOWED_ACE_TYPE: {
+        const auto* permiso = static_cast<const ACCESS_ALLOWED_ACE*>(ace);
+        const void* sid = &permiso->SidStart;
+        if (SidConfiable(sid)) continue;
+        if ((permiso->Mask & ~static_cast<ACCESS_MASK>(kAccesoMaximoOtros)) !=
+            0) {
+          return false;
+        }
+        continue;
+      }
+      default:
+        // Otros tipos de permiso (objeto, callback, compuesto): no se
+        // analizan, se rechazan.
+        return false;
+    }
+  }
+  return true;
+}
+
+bool EspacioAceptable(void* handle) {
+  if (handle == nullptr) return false;
+  PSID dueno = nullptr;
+  PACL dacl = nullptr;
+  PSECURITY_DESCRIPTOR descriptor = nullptr;
+  if (::GetSecurityInfo(static_cast<HANDLE>(handle), SE_KERNEL_OBJECT,
+                        OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+                        &dueno, nullptr, &dacl, nullptr,
+                        &descriptor) != ERROR_SUCCESS) {
+    return false;
+  }
+  const bool ok = SidConfiable(dueno) && DaclEspacioAceptable(dacl);
+  ::LocalFree(descriptor);
+  return ok;
+}
+
 EspacioPrivado::~EspacioPrivado() { Cerrar(); }
 
 bool EspacioPrivado::PrepararLimite() {
   if (limite_ != nullptr) return true;
-  HANDLE limite = ::CreateBoundaryDescriptorW(kBordeEspacio, 0);
+  HANDLE limite = ::CreateBoundaryDescriptorW(NombreLimite().c_str(), 0);
   if (limite == nullptr) return false;
   BYTE sid[SECURITY_MAX_SID_SIZE];
   DWORD tam = sizeof(sid);
@@ -89,6 +155,13 @@ bool EspacioPrivado::Crear() {
     // instancia del helper).
     espacio = ::OpenPrivateNamespaceW(limite_, kAliasEspacio);
     error = ::GetLastError();
+    if (espacio != nullptr && !EspacioAceptable(espacio)) {
+      // Lo creó otro proceso elevado con otro dueño o con una DACL que deja
+      // a los usuarios crear objetos adentro: no se usa.
+      ::ClosePrivateNamespace(espacio, 0);
+      espacio = nullptr;
+      error = ERROR_INVALID_SECURITY_DESCR;
+    }
   }
   if (espacio == nullptr) {
     ::SetLastError(error);

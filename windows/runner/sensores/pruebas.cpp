@@ -3,6 +3,7 @@
 // Release NDEBUG lo apaga.)
 
 #include <windows.h>
+#include <aclapi.h>
 #include <sddl.h>
 
 #include <cstdio>
@@ -344,6 +345,134 @@ int main() {
     VERIFICAR(!espacio.Abrir());
     SensoresCompartidos copia{};
     VERIFICAR(!LeerCompartida(&copia));
+  }
+
+  // Carrera de identidad: la vista es de A, pero el handle «de la imagen»
+  // quedó abierto sobre B (otro archivo puesto con el nombre en el medio) y
+  // la ruta también es B. Sin MismoArchivoMapeado, las identidades de handle
+  // y ruta coinciden y se copiaría B.
+  {
+    const std::wstring a = ArchivoTemporal({'a', 'a', 'a'});
+    const std::wstring b = ArchivoTemporal({'b', 'b', 'b'});
+    HANDLE archivoA = ::CreateFileW(a.c_str(), GENERIC_READ, FILE_SHARE_READ,
+                                    nullptr, OPEN_EXISTING, 0, nullptr);
+    HANDLE seccion = ::CreateFileMappingW(archivoA, nullptr, PAGE_READONLY, 0,
+                                          0, nullptr);
+    const void* vista = seccion != nullptr
+                            ? ::MapViewOfFile(seccion, FILE_MAP_READ, 0, 0, 0)
+                            : nullptr;
+    ::CloseHandle(seccion);
+    VERIFICAR(vista != nullptr);
+    HANDLE handleB = ::CreateFileW(b.c_str(), GENERIC_READ, FILE_SHARE_READ,
+                                   nullptr, OPEN_EXISTING, 0, nullptr);
+    VERIFICAR(MismoArchivoMapeado(vista, archivoA) == 1);
+    VERIFICAR(MismoArchivoMapeado(vista, handleB) == 0);
+    VERIFICAR(MismoArchivoMapeado(nullptr, handleB) == -1);
+    std::vector<uint8_t> datos;
+    VERIFICAR(LeerArchivoAbiertoDeVista(vista, handleB, b, &datos) == 11);
+    VERIFICAR(datos.empty());
+    VERIFICAR(LeerArchivoAbiertoDeVista(vista, archivoA, a, &datos) == 0);
+    VERIFICAR(datos.size() == 3 && datos[0] == 'a');
+    ::CloseHandle(handleB);
+    ::CloseHandle(archivoA);
+    ::UnmapViewOfFile(vista);
+    ::DeleteFileW(a.c_str());
+    ::DeleteFileW(b.c_str());
+    // La imagen propia (vista SEC_IMAGE) contra su archivo y contra otro.
+    wchar_t propio[MAX_PATH];
+    ::GetModuleFileNameW(nullptr, propio, MAX_PATH);
+    HANDLE exe = ::CreateFileW(propio, GENERIC_READ, FILE_SHARE_READ, nullptr,
+                               OPEN_EXISTING, 0, nullptr);
+    VERIFICAR(MismoArchivoMapeado(::GetModuleHandleW(nullptr), exe) == 1);
+    const std::wstring otro = ArchivoTemporal({'M', 'Z', 0});
+    HANDLE ajeno = ::CreateFileW(otro.c_str(), GENERIC_READ, FILE_SHARE_READ,
+                                 nullptr, OPEN_EXISTING, 0, nullptr);
+    VERIFICAR(MismoArchivoMapeado(::GetModuleHandleW(nullptr), ajeno) == 0);
+    VERIFICAR(LeerArchivoAbiertoDeVista(::GetModuleHandleW(nullptr), ajeno,
+                                        otro, &datos) == 11);
+    ::CloseHandle(ajeno);
+    ::DeleteFileW(otro.c_str());
+    ::CloseHandle(exe);
+  }
+
+  // Espacio privado: nombre del límite con la sesión.
+  {
+    VERIFICAR(NombreLimite(0) == L"MonitorDelSistema-0");
+    VERIFICAR(NombreLimite(12) == L"MonitorDelSistema-12");
+    DWORD sesion = 0;
+    ::ProcessIdToSessionId(::GetCurrentProcessId(), &sesion);
+    VERIFICAR(NombreLimite() == NombreLimite(sesion));
+  }
+
+  // DACL de un espacio que ya existía: a otros SID sólo 0x3.
+  {
+    auto aceptable = [](const wchar_t* sddl) {
+      PSECURITY_DESCRIPTOR sd = nullptr;
+      if (!::ConvertStringSecurityDescriptorToSecurityDescriptorW(
+              sddl, SDDL_REVISION_1, &sd, nullptr)) {
+        return -1;
+      }
+      BOOL presente = FALSE;
+      BOOL defecto = FALSE;
+      PACL dacl = nullptr;
+      ::GetSecurityDescriptorDacl(sd, &presente, &dacl, &defecto);
+      const int r = DaclEspacioAceptable(presente ? dacl : nullptr) ? 1 : 0;
+      ::LocalFree(sd);
+      return r;
+    };
+    VERIFICAR(aceptable(kSddlEspacio) == 1);
+    VERIFICAR(aceptable(L"D:P(A;;GA;;;SY)(A;;GA;;;BA)") == 1);
+    VERIFICAR(aceptable(L"D:P(A;;GA;;;BA)(A;;GA;;;IU)") == 0);
+    VERIFICAR(aceptable(L"D:P(A;;GA;;;BA)(A;;0x7;;;IU)") == 0);  // +CREATE_OBJECT
+    VERIFICAR(aceptable(L"D:P(A;;GA;;;BA)(A;;0x3;;;IU)(A;;0x4;;;WD)") == 0);
+    VERIFICAR(aceptable(L"D:P(A;;GA;;;BA)(A;;0x20000;;;AU)") == 0);  // RC
+    VERIFICAR(aceptable(L"D:P(D;;GA;;;WD)(A;;GA;;;BA)") == 1);  // denegar
+    VERIFICAR(aceptable(L"D:NO_ACCESS_CONTROL") == 0);  // DACL nula
+    VERIFICAR(!DaclEspacioAceptable(nullptr));
+    // Sobre un espacio real (límite con el SID del usuario, que sí está
+    // habilitado, y DACL con todo para IU): el handle de OpenPrivateNamespace
+    // deja leer la DACL y se rechaza; el dueño (el usuario) tampoco es
+    // confiable.
+    HANDLE token = nullptr;
+    ::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY, &token);
+    BYTE bufUsuario[SECURITY_MAX_SID_SIZE + sizeof(TOKEN_USER)];
+    DWORD tam = 0;
+    ::GetTokenInformation(token, TokenUser, bufUsuario, sizeof(bufUsuario),
+                          &tam);
+    ::CloseHandle(token);
+    PSID usuario = reinterpret_cast<TOKEN_USER*>(bufUsuario)->User.Sid;
+    const std::wstring nombre =
+        L"MonitorDelSistema.Prueba." + std::to_wstring(::GetCurrentProcessId());
+    HANDLE limite = ::CreateBoundaryDescriptorW(nombre.c_str(), 0);
+    ::AddSIDToBoundaryDescriptor(&limite, usuario);
+    PSECURITY_DESCRIPTOR sd = nullptr;
+    ::ConvertStringSecurityDescriptorToSecurityDescriptorW(
+        L"D:P(A;;GA;;;OW)(A;;GA;;;IU)", SDDL_REVISION_1, &sd, nullptr);
+    SECURITY_ATTRIBUTES atributos{sizeof(atributos), sd, FALSE};
+    HANDLE creado = ::CreatePrivateNamespaceW(&atributos, limite, L"PruebaA");
+    ::LocalFree(sd);
+    VERIFICAR(creado != nullptr);
+    // Mismo límite, otro alias: es el mismo espacio (el alias es local).
+    HANDLE abierto = ::OpenPrivateNamespaceW(limite, L"PruebaB");
+    VERIFICAR(abierto != nullptr);
+    HANDLE m = ::CreateMutexW(nullptr, FALSE, L"PruebaA\\m");
+    HANDLE m2 = ::OpenMutexW(SYNCHRONIZE, FALSE, L"PruebaB\\m");
+    VERIFICAR(m != nullptr && m2 != nullptr);
+    PACL dacl = nullptr;
+    PSECURITY_DESCRIPTOR leido = nullptr;
+    VERIFICAR(::GetSecurityInfo(abierto, SE_KERNEL_OBJECT,
+                                DACL_SECURITY_INFORMATION, nullptr, nullptr,
+                                &dacl, nullptr, &leido) == ERROR_SUCCESS);
+    VERIFICAR(!DaclEspacioAceptable(dacl));
+    ::LocalFree(leido);
+    VERIFICAR(!EspacioAceptable(abierto));
+    if (m2 != nullptr) ::CloseHandle(m2);
+    if (m != nullptr) ::CloseHandle(m);
+    if (abierto != nullptr) ::ClosePrivateNamespace(abierto, 0);
+    if (creado != nullptr) {
+      ::ClosePrivateNamespace(creado, PRIVATE_NAMESPACE_FLAG_DESTROY);
+    }
+    ::DeleteBoundaryDescriptor(limite);
   }
 
   // Contrato de la memoria compartida (160: ver compartida.h).

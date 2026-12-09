@@ -13,7 +13,8 @@
 // del helper (mutex del servicio, evento de salida o sección) lo ocupa otro
 // dueño (no Administradores ni SYSTEM): el servicio no arranca, 17 no se pudo
 // crear el espacio de nombres privado o un objeto con nombre del servicio
-// (queda en el registro de depuración; ver Registrar).
+// (queda en el registro de depuración; ver Registrar). El servicio reintenta
+// 16 y 17 con espera creciente hasta 5 min antes de salir.
 //
 // --instalar también sale con 11 si el exe que está en la ruta ya no es el
 // archivo de la imagen en ejecución (lo renombraron y pusieron otro).
@@ -77,6 +78,12 @@ constexpr int kFaltasParaQuitar = 3;
 constexpr wchar_t kExeApp[] = L"monitor_sistema.exe";
 constexpr DWORD kEsperaPciMs = 50;
 constexpr DWORD kEsperaServicioMs = 10000;
+// Reintentos del servicio si no puede crear el espacio privado, el mutex, el
+// evento o la sección (códigos 16/17): 1 s, 2 s, 4 s... hasta 60 s entre
+// intentos y 5 min en total; después sale con el código.
+constexpr DWORD kReintentoObjetosMinMs = 1000;
+constexpr DWORD kReintentoObjetosMaxMs = 60000;
+constexpr ULONGLONG kReintentoObjetosMs = 5 * 60 * 1000;
 
 // --- Salida de texto (subsistema WIN32: sin ventana de consola) ----------
 
@@ -804,6 +811,54 @@ ULONGLONG SiguienteEspera(ULONGLONG espera) {
   return espera * 2 > kReintentoMaxMs ? kReintentoMaxMs : espera * 2;
 }
 
+// Resultado de preparar el espacio y los dos objetos del servicio.
+enum class Preparacion { kListo, kOtraInstancia, kAjeno, kError };
+
+// Crea el espacio privado, el mutex de instancia única y el evento de
+// salida. Si devuelve kListo, *unico y *salir quedan abiertos.
+Preparacion PrepararObjetos(EspacioPrivado* espacio, void** unico,
+                            void** salir) {
+  *unico = nullptr;
+  *salir = nullptr;
+  if (!espacio->Crear()) {
+    Registrar(ConError(L"No se pudo crear el espacio de nombres privado",
+                       ::GetLastError()));
+    return Preparacion::kError;
+  }
+  // Una sola instancia. Los objetos se crean con dueño Administradores; si
+  // otro ocupó el nombre antes, no se arranca.
+  const Creacion cUnico =
+      CrearObjetoProtegido(TipoObjeto::kMutex, kNombreMutexServicio, unico);
+  if (cUnico == Creacion::kExistente) {
+    ::CloseHandle(*unico);
+    *unico = nullptr;
+    return Preparacion::kOtraInstancia;
+  }
+  if (cUnico != Creacion::kNuevo) {
+    Registrar(ConError(cUnico == Creacion::kAjeno
+                           ? L"El mutex del servicio es de otro dueño"
+                           : L"No se pudo crear el mutex del servicio",
+                       ::GetLastError()));
+    espacio->Cerrar();
+    return cUnico == Creacion::kAjeno ? Preparacion::kAjeno
+                                      : Preparacion::kError;
+  }
+  const Creacion cSalir =
+      CrearObjetoProtegido(TipoObjeto::kEvento, kNombreEventoSalir, salir);
+  if (*salir == nullptr) {
+    Registrar(ConError(cSalir == Creacion::kAjeno
+                           ? L"El evento de salida es de otro dueño"
+                           : L"No se pudo crear el evento de salida",
+                       ::GetLastError()));
+    ::CloseHandle(*unico);
+    *unico = nullptr;
+    espacio->Cerrar();
+    return cSalir == Creacion::kAjeno ? Preparacion::kAjeno
+                                      : Preparacion::kError;
+  }
+  return Preparacion::kListo;
+}
+
 int Servicio(const std::wstring& dirAppCrudo) {
   if (!Elevado()) {
     Registrar(L"Servicio sin elevación.");
@@ -811,41 +866,37 @@ int Servicio(const std::wstring& dirAppCrudo) {
   }
   // Los objetos con nombre van en el espacio privado; el handle queda
   // abierto mientras corre el servicio.
+  //
+  // Reintentos: el reinicio de la tarea programada (RestartOnFailure) sólo
+  // cubre que la tarea no arranque, no una salida con código distinto de 0.
+  // Por eso un fallo al preparar los objetos (17) o un nombre ocupado (16,
+  // que puede ser pasajero: el proceso que lo tenía se cierra) se reintenta
+  // acá con espera creciente 1, 2, 4... 60 s, hasta kReintentoObjetosMs
+  // (5 min). Si sigue fallando, sale con ese código; lo que queda es el
+  // disparador de inicio de sesión de la tarea (la próxima vez que el
+  // usuario entre).
   EspacioPrivado espacio;
-  if (!espacio.Crear()) {
-    Registrar(ConError(L"No se pudo crear el espacio de nombres privado",
-                       ::GetLastError()));
-    return kErrorObjetos;
-  }
-  // Una sola instancia. Los objetos se crean con dueño Administradores; si
-  // otro ocupó el nombre antes, no se arranca.
   void* unico = nullptr;
-  const Creacion cUnico =
-      CrearObjetoProtegido(TipoObjeto::kMutex, kNombreMutexServicio, &unico);
-  if (cUnico == Creacion::kExistente) {
-    ::CloseHandle(unico);
-    Registrar(L"Ya hay otra instancia del servicio.");
-    return kBien;
-  }
-  if (cUnico != Creacion::kNuevo) {
-    const DWORD error = ::GetLastError();
-    Registrar(ConError(cUnico == Creacion::kAjeno
-                           ? L"El mutex del servicio es de otro dueño"
-                           : L"No se pudo crear el mutex del servicio",
-                       error));
-    return cUnico == Creacion::kAjeno ? kObjetoAjeno : kErrorObjetos;
-  }
   void* salir = nullptr;
-  const Creacion cSalir =
-      CrearObjetoProtegido(TipoObjeto::kEvento, kNombreEventoSalir, &salir);
-  if (salir == nullptr) {
-    const DWORD error = ::GetLastError();
-    ::CloseHandle(unico);
-    Registrar(ConError(cSalir == Creacion::kAjeno
-                           ? L"El evento de salida es de otro dueño"
-                           : L"No se pudo crear el evento de salida",
-                       error));
-    return cSalir == Creacion::kAjeno ? kObjetoAjeno : kErrorObjetos;
+  {
+    const ULONGLONG inicio = ::GetTickCount64();
+    DWORD espera = kReintentoObjetosMinMs;
+    for (;;) {
+      const Preparacion p = PrepararObjetos(&espacio, &unico, &salir);
+      if (p == Preparacion::kListo) break;
+      if (p == Preparacion::kOtraInstancia) {
+        Registrar(L"Ya hay otra instancia del servicio.");
+        return kBien;
+      }
+      if (::GetTickCount64() - inicio + espera > kReintentoObjetosMs) {
+        return p == Preparacion::kAjeno ? kObjetoAjeno : kErrorObjetos;
+      }
+      Registrar(L"Se reintenta en " + std::to_wstring(espera / 1000) +
+                L" s.");
+      ::Sleep(espera);
+      espera = espera * 2 > kReintentoObjetosMaxMs ? kReintentoObjetosMaxMs
+                                                   : espera * 2;
+    }
   }
   Registrar(L"Servicio iniciado.");
   const std::wstring dirApp = SinBarraFinal(dirAppCrudo);
@@ -854,6 +905,8 @@ int Servicio(const std::wstring& dirAppCrudo) {
   int codigo = kBien;
   bool terminar = false;
   int faltas = 0;
+  ULONGLONG primerFalloSeccion = 0;
+  DWORD esperaSeccion = kReintentoObjetosMinMs;
 
   while (!terminar) {
     // Una ausencia pasajera de <dir> (unidad desmontada, actualización) no
@@ -874,16 +927,28 @@ int Servicio(const std::wstring& dirAppCrudo) {
     Publicador publicador;
     const Creacion cSeccion = publicador.Crear();
     if (cSeccion == Creacion::kAjeno || cSeccion == Creacion::kError) {
-      // Sin sección no hay dónde publicar: se sale con error (la tarea lo
-      // reinicia hasta 3 veces) en vez de sondear sin avisar.
+      // Sin sección no hay dónde publicar. Se reintenta con espera creciente
+      // (1, 2, 4... 60 s) hasta 5 min desde el primer fallo seguido; después
+      // se sale con error en vez de sondear sin avisar.
       Registrar(ConError(cSeccion == Creacion::kAjeno
                              ? L"La sección es de otro dueño o tiene otra "
                                L"cabecera"
                              : L"No se pudo crear la sección",
                          ::GetLastError()));
-      codigo = cSeccion == Creacion::kAjeno ? kObjetoAjeno : kErrorObjetos;
-      break;
+      const ULONGLONG ahora = ::GetTickCount64();
+      if (primerFalloSeccion == 0) primerFalloSeccion = ahora;
+      if (ahora - primerFalloSeccion + esperaSeccion > kReintentoObjetosMs) {
+        codigo = cSeccion == Creacion::kAjeno ? kObjetoAjeno : kErrorObjetos;
+        break;
+      }
+      terminar = ::WaitForSingleObject(salir, esperaSeccion) == WAIT_OBJECT_0;
+      esperaSeccion = esperaSeccion * 2 > kReintentoObjetosMaxMs
+                          ? kReintentoObjetosMaxMs
+                          : esperaSeccion * 2;
+      continue;
     }
+    primerFalloSeccion = 0;
+    esperaSeccion = kReintentoObjetosMinMs;
     Lector lector;
     uint16_t estado = lector.Iniciar(cpu, carpetaModulos);
     if (estado != kEstadoBien) {
@@ -1012,6 +1077,11 @@ void Uso() {
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t* command_line, _In_ int show_command) {
+  // Lo primero: las DLL que se carguen de acá en adelante (LoadLibrary de
+  // Windows, COM de la tarea programada) sólo se buscan en System32, nunca en
+  // la carpeta de la app, que el usuario puede escribir. Las importaciones
+  // estáticas ya las cubre /DEPENDENTLOADFLAG:0x800 (ver CMakeLists.txt).
+  ::SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
   int argc = 0;
   wchar_t** argv = ::CommandLineToArgvW(::GetCommandLineW(), &argc);
   if (argv == nullptr) return kUso;

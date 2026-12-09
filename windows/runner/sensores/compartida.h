@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 
 // Memoria compartida donde el helper elevado publica los grados del
 // procesador. La app (integridad media) sólo la lee.
@@ -17,7 +18,8 @@ namespace sensores {
 // \Sessions\N\BaseNamedObjects, donde un proceso del usuario podría ocupar el
 // nombre o redirigirlo con un enlace simbólico del administrador de objetos.
 //
-// Límite (boundary descriptor): nombre kBordeEspacio + el SID de
+// Límite (boundary descriptor): nombre NombreLimite() = kPrefijoLimite +
+// "-" + id de sesión (ProcessIdToSessionId del proceso actual), más el SID de
 // BUILTIN\Administradores (S-1-5-32-544). Para crear el espacio, el token
 // tiene que tener ese SID habilitado (administrador elevado); un token
 // filtrado por UAC lo tiene «sólo para denegar» y recibe ERROR_ACCESS_DENIED
@@ -26,8 +28,19 @@ namespace sensores {
 // recorrerlo y consultarlo, pero no crear objetos adentro. El límite tiene
 // que coincidir entero (nombre y SID) para abrir el espacio.
 //
+// Sesiones: un espacio privado no es por sesión. Lo identifican el nombre y
+// los SID del límite, nada más (documentación de CreatePrivateNamespace: «each
+// namespace is uniquely identified by its name and boundaries»; el ejemplo de
+// Microsoft agrega el número de sesión al límite para aislarlo). El alias es
+// local al proceso: se comprobó en esta máquina que un espacio creado con el
+// alias «A» se abre con el mismo límite y el alias «B», y que «B\m» es el
+// mutex creado como «A\m». Por eso el id de sesión va en el NOMBRE DEL
+// LÍMITE (no alcanza con ponerlo en el alias): con el cambio rápido de
+// usuario, el helper de otra sesión crea otro espacio y no se cruzan.
+//
 // Secuencia del lector (la app, integridad media, sin elevar):
-//   b = CreateBoundaryDescriptorW(kBordeEspacio, 0);
+//   ProcessIdToSessionId(GetCurrentProcessId(), &sesion);
+//   b = CreateBoundaryDescriptorW(L"MonitorDelSistema-" + sesion, 0);
 //   AddSIDToBoundaryDescriptor(&b, <SID de WinBuiltinAdministratorsSid>);
 //   ns = OpenPrivateNamespaceW(b, kAliasEspacio);   // nullptr: sin helper
 //   s = OpenFileMappingW(FILE_MAP_READ | READ_CONTROL, FALSE, kNombreSeccion);
@@ -36,8 +49,12 @@ namespace sensores {
 // Si OpenPrivateNamespaceW falla, el nombre NO se usa: sin el espacio abierto,
 // «MonitorDelSistema\Sensores» se resolvería en BaseNamedObjects, donde
 // cualquiera puede crear un directorio con ese nombre.
-constexpr wchar_t kBordeEspacio[] = L"MonitorDelSistema";
+constexpr wchar_t kPrefijoLimite[] = L"MonitorDelSistema";
 constexpr wchar_t kAliasEspacio[] = L"MonitorDelSistema";
+// "MonitorDelSistema-<sesión>" (decimal, sin ceros a la izquierda).
+std::wstring NombreLimite(unsigned long sesion);
+// NombreLimite de la sesión del proceso actual.
+std::wstring NombreLimite();
 constexpr wchar_t kNombreSeccion[] = L"MonitorDelSistema\\Sensores";
 constexpr wchar_t kNombreEventoSalir[] = L"MonitorDelSistema\\Salir";
 constexpr wchar_t kNombreMutexServicio[] = L"MonitorDelSistema\\Servicio";
@@ -49,6 +66,18 @@ constexpr uint32_t kTamSeccion = 4096;
 // crear ni ocupar nombres adentro.
 constexpr wchar_t kSddlEspacio[] =
     L"O:BAD:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;0x3;;;IU)S:(ML;;NW;;;ME)";
+// Acceso máximo que puede tener en el espacio cualquier SID que no sea SYSTEM
+// ni Administradores (DIRECTORY_QUERY | DIRECTORY_TRAVERSE).
+constexpr unsigned long kAccesoMaximoOtros = 0x3;
+// DACL aceptable para un espacio que ya existía: presente (no nula) y sin
+// ninguna ACE que permita a otro SID (usuarios interactivos, Todos, el
+// usuario...) más que kAccesoMaximoOtros. Una ACE de permiso de otro tipo
+// (objeto, callback) para otro SID también se rechaza. `dacl` es un PACL.
+bool DaclEspacioAceptable(const void* dacl);
+// Dueño confiable (SidConfiable) y DaclEspacioAceptable del espacio abierto
+// en `handle` (necesita READ_CONTROL).
+bool EspacioAceptable(void* handle);
+
 // SDDL de los tres objetos: dueño Administradores (O:BA, que el token elevado
 // puede poner y uno de usuario no), todo para SYSTEM y Administradores,
 // lectura para usuarios interactivos y etiqueta de integridad media con «no
@@ -67,8 +96,10 @@ class EspacioPrivado {
 
   // Helper elevado: crea el espacio con kSddlEspacio; si ya existe (lo tiene
   // abierto la app, o lo creó otra instancia; en los dos casos, alguien con
-  // el SID de Administradores habilitado), lo abre. false si falla
-  // (GetLastError tiene el motivo; ERROR_ACCESS_DENIED sin elevación).
+  // el SID de Administradores habilitado), lo abre y comprueba dueño y DACL
+  // (EspacioAceptable); si no pasa, false con ERROR_INVALID_SECURITY_DESCR.
+  // false si falla (GetLastError tiene el motivo; ERROR_ACCESS_DENIED sin
+  // elevación).
   bool Crear();
   // Lector: sólo abre. false si no existe o no se puede abrir.
   bool Abrir();

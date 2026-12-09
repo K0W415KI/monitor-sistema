@@ -65,6 +65,18 @@ target_link_libraries(monitor_sensores PRIVATE
   "bcrypt.lib")
 # El nivel de ejecución (asInvoker) lo da el manifiesto propio.
 target_link_options(monitor_sensores PRIVATE "/MANIFESTUAC:NO")
+# Contra la carga de DLL plantadas: --instalar corre elevado desde la carpeta
+# de la app, que el usuario puede escribir. CRT estático (sin VCRUNTIME ni
+# MSVCP al lado del exe) y DependentLoadFlags = LOAD_LIBRARY_SEARCH_SYSTEM32
+# (0x800) para las importaciones estáticas; main.cpp además llama a
+# SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) primero. Sólo para
+# este exe: monitor_sistema (la app Flutter) no cambia. CMP0091 queda en OLD
+# (project() va antes de cmake_policy), así que MSVC_RUNTIME_LIBRARY no
+# aplica: la opción /MT[d] va después de la /MD[d] de las banderas por
+# defecto y es la que vale.
+target_compile_options(monitor_sensores PRIVATE
+  "$<IF:$<CONFIG:Debug>,/MTd,/MT>")
+target_link_options(monitor_sensores PRIVATE "/DEPENDENTLOADFLAG:0x800")
 
 # Pruebas de las funciones puras del helper, del SHA-256 de los módulos y del
 # control de dueño de los objetos con nombre. Van a una carpeta propia para que
