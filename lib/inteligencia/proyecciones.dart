@@ -921,7 +921,7 @@ Proyeccion? _commit(List<_Entrada> rec, Map<String, double> escalas, bool Functi
   return Proyeccion(
     id: id,
     titulo: Tx.memoriaComprometidaProy,
-    valor: temprano == tarde ? Tx.limiteEn(dur(med)) : Tx.limiteEntre(dur(temprano), dur(tarde)),
+    valor: temprano == tarde ? Tx.limiteEn(dur(med)) : Tx.limiteEntre(rangoDuracion(Duration(minutes: temprano), Duration(minutes: tarde))),
     nivel: Nivel.advertencia,
     mostrar: mostrar(id),
     confianza: Confianza.media,
@@ -1244,7 +1244,8 @@ List<Incidente> incidentesDe(List<Proyeccion> l, DateTime t, List<Muestra> recie
         nivel: Nivel.advertencia,
         desde: t,
         titulo: p.titulo,
-        dato: p.valor,
+        // El título ya dice «se llena»: el dato no lo repite.
+        dato: p.p10Dias != null && p.valor == Tx.podriaLlenarseEn(p.p10Dias!.round()) ? Tx.posibleEnDias(p.p10Dias!.round()) : p.valor,
         unidad: u,
         confianza: p.confianza,
         serie: letras == null

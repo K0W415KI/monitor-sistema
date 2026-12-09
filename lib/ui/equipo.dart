@@ -77,7 +77,7 @@ class _Nucleos extends StatelessWidget {
     final estado = m.freno
         ? ((m.cpuTemp ?? 0) >= U.tempElevada
             ? Pildora(Tx.frenandoPorCalor, nivel: Nivel.critico)
-            : Pildora(Tx.rendimientoLimitado))
+            : Pildora(Tx.presionFrenando, nivel: Nivel.advertencia)) // lo mismo que dice Resumen
         : m.presion == Presion.elevada
         ? Pildora(Tx.presionElevada, nivel: Nivel.advertencia)
         : m.sinSenalTermica

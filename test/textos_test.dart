@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:monitor_sistema/formato_base.dart';
 import 'package:monitor_sistema/textos.dart';
 
 final voseo = RegExp(
@@ -52,6 +53,20 @@ void main() {
     expect(Tx.podriaLlenarseEn(0), 'podría llenarse en menos de un día');
     expect(Tx.podriaLlenarseEn(1), 'podría llenarse en ≈ 1 día');
     expect(Tx.podriaLlenarseEn(2), 'podría llenarse en ≈ 2 días');
+  });
+
+  test('revisión final: años, salud de la batería, rango del límite y minúscula tras el punto medio', () {
+    expect(Tx.anios(0), 'menos de un año');
+    expect(Tx.anios(1), '≈ 1 año');
+    expect(Tx.anios(4), '≈ 4 años');
+    expect(Tx.bateriaTasa(80, 0), '80 %');
+    expect(Tx.bateriaTasa(80, 2), '80 % · −2 %/mes');
+    expect(Tx.limiteEntre(rangoDuracion(const Duration(minutes: 12), const Duration(minutes: 25))), 'llega al límite en 12 a 25 min');
+    expect(rangoDuracion(const Duration(minutes: 50), const Duration(minutes: 90)), '50 min a 1 h 30 min');
+    expect(Tx.posibleEnDias(0), 'posible en menos de un día');
+    expect(Tx.posibleEnDias(3), 'posible en ≈ 3 días');
+    final tras = Tx.sinPotencia.split(sepPunto)[1];
+    expect(tras[0], tras[0].toLowerCase());
   });
 
   test('textos con datos', () {

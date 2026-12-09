@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:monitor_sistema/incidentes.dart';
 import 'package:monitor_sistema/modelo.dart';
 import 'package:monitor_sistema/paleta.dart';
 import 'package:monitor_sistema/textos.dart';
@@ -59,17 +60,17 @@ void main() {
     expect(find.text(Tx.sinTemperaturas), findsNothing);
   });
 
-  testWidgets('píldora de núcleos: sólo flags con presión frenando no dice Sin datos y es neutra', (t) async {
+  testWidgets('píldora de núcleos: sólo flags con presión frenando dice lo mismo que Resumen, en advertencia', (t) async {
     await _montar(t, muestra(freno: true, temp: null, hwOk: false, limiteFlags: 1));
     expect(find.text(Tx.sinDatos), findsNothing);
-    expect(find.text(Tx.rendimientoLimitado), findsOneWidget);
-    final p = t.widget<Pildora>(find.widgetWithText(Pildora, Tx.rendimientoLimitado));
-    expect(p.nivel, isNull);
+    expect(find.text(Tx.presionFrenando), findsOneWidget);
+    final p = t.widget<Pildora>(find.widgetWithText(Pildora, Tx.presionFrenando));
+    expect(p.nivel, Nivel.advertencia);
   });
 
-  testWidgets('píldora de núcleos: freno por límite con grados fríos es neutro; con 85 o más, por calor', (t) async {
+  testWidgets('píldora de núcleos: freno por límite con grados fríos es advertencia; con 85 o más, por calor', (t) async {
     await _montar(t, muestra(freno: true, temp: 60, limiteRend: 62));
-    expect(find.text(Tx.rendimientoLimitado), findsOneWidget);
+    expect(find.text(Tx.presionFrenando), findsOneWidget);
     expect(find.text(Tx.frenandoPorCalor), findsNothing);
     await _montar(t, muestra(freno: true, temp: 90, limiteRend: 62));
     expect(find.text(Tx.frenandoPorCalor), findsOneWidget);

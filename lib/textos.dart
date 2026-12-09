@@ -52,13 +52,12 @@ abstract final class Tx {
   /// Detalle tras el valor en la tarjeta Temperatura: «Elevada · presión térmica».
   static const presionTermicaDetalle = 'presión térmica';
   static const sinDatos = 'Sin datos';
-  static const rendimientoLimitado = 'Rendimiento limitado';
   static const presionNormal = 'Normal';
   static const presionElevada = 'Elevada';
   static const presionFrenando = 'Frenando';
   static const sinTemperaturaCpu = 'Sin temperatura del procesador';
   static const verComo = 'Ver cómo';
-  static const sinPotencia = 'Sin datos · Este equipo no informa la potencia del procesador';
+  static const sinPotencia = 'Sin datos · este equipo no informa la potencia del procesador';
 
   // Rendimiento
   static const incidentes = 'Incidentes';
@@ -191,8 +190,9 @@ abstract final class Tx {
   static const saludBateria = 'Salud de la batería';
   static const frenoTemperatura = 'Freno por temperatura';
   static const sinRiesgo = 'sin riesgo';
-  static String anios(int n) => '≈ $n años';
-  static String bateriaTasa(int pct, int porMes) => '$pct % · −$porMes %/mes';
+  static String anios(int n) => n <= 0 ? 'menos de un año' : (n == 1 ? '≈ 1 año' : '≈ $n años');
+  /// Salud y desgaste por mes; sin desgaste medible (0), sólo la salud.
+  static String bateriaTasa(int pct, int porMes) => porMes <= 0 ? '$pct %' : '$pct % · −$porMes %/mes';
   static String enDias(int d) => d <= 0 ? enMenosDeUnDia : 'en ≈ ${dias(d)}';
   static String enMasDeDias(int d) => d <= 0 ? enMenosDeUnDia : 'en más de ${dias(d)}';
   static String podriaLlenarseEn(int d) => d <= 0 ? 'podría llenarse en menos de un día' : 'podría llenarse en ≈ ${dias(d)}';
@@ -200,7 +200,9 @@ abstract final class Tx {
   static const sinEspacio = 'sin espacio libre';
   static const enMenosDeUnDia = 'en menos de un día';
   static String posibleEn(String d) => 'posible en $d';
-  static String limiteEntre(String a, String b) => 'llega al límite en $a a $b';
+  static String posibleEnDias(int d) => d <= 0 ? 'posible en menos de un día' : 'posible en ≈ ${dias(d)}';
+  /// [rango]: de `rangoDuracion` («12 a 25 min»).
+  static String limiteEntre(String rango) => 'llega al límite en $rango';
   static String vidaSsdDisco(int n) => 'Vida del disco $n al ritmo actual';
   static String masDeAnios(int n) => 'más de $n años';
   static String vecesHoy(int n) => n == 1 ? '1 vez en las últimas 24 h' : '$n veces en las últimas 24 h';

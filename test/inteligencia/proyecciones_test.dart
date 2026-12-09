@@ -179,7 +179,10 @@ void main() {
       expect(c.p10Dias, lessThanOrEqualTo(3));
       expect(c.valor, Tx.podriaLlenarseEn(c.p10Dias!.round()));
       expect(c.nivel, Nivel.advertencia);
-      expect(incidentesDe(l, _fin, recientes).map((i) => i.id), ['espacio:C']);
+      final inc = incidentesDe(l, _fin, recientes).single;
+      expect(inc.id, 'espacio:C');
+      // «Disco C: se llena · posible en ≈ N días», sin repetir «se llena».
+      expect(inc.dato, Tx.posibleEnDias(c.p10Dias!.round()));
     });
 
     List<PuntoHistorico> saltos(List<(int, double)> s, {int semilla = 14}) {

@@ -280,6 +280,7 @@ void main() {
       expect(find.text(Tx.privacidad.toUpperCase()), findsOneWidget);
       expect(find.text(Tx.privacidadNota), findsOneWidget);
       expect(t.getSize(find.text(Tx.privacidadNota)).height, lessThan(34), reason: "el pie ocupa a lo sumo dos líneas");
+      expect(t.widget<Text>(find.text(Tx.privacidadNota)).overflow, TextOverflow.ellipsis, reason: 'si no entra, «…»');
       await t.tap(find.text(Tx.borrarHistorial));
       await t.pumpAndSettle();
       expect(find.text(Tx.borrarConfirmar), findsOneWidget);

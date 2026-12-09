@@ -33,6 +33,10 @@ String duracion(Duration d) {
   return h > 0 ? '$h h ${_dos(m)} min' : '$m min';
 }
 
+/// Rango de duraciones con la unidad una sola vez si las dos son de minutos: «12 a 25 min»; si no, «50 min a 1 h 30 min».
+String rangoDuracion(Duration a, Duration b) =>
+    a.inHours == 0 && b.inHours == 0 ? '${a.inMinutes} a ${b.inMinutes} min' : '${duracion(a)} a ${duracion(b)}';
+
 /// `08:42:16`
 String hora(DateTime t) => '${_dos(t.hour)}:${_dos(t.minute)}:${_dos(t.second)}';
 

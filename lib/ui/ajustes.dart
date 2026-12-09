@@ -228,7 +228,7 @@ class _AjustesEstado extends State<AjustesPantalla> {
             final pr = widget.privacidad;
             final texto = _error ? Tx.ajusteNoGuardado : (pr == null ? Tx.ajustesNota : (pr.mensaje ?? Tx.privacidadNota));
             final rojo = _error || (pr?.error ?? false);
-            return Text(texto, maxLines: 2, style: TextStyle(fontSize: 11, color: rojo ? p.crit : p.t3));
+            return Text(texto, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: rojo ? p.crit : p.t3));
           },
         ),
       ]);
