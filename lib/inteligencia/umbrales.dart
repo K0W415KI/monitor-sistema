@@ -43,4 +43,48 @@ abstract final class U {
 
   /// Intervalo (s) cuando no se puede medir entre dos muestras.
   static const intervaloDefecto = 2.0;
+
+  /// Líneas base (06-estadistica-streaming): apps con línea base propia (las de más consumo).
+  static const appsConBase = 30;
+
+  /// Constante de tiempo de la EWMA robusta [propuesta].
+  static const tauBase = Duration(minutes: 30);
+
+  /// Shrinkage por contexto y franja: peso (minutos) de la media global.
+  static const shrinkN0 = 30.0;
+
+  /// «Aprendiendo»: mínimo y máximo de horas observadas, franjas cubiertas y minutos para cubrir una franja.
+  static const aprendizajeMinHoras = 24;
+  static const aprendizajeMaxHoras = 72;
+  static const franjasCubiertas = 24;
+  static const minutosFranjaCubierta = 30.0;
+
+  /// Horas de DDSketch que se guardan por serie (7 días).
+  static const horasSketch = 168;
+
+  /// Pisos de σ por serie (CPU y memoria en puntos, temperatura en °C, potencia en W, fallos duros por s, privados en MB).
+  static const pisoSigma = {'cpu': 0.5, 'commit': 0.5, 'memStall': 0.5, 'potencia': 0.5, 'temp': 1.0, 'hardRate': 50.0, 'priv': 16.0};
+
+  /// CPU (%) sobre la que una app cuenta como activa (fracción activa).
+  static const appActivaCpu = 0.5;
+
+  /// Un hueco entre muestras mayor que esto (suspensión, cierre) no se cuenta como tiempo observado: vale intervaloDefecto.
+  static const huecoMaxBase = Duration(minutes: 5);
+
+  /// Tope de minutos por bin de contexto y franja: al pasarlo, el bin se reescala y olvida lo más viejo.
+  static const topeMinutosBin = 600.0;
+
+  /// Calentamiento de la EWMA robusta: hasta juntar estos datos, media de Welford sin recorte.
+  static const calentamientoBase = Duration(minutes: 30);
+
+  /// Elección de apps con línea base: constante de la EWMA de consumo, tiempo seguido en el top para entrar, protección
+  /// de las ya elegidas (vista hace poco o con base larga) y ventaja en el ranking de las que ya tienen base.
+  static const tauSeleccionApps = Duration(minutes: 5);
+  static const admisionApp = Duration(minutes: 3);
+  static const protegidaVista = Duration(minutes: 30);
+  static const protegidaBaseMin = 60.0;
+  static const ventajaIncumbente = 1.5;
+
+  /// Cubos máximos por DDSketch horario (techo ~1 KB por hora y serie).
+  static const maxCubosSketch = 128;
 }
