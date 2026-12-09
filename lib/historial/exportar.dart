@@ -38,7 +38,7 @@ String nombreExportacion(DateTime t) =>
 List<(int, Uint8List)> _leer(File f) {
   try {
     return leerSegmento(f).toList();
-  } on FileSystemException {
+  } on PathNotFoundException {
     return const [];
   }
 }
@@ -46,8 +46,8 @@ List<(int, Uint8List)> _leer(File f) {
 List<File> _segs(Directory d) {
   try {
     return [for (final f in d.listSync().whereType<File>()) if (f.path.endsWith('.seg')) f]..sort((a, b) => a.path.compareTo(b.path));
-  } on FileSystemException {
-    return const []; // la carpeta no está (o desapareció durante la exportación)
+  } on PathNotFoundException {
+    return const []; // la carpeta no está (o desapareció durante la exportación); un error de permisos sí se informa
   }
 }
 
@@ -55,13 +55,13 @@ List<File> _segs(Directory d) {
 /// final, una fila por app con su nombre visible (`app`: CPU % de lo que sigue en el historial crudo). Corre en otro
 /// isolate: no bloquea la interfaz. Lanza si no se puede escribir.
 ///
-/// [alEscribir] (sólo pruebas; función de nivel superior) se llama con el temporal ya abierto, para simular un fallo.
-Future<File> exportarCsv(Directory datos, Directory destino, {DateTime? ahora, @visibleForTesting void Function()? alEscribir}) {
+/// [alEscribir] (sólo pruebas; función de nivel superior) se llama con la carpeta de datos y el temporal ya abierto, para simular un fallo.
+Future<File> exportarCsv(Directory datos, Directory destino, {DateTime? ahora, @visibleForTesting void Function(String datos)? alEscribir}) {
   final dd = datos.path, dest = destino.path, t = ahora ?? DateTime.now();
   return Isolate.run(() => _exportar(dd, dest, t, alEscribir));
 }
 
-File _exportar(String datos, String destino, DateTime ahora, void Function()? alEscribir) {
+File _exportar(String datos, String destino, DateTime ahora, void Function(String datos)? alEscribir) {
   final sep = Platform.pathSeparator;
   Directory(destino).createSync(recursive: true);
   final base = nombreExportacion(ahora).replaceFirst(RegExp(r'\.csv$'), '');
@@ -73,7 +73,7 @@ File _exportar(String datos, String destino, DateTime ahora, void Function()? al
   final o = tmp.openSync(mode: FileMode.write);
   var bien = false, cerrado = false;
   try {
-    alEscribir?.call();
+    alEscribir?.call(datos);
     final b = StringBuffer('$encabezadoCsv\r\n');
     void vaciar() {
       o.writeStringSync(b.toString());
@@ -138,8 +138,8 @@ File _exportar(String datos, String destino, DateTime ahora, void Function()? al
     }
     vaciar();
     o.flushSync();
+    cerrado = true; // si el cierre falla, no se intenta de nuevo (queda el error original)
     o.closeSync();
-    cerrado = true;
     tmp.renameSync(salida.path);
     bien = true;
   } finally {

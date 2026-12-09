@@ -33,7 +33,9 @@ void _grabar(Directory dir, {int horas = 2}) {
   a.cerrar();
 }
 
-void _fallaEnMedio() => throw StateError('falla simulada');
+void _borraDatos(String datos) => Directory(datos).deleteSync(recursive: true);
+
+void _fallaEnMedio(String _) => throw StateError('falla simulada');
 
 void main() {
   late Directory dir, destino;
@@ -108,9 +110,12 @@ void main() {
     expect(tmps(), isEmpty);
   });
 
-  test('exportarCsv: si la carpeta de datos desaparece, exporta sólo el encabezado', () async {
-    final f = await exportarCsv(Directory('${dir.path}/no-esta'), destino, ahora: DateTime(2026, 1, 2, 3, 6));
+  test('exportarCsv: si la carpeta de datos desaparece en medio de la exportación, exporta lo que pudo', () async {
+    _grabar(dir, horas: 1);
+    final f = await exportarCsv(dir, destino, ahora: DateTime(2026, 1, 2, 3, 6), alEscribir: _borraDatos);
+    expect(dir.existsSync(), isFalse);
     expect(f.readAsLinesSync(), [encabezadoCsv]);
+    dir.createSync(); // para el tearDown
   });
 
   test('exportarCsv sin historial: sólo el encabezado, y crea el destino', () async {
