@@ -145,14 +145,14 @@ TendenciaSerie? tendencia(List<double> x, List<double> y) {
 
 /// Escalones quitados de una serie de uso.
 class Escalones {
-  const Escalones(this.limpia, this.positivos, this.cuantos);
+  const Escalones(this.limpia, this.positivos, this.cuantos, [this.subidas = 0]);
 
   /// Serie sin los escalones (cada uno se descuenta del resto de la serie).
   final List<double> limpia;
 
-  /// Suma de los escalones positivos quitados y cantidad de escalones quitados.
+  /// Suma de los escalones positivos quitados, cantidad de escalones quitados y cuántos de ellos son positivos.
   final double positivos;
-  final int cuantos;
+  final int cuantos, subidas;
 }
 
 /// Marca los saltos que son escalones (instalaciones, borrados) en una serie de uso (x en días, y en GB). Causal: cada
@@ -184,12 +184,15 @@ List<bool> marcarEscalones(List<double> x, List<double> y, {required double mini
 /// son la tendencia: no se quita ninguno. Sólo mira esos [n] puntos (en el backtest, sólo el pasado del origen).
 Escalones limpiarEscalones(List<double> y, List<bool> marcas, int n) {
   final ys = y.sublist(0, n);
-  var positivos = 0.0, cuantos = 0;
+  var positivos = 0.0, cuantos = 0, subidas = 0;
   for (var i = 0; i + 1 < n && i < marcas.length; i++) {
     if (!marcas[i]) continue;
     cuantos++;
     final d = ys[i + 1] - ys[i];
-    if (d > 0) positivos += d;
+    if (d > 0) {
+      positivos += d;
+      subidas++;
+    }
   }
   final crecimiento = n == 0 ? 0.0 : ys.last - ys.first;
   if (cuantos == 0 || (cuantos >= U.escalonesRecurrentes && crecimiento > 0 && positivos > U.escalonesCrecimiento * crecimiento)) {
@@ -201,7 +204,7 @@ Escalones limpiarEscalones(List<double> y, List<bool> marcas, int n) {
     if (marcas[i - 1]) corrimiento += ys[i] - ys[i - 1];
     out.add(ys[i] - corrimiento);
   }
-  return Escalones(out, positivos, cuantos);
+  return Escalones(out, positivos, cuantos, subidas);
 }
 
 /// Quita los escalones de toda la serie ([marcarEscalones] + [limpiarEscalones]).
@@ -224,18 +227,29 @@ double _senDelgado(List<double> x, List<double> y, int n) {
 /// Modelo del uso de un disco: tendencia, pendiente del pronóstico, ritmo de los escalones positivos quitados y errores
 /// del backtest por horizonte (días → errores ordenados, en GB, sobre la serie cruda).
 class ModeloDisco {
-  const ModeloDisco({required this.tendencia, required this.pendiente, required this.ritmoEscalones, required this.errores, this.escalones = 0});
+  const ModeloDisco(
+      {required this.tendencia, required this.pendiente, required this.ritmoEscalones, required this.errores, this.escalones = 0, Map<double, List<double>>? erroresSinEscalones})
+      : erroresSinEscalones = erroresSinEscalones ?? errores;
 
   final TendenciaSerie tendencia;
   final double pendiente, ritmoEscalones;
 
-  /// Escalones quitados en la ventana (con uno solo, su ritmo ensancha la banda pero no alcanza para avisar).
+  /// Escalones POSITIVOS quitados en la ventana (instalaciones; un borrado no cuenta). Con menos de
+  /// U.escalonesParaAvisar, su ritmo y sus errores ensanchan la banda pero no alcanzan para avisar.
   final int escalones;
+
+  /// Errores del backtest sin las ventanas que contienen un escalón positivo quitado (para el aviso con una instalación
+  /// aislada).
+  final Map<double, List<double>> erroresSinEscalones;
   final Map<double, List<double>> errores;
 
   /// Horizontes con errores suficientes (en orden).
-  List<double> get calibrados => [for (final h in U.horizontesDisco) if ((errores[h]?.length ?? 0) >= U.erroresMin) h];
+  List<double> get calibrados => calibradosDe(errores);
 }
+
+/// Horizontes con errores suficientes en [errores] (en orden).
+List<double> calibradosDe(Map<double, List<double>> errores) =>
+    [for (final h in U.horizontesDisco) if ((errores[h]?.length ?? 0) >= U.erroresMin) h];
 
 ModeloDisco? modeloDisco(List<double> x, List<double> y, {double? totalGB}) {
   final n = math.min(x.length, y.length);
@@ -247,6 +261,13 @@ ModeloDisco? modeloDisco(List<double> x, List<double> y, {double? totalGB}) {
   if (t == null) return null;
   // Backtest de origen móvil: pronóstico ingenuo con tendencia desde cada origen, error contra la serie cruda.
   final errores = {for (final h in U.horizontesDisco) h: <double>[]};
+  final sinEscalones = {for (final h in U.horizontesDisco) h: <double>[]};
+  // Escalones positivos quitados acumulados hasta cada diferencia (para saber si una ventana del backtest tiene uno).
+  final quitados = esc.cuantos > 0;
+  final acum = List<int>.filled(n, 0);
+  for (var i = 1; i < n; i++) {
+    acum[i] = acum[i - 1] + (quitados && marcas[i - 1] && y[i] > y[i - 1] ? 1 : 0);
+  }
   final cada = U.origenCada.inMilliseconds / _msDia, tol = U.toleranciaHorizonte.inMilliseconds / _msDia;
   var proximo = x[0] + U.historiaOrigenDias;
   for (var o = 0; o < n; o++) {
@@ -259,7 +280,9 @@ ModeloDisco? modeloDisco(List<double> x, List<double> y, {double? totalGB}) {
       if (objetivo > x[n - 1] + tol) break;
       var j = _cercano(x, objetivo, o);
       if ((x[j] - objetivo).abs() > tol) continue;
-      errores[h]!.add(y[j] - (y[o] + b * (x[j] - x[o])));
+      final e = y[j] - (y[o] + b * (x[j] - x[o]));
+      errores[h]!.add(e);
+      if (acum[j] == acum[o]) sinEscalones[h]!.add(e);
     }
   }
   final dias = x[n - 1] - x[0];
@@ -267,12 +290,16 @@ ModeloDisco? modeloDisco(List<double> x, List<double> y, {double? totalGB}) {
     tendencia: t,
     pendiente: _senDelgado(x, esc.limpia, n),
     ritmoEscalones: dias > 0 ? esc.positivos / dias : 0,
-    escalones: esc.cuantos,
-    errores: {
-      for (final e in errores.entries) e.key: (e.value.length > U.erroresMax ? e.value.sublist(e.value.length - U.erroresMax) : e.value)..sort()
-    },
+    escalones: esc.subidas,
+    errores: _recortar(errores),
+    erroresSinEscalones: _recortar(sinEscalones),
   );
 }
+
+Map<double, List<double>> _recortar(Map<double, List<double>> errores) => {
+      for (final e in errores.entries) e.key: (e.value.length > U.erroresMax ? e.value.sublist(e.value.length - U.erroresMax) : e.value)..sort()
+    };
+
 
 /// Índice de x (ordenada) más cercano a [v], buscando desde [desde].
 int _cercano(List<double> x, double v, int desde) {
@@ -534,7 +561,6 @@ List<Proyeccion> proyectar(DatosProyeccion d, Map<String, ResultadoEvaluacion> e
 
 List<_Entrada> _entradas(List<Muestra> l) => [for (final m in [...l]..sort((x, y) => x.hora.compareTo(y.hora))) _Entrada(m)];
 
-String _entre(double p10, double p90) => p90.round() == 0 ? Tx.enMenosDeUnDia : Tx.entreDias('${p10.round()}', '${p90.round()}');
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Disco.
@@ -542,11 +568,12 @@ String _entre(double p10, double p90) => p90.round() == 0 ? Tx.enMenosDeUnDia : 
 /// Curva del uso a h días para el cuantil τ del error: Û(h) = U + b·h + q_τ(e_h), con q_τ de los errores del backtest
 /// del horizonte (escalados por ACI alrededor de su mediana), interpolada entre horizontes y, más allá del último
 /// calibrado, proporcional a h.
-double Function(double h) _curva(ModeloDisco m, List<double> hs, double usado, double tau, double Function(double h) escala) {
+double Function(double h) _curva(ModeloDisco m, List<double> hs, double usado, double tau, double Function(double h) escala,
+    {Map<double, List<double>>? errores}) {
   final qe = [
     for (final hk in hs)
       () {
-        final e = m.errores[hk]!;
+        final e = (errores ?? m.errores)[hk]!;
         final med = _pctOrdenado(e, 0.5);
         return med + escala(hk) * (_pctOrdenado(e, tau) - med);
       }(),
@@ -664,8 +691,20 @@ List<Proyeccion> _discos(AnalisisHorario a, _Entrada ult, Map<String, double> es
     final p10Bruto = math.min(p10Pesimista, p10C ?? double.infinity);
     // Para avisar, el ritmo de los escalones sólo cuenta con dos o más en la ventana (una instalación aislada ensancha
     // la banda pero no abre una advertencia).
-    final sAviso = t.pendienteEn(_z80) + (m.escalones >= U.escalonesParaAvisar ? m.ritmoEscalones : 0);
-    final p10Aviso = math.min(sAviso > 0 ? libre / sAviso : double.infinity, p10C ?? double.infinity);
+    final variosEscalones = m.escalones >= U.escalonesParaAvisar;
+    final sAviso = t.pendienteEn(_z80) + (variosEscalones ? m.ritmoEscalones : 0);
+    // Lo mismo con el p10 calibrado: con una instalación aislada, el de los errores sin las ventanas que la contienen.
+    double? p10CAviso = p10C;
+    if (!variosEscalones) {
+      final hs2 = calibradosDe(m.erroresSinEscalones);
+      p10CAviso = hs2.isEmpty
+          ? null
+          : (() {
+              final d = _cruce(_curva(m, hs2, usado, 0.9, esc, errores: m.erroresSinEscalones), total);
+              return d != null && d <= hs2.last ? d : null;
+            })();
+    }
+    final p10Aviso = math.min(sAviso > 0 ? libre / sAviso : double.infinity, p10CAviso ?? double.infinity);
     final hayTendencia = t.p < U.pTendenciaDisco && m.pendiente > 0;
     final medF = hayTendencia ? libre / m.pendiente : double.infinity;
     if (medF > cap) {
@@ -673,11 +712,15 @@ List<Proyeccion> _discos(AnalisisHorario a, _Entrada ult, Map<String, double> es
         // Ni el borde pesimista llega a llenarlo dentro del tope.
         filas.add(Proyeccion(id: id, titulo: titulo, valor: hayTendencia ? Tx.masDeUnAnio : Tx.sinTendencia, mostrar: mostrar(id)));
       } else {
-        // Sin mediana dentro del tope pero con un riesgo temprano: sólo el p10.
+        // Sin mediana dentro del tope pero con un riesgo temprano: sólo el p10. Dentro de U.p10Incidente días «podría
+        // llenarse en ≈ N días» (advertencia si el p10 sin una instalación aislada también cae ahí); si no, «en más de N
+        // días», informativa.
+        final cerca = p10Bruto <= U.p10Incidente;
         filas.add(Proyeccion(
           id: id,
           titulo: titulo,
-          valor: Tx.enMasDeDias('${p10Bruto.round()}'), // informativa: nunca advertencia
+          valor: cerca ? Tx.podriaLlenarseEn(p10Bruto.round()) : Tx.enMasDeDias(p10Bruto.round()),
+          nivel: cerca && p10Aviso <= U.p10Incidente ? Nivel.advertencia : null,
           mostrar: mostrar(id),
           p10Dias: p10Bruto,
         ));
@@ -725,7 +768,7 @@ List<Proyeccion> _discos(AnalisisHorario a, _Entrada ult, Map<String, double> es
     filas.add(Proyeccion(
       id: id,
       titulo: titulo,
-      valor: p90 == null ? Tx.enMasDeDias('${p10.round()}') : _entre(p10, p90),
+      valor: p90 == null ? Tx.enMasDeDias(p10.round()) : Tx.entreDias(p10.round(), p90.round()),
       nivel: p10Alerta <= U.p10Incidente ? Nivel.advertencia : null,
       mostrar: mostrar(id),
       confianza: !calibrada

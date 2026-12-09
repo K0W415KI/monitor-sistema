@@ -122,8 +122,16 @@ abstract final class Tx {
   static const sinTendencia = 'Sin tendencia clara';
   static const otrasProyecciones = 'Otras proyecciones';
   static String cadaPunto(int p) => 'cada punto: $p % de probabilidad';
-  static String entreDias(String a, String b) => 'entre $a y $b días';
-  static String masProbable(String d) => 'más probable: $d días';
+  /// «1 día», «N días».
+  static String dias(int n) => n == 1 ? '1 día' : '$n días';
+
+  /// «entre 12 y 20 días»; con los dos iguales, «en ≈ N días»; con el máximo en 0, «en menos de un día».
+  static String entreDias(int a, int b) => b <= 0
+      ? enMenosDeUnDia
+      : a == b
+          ? enDias(a)
+          : 'entre $a y ${dias(b)}';
+  static String masProbable(int d) => d <= 0 ? 'más probable: menos de un día' : 'más probable: ${dias(d)}';
   static const metrica = 'Métrica';
   static String discoSeLlena(String u) => 'Disco $u: se llena';
   static String posibleFuga(String app) => 'Posible fuga · $app';
@@ -133,8 +141,9 @@ abstract final class Tx {
   static const sinRiesgo = 'sin riesgo';
   static String anios(int n) => '≈ $n años';
   static String bateriaTasa(int pct, int porMes) => '$pct % · −$porMes %/mes';
-  static String enDias(String d) => 'en ≈ $d días';
-  static String enMasDeDias(String d) => 'en más de $d días';
+  static String enDias(int d) => d <= 0 ? enMenosDeUnDia : 'en ≈ ${dias(d)}';
+  static String enMasDeDias(int d) => d <= 0 ? enMenosDeUnDia : 'en más de ${dias(d)}';
+  static String podriaLlenarseEn(int d) => d <= 0 ? 'podría llenarse en menos de un día' : 'podría llenarse en ≈ ${dias(d)}';
   static const masDeUnAnio = 'más de un año';
   static const sinEspacio = 'sin espacio libre';
   static const enMenosDeUnDia = 'en menos de un día';

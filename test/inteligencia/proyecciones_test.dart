@@ -63,7 +63,7 @@ void main() {
       expect(c.p10Dias, lessThanOrEqualTo(0.7 * c.medianaDias! + 1e-9));
       expect(c.p90Dias, greaterThanOrEqualTo(1.5 * c.medianaDias! - 1e-9));
       expect(c.confianza, Confianza.baja);
-      expect(c.valor, Tx.entreDias('${c.p10Dias!.round()}', '${c.p90Dias!.round()}'));
+      expect(c.valor, Tx.entreDias(c.p10Dias!.round(), c.p90Dias!.round()));
       expect(c.cuantilesDias!.toSet().length, greaterThan(10)); // no son 20 puntos en un mismo valor
       expect(c.destacada, isTrue);
       expect(c.cuantilesDias, hasLength(20));
@@ -121,7 +121,7 @@ void main() {
       expect(c.p90Dias, isNull);
       expect(c.cuantilesDias, isNull);
       expect(c.destacada, isFalse);
-      expect(c.valor, Tx.enMasDeDias('${c.p10Dias!.round()}'));
+      expect(c.valor, Tx.enMasDeDias(c.p10Dias!.round()));
     });
 
     test('0,1 GB/día y dos saltos reales de 40 GB en 30 días con 60 GB libres: p10 ≈ 22 días, no «más de un año»', () {
@@ -158,8 +158,7 @@ void main() {
       expect(incidentesDe(l, _fin, recientes), isEmpty);
     });
 
-    test('«en más de N días» es informativa: nunca advertencia aunque N ≤ 3', () {
-      // Dos instalaciones de 40 GB (escalones: cuentan para avisar), sin tendencia propia, con 4 GB libres.
+    test('dos instalaciones de 40 GB sin tendencia propia y 4 GB libres: «podría llenarse en ≈ N días», advertencia e incidente', () {
       final r = math.Random(13);
       final pts = [
         for (var h = 0; h < 30 * 24; h++)
@@ -173,8 +172,58 @@ void main() {
       final c = _id(l, 'espacio:C');
       expect(c.medianaDias, isNull);
       expect(c.p10Dias, lessThanOrEqualTo(3));
-      expect(c.valor, Tx.enMasDeDias('${c.p10Dias!.round()}'));
-      expect(c.nivel, isNull);
+      expect(c.valor, Tx.podriaLlenarseEn(c.p10Dias!.round()));
+      expect(c.nivel, Nivel.advertencia);
+      expect(incidentesDe(l, _fin, recientes).map((i) => i.id), ['espacio:C']);
+    });
+
+    List<PuntoHistorico> saltos(List<(int, double)> s, {int semilla = 14}) {
+      final r = math.Random(semilla);
+      return [
+        for (var h = 0; h < 30 * 24; h++)
+          () {
+            var v = 300.0 + 0.05 * _normal(r);
+            for (final (dia, gb) in s) {
+              if (h >= dia * 24) v += gb;
+            }
+            return PuntoHistorico(_fin.subtract(Duration(hours: 30 * 24 - 1 - h)), v, v, v);
+          }(),
+      ];
+    }
+
+    test('1 TB con dos saltos de 100 GB en 30 días y 90 GB libres: advertencia', () {
+      final recientes = [_conDisco(libre: 90 * _gb, total: 1000 * _gb)];
+      final l = proyectar(DatosProyeccion(horarias: {'usado:C': saltos([(8, 100), (22, 100)])}, recientes: recientes), const {});
+      expect(_id(l, 'espacio:C').nivel, Nivel.advertencia);
+      expect(incidentesDe(l, _fin, recientes).map((i) => i.id), ['espacio:C']);
+    });
+
+    test('un borrado y una instalación no son dos escalones positivos: sin advertencia', () {
+      final a = analizar({'usado:C': saltos([(8, -40), (22, 40)])});
+      expect(a.discos['C']!.escalones, 1);
+      final recientes = [_conDisco(libre: 4 * _gb)];
+      final l = proyectar(DatosProyeccion(analisis: a, recientes: recientes), const {});
+      expect(_id(l, 'espacio:C').nivel, isNull);
+      expect(incidentesDe(l, _fin, recientes), isEmpty);
+    });
+
+    test('calibrado con una sola instalación: el p10 de los errores con el salto no da advertencia', () {
+      // Tendencia real (2 GB/día, calibrada) y una instalación de 60 GB hace 10 días; 20 GB libres: sin el salto, ≈ 10 d.
+      final r = math.Random(15);
+      final pts = [
+        for (var h = 0; h < 30 * 24; h++)
+          () {
+            final v = 300 + 2.0 * h / 24 + (h >= 20 * 24 ? 60 : 0) + 0.3 * _normal(r);
+            return PuntoHistorico(_fin.subtract(Duration(hours: 30 * 24 - 1 - h)), v, v, v);
+          }(),
+      ];
+      final a = analizar({'usado:C': pts});
+      expect(a.discos['C']!.escalones, 1);
+      expect(a.discos['C']!.calibrados, isNotEmpty);
+      final recientes = [_conDisco(libre: 20 * _gb)];
+      final l = proyectar(DatosProyeccion(analisis: a, recientes: recientes), const {});
+      expect(_id(l, 'espacio:C').p10Dias, lessThanOrEqualTo(3)); // la banda sí muestra el riesgo del salto
+      expect(_id(l, 'espacio:C').nivel, isNull);
       expect(incidentesDe(l, _fin, recientes), isEmpty);
     });
 
@@ -441,6 +490,29 @@ void main() {
     mo.actualizar(Muestra.desde(mapaMuestra(hora: t, discos: discos)));
     expect(mo.aci['espacio:C@1'], isNull); // venció hace 2 días: no se puntúa
     expect(mo.aci['espacio:C@3']?.cobertura, isNotNull); // vence justo ahora: sí
+  });
+
+  test('ACI: un reinicio al rato no vuelve a emitir las bandas del disco del mismo análisis', () async {
+    final dir = Directory.systemTemp.createTempSync('reemision');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final an = AnalisisHorario(discos: {'C': _modeloCalibrado()});
+    final discos = [discoMap(libre: 20 * _gb, total: 1000 * _gb)];
+    var mo = MotorInteligente(datos: dir, fuente: FuenteProyecciones(leer: (_, _) async => an), reloj: () => _fin);
+    await mo.cargar();
+    mo.actualizar(Muestra.desde(mapaMuestra(hora: _fin, discos: discos)));
+    expect(mo.pendientesAci('espacio:C@7'), 1);
+    await mo.guardar();
+    final t = _fin.add(const Duration(minutes: 10));
+    mo = MotorInteligente(datos: dir, fuente: FuenteProyecciones(leer: (_, _) async => an), reloj: () => t);
+    await mo.cargar();
+    mo.actualizar(Muestra.desde(mapaMuestra(hora: t, discos: discos)));
+    expect(mo.pendientesAci('espacio:C@7'), 1);
+    // Una hora después (análisis nuevo) sí.
+    final t2 = t.add(const Duration(hours: 1, minutes: 2));
+    mo.actualizar(Muestra.desde(mapaMuestra(hora: t2, discos: discos)));
+    await mo.esperarAnalisis();
+    mo.actualizar(Muestra.desde(mapaMuestra(hora: t2.add(const Duration(minutes: 1)), discos: discos)));
+    expect(mo.pendientesAci('espacio:C@7'), 2);
   });
 
   test('replay: con una lectura horaria lenta en curso no se avanza la recarga y se puede esperar', () async {

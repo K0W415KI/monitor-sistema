@@ -375,7 +375,7 @@ class _TarjetaDestacada extends StatelessWidget {
       etiqueta: x.titulo,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
         if (p10 != null && p90 != null)
-          Text(Tx.entreDias(p10.round().toString(), p90.round().toString()),
+          Text(Tx.entreDias(p10.round(), p90.round()),
               style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: p.tx, fontFeatures: tabulares)),
         const SizedBox(height: 6),
         Align(
@@ -403,7 +403,7 @@ class _TarjetaDestacada extends StatelessWidget {
         ),
         const SizedBox(height: 4),
         Text(
-          [Tx.cadaPunto(5), if (med != null) Tx.masProbable(med.round().toString())].join(sepPunto),
+          [Tx.cadaPunto(5), if (med != null) Tx.masProbable(med.round())].join(sepPunto),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(fontSize: 11, color: p.t3),

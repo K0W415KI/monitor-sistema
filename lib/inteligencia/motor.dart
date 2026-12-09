@@ -135,6 +135,12 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
   List<Incidente> _deProyecciones = const [];
   DateTime? _tProyeccion, _tTermica, _tRecarga;
   int _versionAnalisis = -1;
+
+  /// Hora (de las muestras) de la última emisión de bandas del disco; se guarda en motor.json.
+  DateTime? _tBandasDisco;
+
+  /// Bandas pendientes de verificar para [clave] (para pruebas y diagnóstico).
+  int pendientesAci(String clave) => _pendientesAci[clave]?.length ?? 0;
   bool _recargada = false;
 
   /// Autoevaluación por id de proyección (tarea 16): con MASE >= 1 la proyección no se muestra.
@@ -264,7 +270,13 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
       _verificarBandas(t, recientes.last);
       final escalas = {for (final e in aci.entries) e.key: e.value.escala};
       _proyecciones = proyectar(DatosProyeccion(recientes: recientes, analisis: analisis, escalas: escalas), evaluaciones);
-      _emitirBandas(t, recientes, analisis, escalas, discos: version != versionAnterior);
+      // Bandas del disco: una vez por análisis horario. El número de versión es de este proceso; para que un reinicio
+      // (que vuelve a leer el mismo historial) no las emita de nuevo, se guarda la hora de la última emisión.
+      final ultima = _tBandasDisco;
+      final discos = version != versionAnterior &&
+          (ultima == null || t.isBefore(ultima) || t.difference(ultima) >= U.recargaHorarias - U.proyeccionCada);
+      if (discos) _tBandasDisco = t;
+      _emitirBandas(t, recientes, analisis, escalas, discos: discos);
     } else if (vencido(_tTermica, U.termicaCada)) {
       _tTermica = t;
       final ev = evaluaciones;
@@ -484,6 +496,7 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
       'avisos': [for (final a in _avisosHora) a.millisecondsSinceEpoch],
       'adoptando': [for (final d in _detectores) if (d.adoptando || d.silenciada) d.serie],
       'aci': {for (final e in aci.entries) e.key: e.value.toJson()},
+      if (_tBandasDisco != null) 'bandasDisco': _tBandasDisco!.millisecondsSinceEpoch,
       'pendientes': {
         for (final e in _pendientesAci.entries) e.key: [for (final p in e.value) [p.$1.millisecondsSinceEpoch, p.$2, p.$3]]
       },
@@ -503,6 +516,8 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
       if (adoptando.contains(d.serie)) d.silenciar();
     }
     // Proyecciones (opcionales: un motor.json anterior no los tiene).
+    final bd = j['bandasDisco'];
+    if (bd is num) _tBandasDisco = ms(bd);
     final a = j['aci'];
     if (a is Map) {
       a.forEach((k, v) {
