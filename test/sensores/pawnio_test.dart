@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:monitor_sistema/modelo.dart';
 import 'package:monitor_sistema/nativo.dart';
 import 'package:monitor_sistema/preferencias.dart';
 import 'package:monitor_sistema/sensores/pawnio.dart';
@@ -19,7 +20,154 @@ class _FuenteFalsa implements FuenteCompartida {
   void cerrar() => cerrada = true;
 }
 
+/// Registros `SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX` de RelationProcessorCore (48 bytes con un grupo), como los da
+/// Windows: [nucleos] = (clase de eficiencia, máscara del grupo 0).
+Uint8List _topologia(List<(int, int)> nucleos) {
+  final b = ByteData(48 * nucleos.length);
+  for (var i = 0; i < nucleos.length; i++) {
+    final o = 48 * i;
+    b.setUint32(o, 0, Endian.little); // RelationProcessorCore
+    b.setUint32(o + 4, 48, Endian.little);
+    b.setUint8(o + 8, nucleos[i].$2.bitLength > 1 && (nucleos[i].$2 & (nucleos[i].$2 - 1)) != 0 ? 1 : 0); // LTP_PC_SMT
+    b.setUint8(o + 9, nucleos[i].$1);
+    b.setUint16(o + 30, 1, Endian.little); // GroupCount
+    b.setUint64(o + 32, nucleos[i].$2, Endian.little);
+    b.setUint16(o + 40, 0, Endian.little);
+  }
+  return b.buffer.asUint8List();
+}
+
+/// El equipo del dueño: 2 P-cores con Hyper-Threading (lógicos 0–3) y 8 E-cores (lógicos 4–11), 12 lógicos.
+final _hibrido = _topologia([(1, 0x3), (1, 0xC), for (var i = 4; i < 12; i++) (0, 1 << i)]);
+
 void main() {
+  group('topología de núcleos', () {
+    test('2P+8E: clases y lógicos de cada núcleo, en orden', () {
+      final t = parsearTopologia(_hibrido);
+      expect(t, hasLength(10));
+      expect(t[0].eficiencia, 1);
+      expect(t[0].logicos, [0, 1]);
+      expect(t[1].logicos, [2, 3]);
+      expect(t[2].eficiencia, 0);
+      expect(t[2].logicos, [4]);
+      expect(t[9].logicos, [11]);
+    });
+
+    test('otros grupos suman la base; registros con máscara vacía se saltean (como el helper)', () {
+      final b = _topologia([(0, 0x1), (0, 0), (0, 0x2)]);
+      ByteData.sublistView(b).setUint16(48 * 2 + 40, 1, Endian.little); // el tercero, en el grupo 1
+      final t = parsearTopologia(b, bases: const [0, 64]);
+      expect([for (final n in t) n.logicos], [
+        [0],
+        [65],
+      ]);
+    });
+
+    test('el equipo real: un núcleo por registro y lógicos dentro de los que hay', () {
+      final t = topologiaNucleos();
+      expect(t, isNotEmpty);
+      final todos = [for (final n in t) ...n.logicos];
+      expect(todos.toSet(), hasLength(todos.length));
+      expect(todos.every((i) => i >= 0 && i < Platform.numberOfProcessors), isTrue);
+    }, tags: ['nativo']);
+  });
+
+  group('núcleos de PawnIO (Intel)', () {
+    Muestra conLogicos(Map<String, Object?> hw, List<double> logicos) {
+      final m = mapaMuestra();
+      m['hw'] = hw;
+      m['logicos'] = logicos;
+      return Muestra.desde(m);
+    }
+
+    // Uso por lógico: el lógico i está al i·5 %.
+    final logicos = [for (var i = 0; i < 12; i++) i * 5.0];
+    final grados = [70.0, 71.0, 60.0, 61.0, 62.0, 63.0, 64.0, 65.0, 66.0, 67.0];
+
+    test('2P+8E / 12 lógicos: P-core 0 = promedio de LP0 y LP1, E-core 0 = LP4', () {
+      final l = LecturaPawnio(paqueteC: 72, nucleosC: grados, estado: 0, version: 1, fabricante: 1);
+      final hw = combinarTemperaturas(l, const {'ok': false}, parsearTopologia(_hibrido));
+      final nombres = [for (final n in hw['nucleos'] as List) (n as List).first];
+      expect(nombres, ['P-core 0', 'P-core 1', for (var i = 0; i < 8; i++) 'E-core $i']);
+      final m = conLogicos(hw, logicos);
+      expect(m.nucleos, hasLength(10));
+      expect(m.nucleos[0].nombre, 'P0');
+      expect(m.nucleos[0].uso, (0 + 5) / 2);
+      expect(m.nucleos[0].temp, 70.0);
+      expect(m.nucleos[1].uso, (10 + 15) / 2);
+      expect(m.nucleos[2].nombre, 'E0');
+      expect(m.nucleos[2].uso, 20.0); // LP4
+      expect(m.nucleos[2].temp, 60.0);
+      expect(m.nucleos[9].nombre, 'E7');
+      expect(m.nucleos[9].uso, 55.0); // LP11
+    });
+
+    test('un núcleo sin dato en el medio no corre a los demás', () {
+      final conHueco = <double?>[...grados]..[3] = null;
+      final b = compartida(nucleosDc: [for (final g in conHueco) g == null ? -32768 : (g * 10).round()]);
+      final l = parsearCompartida(b, 101000)!;
+      expect(l.nucleosC, hasLength(10));
+      expect(l.nucleosC[3], isNull);
+      final m = conLogicos(combinarTemperaturas(l, const {'ok': false}, parsearTopologia(_hibrido)), logicos);
+      expect(m.nucleos[3].nombre, 'E1');
+      expect(m.nucleos[3].temp, isNull);
+      expect(m.nucleos[3].uso, 25.0, reason: 'el uso sigue siendo el de su lógico');
+      expect(m.nucleos[4].nombre, 'E2');
+      expect(m.nucleos[4].temp, 62.0);
+      expect(m.nucleos[4].uso, 30.0);
+    });
+
+    test('clases iguales (no híbrido): «Core n» y uso de sus dos lógicos', () {
+      final uniforme = parsearTopologia(_topologia([for (var i = 0; i < 4; i++) (0, 0x3 << (2 * i))]));
+      final l = LecturaPawnio(paqueteC: 60, nucleosC: const [50, 51, 52, 53], estado: 0, version: 1, fabricante: 1);
+      final hw = combinarTemperaturas(l, const {'ok': false}, uniforme);
+      expect([for (final n in hw['nucleos'] as List) (n as List).first], ['Core 0', 'Core 1', 'Core 2', 'Core 3']);
+      final m = conLogicos(hw, [10, 20, 30, 40, 50, 60, 70, 80]);
+      expect(m.nucleos[1].nombre, 'Núcleo 1');
+      expect(m.nucleos[1].uso, 35.0);
+    });
+
+    test('sin topología quedan «Core n» sin emparejar', () {
+      final l = LecturaPawnio(paqueteC: 60, nucleosC: const [50, 51], estado: 0, version: 1, fabricante: 1);
+      expect(combinarTemperaturas(l, const {'ok': false})['nucleos'], [
+        ['Core 0', 50.0],
+        ['Core 1', 51.0],
+      ]);
+    });
+  });
+
+  group('seqlock', () {
+    test('la copia vale si la secuencia no cambió y sus bytes 8–11 son esa secuencia', () {
+      final b = compartida(secuencia: 4);
+      expect(copiarConSeqlock(() => 4, () => b), same(b));
+    });
+
+    test('bytes 8–11 de la copia distintos de la secuencia leída antes → se reintenta y da null', () {
+      final b = compartida(secuencia: 6); // la copia salió de otra escritura
+      var copias = 0;
+      expect(copiarConSeqlock(() => 4, () {
+        copias++;
+        return b;
+      }), isNull);
+      expect(copias, 4);
+    });
+
+    test('impar al empezar → reintenta; después lee', () {
+      final secuencias = [5, 6, 6];
+      var i = 0;
+      final b = compartida(secuencia: 6);
+      expect(copiarConSeqlock(() => secuencias[i++], () => b), same(b));
+    });
+
+    test('cambió durante la copia → reintenta', () {
+      final secuencias = [4, 6, 6, 6];
+      var i = 0;
+      final copiasHechas = [compartida(secuencia: 4), compartida(secuencia: 6)];
+      var c = 0;
+      expect(ByteData.sublistView(copiarConSeqlock(() => secuencias[i++], () => copiasHechas[c++])!).getUint32(8, Endian.little), 6);
+    });
+  });
+
   group('parsearCompartida', () {
     test('un buffer válido da 61,0 °C de paquete y 8 núcleos', () {
       final l = parsearCompartida(compartida(), 101000)!;
@@ -36,9 +184,11 @@ void main() {
       expect(parsearCompartida(compartida(secuencia: 5), 101000), isNull);
     });
 
-    test('marca de hace 11 s → null', () {
+    test('marca de hace 11 s → null; el corte es a los 6 s (contrato de la tarea 7)', () {
       expect(parsearCompartida(compartida(marcaMs: 100000), 111000), isNull);
-      expect(parsearCompartida(compartida(marcaMs: 100000), 109000), isNotNull);
+      expect(parsearCompartida(compartida(marcaMs: 100000), 107000), isNull);
+      expect(parsearCompartida(compartida(marcaMs: 100000), 105000), isNotNull);
+      expect(vencidaMsPawnio, 6000);
     });
 
     test('magia distinta → null', () {
@@ -46,16 +196,18 @@ void main() {
       expect(parsearCompartida(Uint8List(10), 101000), isNull);
     });
 
-    test('sin dato (-32768) queda en null o fuera de la lista', () {
+    test('sin dato (-32768) queda en null, en su posición', () {
       final l = parsearCompartida(compartida(paqueteDc: -32768, nucleosDc: [600, -32768, 620]), 101000)!;
       expect(l.paqueteC, isNull);
-      expect(l.nucleosC, [60.0, 62.0]);
+      expect(l.nucleosC, [60.0, null, 62.0]);
     });
 
     test('la cantidad de núcleos se acota a 64', () {
       final b = compartida();
       ByteData.sublistView(b).setUint16(28, 500, Endian.little);
-      expect(parsearCompartida(b, 101000)!.nucleosC, hasLength(8)); // los demás son sin dato
+      final n = parsearCompartida(b, 101000)!.nucleosC;
+      expect(n, hasLength(64));
+      expect(n.whereType<double>(), hasLength(8)); // los demás son sin dato
     });
 
     test('versión 2 → lectura con versión, sin valores, y estado desactualizado', () {
@@ -71,6 +223,8 @@ void main() {
       final d = LecturaPawnio.desde(m)!;
       expect(d.paqueteC, l.paqueteC);
       expect(d.nucleosC, l.nucleosC);
+      final conHueco = LecturaPawnio.desde(jsonDecode(jsonEncode(parsearCompartida(compartida(nucleosDc: [600, -32768]), 101000)!.aMapa())))!;
+      expect(conHueco.nucleosC, [60.0, null]);
       expect(d.estado, l.estado);
       expect(d.version, l.version);
       expect(LecturaPawnio.desde(null), isNull);
@@ -273,28 +427,93 @@ void main() {
     }, tags: ['nativo']);
   });
 
-  group('ControlPawnio', () {
-    test('pedir manda el mensaje y queda ocupado; el resultado guarda «habilitado»', () {
-      final enviados = <Object?>[];
+  group('ServicioPawnio (isolate del lector)', () {
+    Map<String, Object?> disp() => {'evento': 'pawnioDisponible', 'instalado': true, 'modulos': true, 'habilitado': false};
+
+    test('pawnio:revisar manda la disponibilidad; otro mensaje no es suyo; uno desconocido no se abre como URI', () {
+      final enviados = <Map<String, Object?>>[];
+      final s = ServicioPawnio(enviar: enviados.add, disponibilidad: disp, ejecutar: (_) async => 0);
+      expect(s.atender('pawnio:revisar'), isTrue);
+      expect(enviados, [disp()]);
+      expect(s.atender('pawnio:borrar-todo'), isTrue);
+      expect(enviados, hasLength(1));
+      expect(s.atender('visible'), isFalse);
+      expect(s.atender('https://pawnio.eu'), isFalse);
+    });
+
+    test('instalar bien: guarda «Sensores», reabre la sección y manda el resultado y la disponibilidad', () async {
+      final enviados = <Map<String, Object?>>[];
       final a = AlmacenMemoria();
-      final c = ControlPawnio(enviar: enviados.add, almacen: a);
+      var reabrir = 0;
+      final s = ServicioPawnio(enviar: enviados.add, disponibilidad: disp, ejecutar: (_) async => 0, almacen: a, alTerminar: () => reabrir++);
+      s.atender('pawnio:instalar');
+      expect(s.atender('pawnio:quitar'), isTrue, reason: 'una acción a la vez');
+      await pumpEventQueue();
+      expect(leerPawnioHabilitado(a), isTrue);
+      expect(reabrir, 1);
+      expect(enviados, [
+        {'evento': 'pawnio', 'accion': 'instalar', 'codigo': 0},
+        disp(),
+      ]);
+      s.atender('pawnio:quitar');
+      await pumpEventQueue();
+      expect(leerPawnioHabilitado(a), isFalse);
+    });
+
+    test('UAC cancelado: no guarda ni reabre; un fallo de lanzamiento da codigoFalloLanzar', () async {
+      final enviados = <Map<String, Object?>>[];
+      final a = AlmacenMemoria();
+      var reabrir = 0;
+      var codigo = codigoCancelado;
+      final s = ServicioPawnio(
+          enviar: enviados.add, disponibilidad: disp, ejecutar: (_) async => codigo < -10 ? throw StateError('x') : codigo, almacen: a, alTerminar: () => reabrir++);
+      s.atender('pawnio:instalar');
+      await pumpEventQueue();
+      expect(leerPawnioHabilitado(a), isFalse);
+      expect(reabrir, 0);
+      expect(enviados.first['codigo'], codigoCancelado);
+      codigo = -100;
+      enviados.clear();
+      s.atender('pawnio:instalar');
+      await pumpEventQueue();
+      expect(enviados.first['codigo'], codigoFalloLanzar);
+    });
+  });
+
+  group('ControlPawnio (isolate de la interfaz)', () {
+    test('pedir manda el mensaje y queda ocupado; revisar pide la disponibilidad al lector', () {
+      final enviados = <Object?>[];
+      final c = ControlPawnio(enviar: enviados.add);
+      c.revisar();
+      expect(enviados, ['pawnio:revisar']);
       c.pedir(AccionPawnio.instalar);
-      expect(enviados, ['pawnio:instalar']);
+      expect(enviados.last, 'pawnio:instalar');
       expect(c.ocupado, isTrue);
       c.pedir(AccionPawnio.instalar);
-      expect(enviados, hasLength(1), reason: 'no se lanza dos veces');
+      expect(enviados, hasLength(2), reason: 'no se lanza dos veces');
       c.recibirEvento(const {'evento': 'pawnio', 'accion': 'instalar', 'codigo': 0});
       expect(c.ocupado, isFalse);
-      expect(leerPawnioHabilitado(a), isTrue);
+      expect(c.ultimoCodigo, 0);
+    });
+
+    test('la disponibilidad llega del lector', () {
+      final c = ControlPawnio(enviar: (_) {});
+      expect(c.disponible, isNull);
+      c.recibirEvento(const {'evento': 'pawnioDisponible', 'instalado': true, 'modulos': false, 'habilitado': true});
+      expect(c.disponible, (instalado: true, modulos: false, habilitado: true));
+    });
+
+    test('quitar bien borra la lectura guardada: la tarjeta cambia sin esperar la próxima muestra', () {
+      final c = ControlPawnio(enviar: (_) {});
+      c.recibirMuestra({'pawnio': parsearCompartida(compartida(), 101000)!.aMapa()});
       c.pedir(AccionPawnio.quitar);
-      expect(enviados.last, 'pawnio:quitar');
       c.recibirEvento(const {'evento': 'pawnio', 'accion': 'quitar', 'codigo': 0});
-      expect(leerPawnioHabilitado(a), isFalse);
+      expect(c.lectura, isNull);
       expect(c.ultimoCodigo, isNull);
     });
 
     test('cancelar el UAC no deja error; un fallo sí', () {
-      final c = ControlPawnio(enviar: (_) {}, almacen: AlmacenMemoria());
+      final c = ControlPawnio(enviar: (_) {});
       c.pedir(AccionPawnio.instalar);
       c.recibirEvento(const {'evento': 'pawnio', 'accion': 'instalar', 'codigo': -1});
       expect(c.ultimoCodigo, isNull);
@@ -304,11 +523,18 @@ void main() {
     });
 
     test('la muestra trae la lectura', () {
-      final c = ControlPawnio(enviar: (_) {}, almacen: AlmacenMemoria());
+      final c = ControlPawnio(enviar: (_) {});
       c.recibirMuestra({'pawnio': parsearCompartida(compartida(), 101000)!.aMapa()});
       expect(c.lectura!.paqueteC, 61.0);
       c.recibirMuestra(const {'pawnio': null});
       expect(c.lectura, isNull);
     });
+  });
+
+  group('abrirElevado', () {
+    test('en las pruebas no hay MonitorAbrirElevado: no se lanza nada y da codigoFalloLanzar', () {
+      expect(hayAbrirElevado, isFalse);
+      expect(abrirElevado(r'C:\Windows\System32\cmd.exe', '/c exit 0'), codigoFalloLanzar);
+    }, tags: ['nativo']);
   });
 }

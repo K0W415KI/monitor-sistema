@@ -179,8 +179,9 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
     // Antes de la primera muestra, para no perder los incidentes que ya están abiertos al arrancar.
     _avisos = Avisos(_estado, _ventana, leerAvisos, anotar: _anotarAviso);
     _suscripciones.add(widget.datos.listen((mapa) {
-      // El lector manda por el mismo stream los resultados del helper de PawnIO: no son muestras.
-      if (mapa['evento'] == 'pawnio') {
+      // El lector manda por el mismo stream los resultados del helper de PawnIO y lo que averiguó (instalado, módulos):
+      // no son muestras.
+      if (mapa.containsKey('evento')) {
         _pawnio.recibirEvento(mapa);
         return;
       }

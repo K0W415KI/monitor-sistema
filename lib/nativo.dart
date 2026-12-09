@@ -346,6 +346,63 @@ List<Tiempos> tiemposNucleos() {
   return out;
 }
 
+// ---------- Topología de núcleos físicos ----------
+
+/// Un núcleo físico: su clase de eficiencia (en Intel híbridos, la mayor es la de los P-cores) y los índices de sus
+/// procesadores lógicos, en el mismo orden que [tiemposNucleos].
+class NucleoFisico {
+  const NucleoFisico(this.eficiencia, this.logicos);
+  final int eficiencia;
+  final List<int> logicos;
+}
+
+final _getLogicalProcessorInformationEx = _k32.lookupFunction<Int32 Function(Int32, Pointer<Uint8>, Pointer<Uint32>),
+    int Function(int, Pointer<Uint8>, Pointer<Uint32>)>('GetLogicalProcessorInformationEx');
+final _getActiveProcessorCount = _k32.lookupFunction<Uint32 Function(Uint16), int Function(int)>('GetActiveProcessorCount');
+
+/// Núcleos físicos con `GetLogicalProcessorInformationEx(RelationProcessorCore)`: la misma API y el mismo orden que usa
+/// el helper de sensores para publicar los grados por núcleo (registros con máscara vacía se saltean; tope de 64).
+List<NucleoFisico> topologiaNucleos() {
+  final tam = calloc<Uint32>();
+  Pointer<Uint8> buf = nullptr;
+  try {
+    _getLogicalProcessorInformationEx(0, nullptr, tam); // RelationProcessorCore = 0
+    if (tam.value == 0) return const [];
+    buf = calloc<Uint8>(tam.value);
+    if (_getLogicalProcessorInformationEx(0, buf, tam) == 0) return const [];
+    final bases = <int>[0];
+    for (var g = 0; g < 16; g++) {
+        bases.add(bases.last + _getActiveProcessorCount(g));
+    }
+    return parsearTopologia(Uint8List.fromList(buf.asTypedList(tam.value)), bases: bases);
+  } finally {
+    calloc.free(tam);
+    if (buf != nullptr) calloc.free(buf);
+  }
+}
+
+/// Interpreta los registros `SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX` (offsets de tool/offsets.ps1: Relationship 0,
+/// Size 4, Processor 8; en PROCESSOR_RELATIONSHIP, EfficiencyClass 1, GroupCount 22, GroupMask 24; GROUP_AFFINITY de
+/// 16 bytes con Mask 0 y Group 8). [bases]: índice del primer procesador lógico de cada grupo.
+List<NucleoFisico> parsearTopologia(Uint8List b, {List<int> bases = const [0]}) {
+  final d = ByteData.sublistView(b);
+  final out = <NucleoFisico>[];
+  for (var off = 0; off + 8 <= b.length;) {
+    final rel = d.getUint32(off, Endian.little), tam = d.getUint32(off + 4, Endian.little);
+    if (tam == 0 || off + tam > b.length) break;
+    if (rel == 0 && tam >= 48 && out.length < 64) {
+      final eficiencia = d.getUint8(off + 9), grupos = d.getUint16(off + 30, Endian.little);
+      if (grupos > 0) {
+        final mascara = d.getUint64(off + 32, Endian.little), grupo = d.getUint16(off + 40, Endian.little);
+        final base = grupo < bases.length ? bases[grupo] : grupo * 64;
+        if (mascara != 0) out.add(NucleoFisico(eficiencia, [for (var i = 0; i < 64; i++) if ((mascara >>> i) & 1 == 1) base + i]));
+      }
+    }
+    off += tam;
+  }
+  return out;
+}
+
 // ---------- Memoria compartida de HWiNFO ----------
 class HwLectura {
   final String sensor, etiqueta, unidad;
@@ -424,7 +481,6 @@ class HwInfo {
 
 // ---------- SHA-256, archivos bloqueados y ejecución elevada (PawnIO) ----------
 final _bcrypt = DynamicLibrary.open('bcrypt.dll');
-final _ole32 = DynamicLibrary.open('ole32.dll');
 
 final _bcryptOpen = _bcrypt.lookupFunction<Int32 Function(Pointer<IntPtr>, Pointer<Utf16>, Pointer<Utf16>, Uint32),
     int Function(Pointer<IntPtr>, Pointer<Utf16>, Pointer<Utf16>, int)>('BCryptOpenAlgorithmProvider');
@@ -522,12 +578,6 @@ class ArchivoBloqueado {
   }
 }
 
-final _shellExecuteEx = _shell32.lookupFunction<Int32 Function(Pointer<Uint8>), int Function(Pointer<Uint8>)>('ShellExecuteExW', isLeaf: true);
-final _getLastError = _k32.lookupFunction<Uint32 Function(), int Function()>('GetLastError', isLeaf: true);
-final _waitForSingleObject = _k32.lookupFunction<Uint32 Function(IntPtr, Uint32), int Function(int, int)>('WaitForSingleObject');
-final _getExitCodeProcess = _k32.lookupFunction<Int32 Function(IntPtr, Pointer<Uint32>), int Function(int, Pointer<Uint32>)>('GetExitCodeProcess');
-final _coInitializeEx = _ole32.lookupFunction<Int32 Function(Pointer<Void>, Uint32), int Function(Pointer<Void>, int)>('CoInitializeEx');
-final _coUninitialize = _ole32.lookupFunction<Void Function(), void Function()>('CoUninitialize');
 final _getCurrentProcessId = _k32.lookupFunction<Uint32 Function(), int Function()>('GetCurrentProcessId');
 
 /// La ventana en primer plano si es de este proceso (para que el UAC salga adelante), o 0.
@@ -543,43 +593,38 @@ int ventanaPropiaAdelante() {
   }
 }
 
-/// Ejecuta [exe] con [parametros] pidiendo elevación (`ShellExecuteExW`, verbo `runas`), espera a que termine y
-/// devuelve su código de salida. −1 si el usuario canceló el UAC (error 1223); −4 si no se pudo lanzar.
-/// Bloquea hasta que el proceso termina: llamarla en un isolate aparte.
+/// Ejecuta [exe] con [parametros] pidiendo elevación, espera a que termine y devuelve su código de salida. −1 si el
+/// usuario canceló el UAC (error 1223); −4 si no se pudo lanzar o si el ejecutable no trae la exportación (pruebas).
+///
+/// Lo hace `MonitorAbrirElevado`, exportada por `monitor_sistema.exe` (windows/runner/sha256_sensores.cpp):
+/// `ShellExecuteExW` (verbo `runas`) y `GetLastError` se llaman en C++, y la llamada FFI **no** es hoja, así que la
+/// espera del UAC no frena el recolector de los otros isolates. Bloquea hasta que el proceso termina: llamarla en un
+/// isolate aparte.
 int abrirElevado(String exe, String parametros, {int ventana = 0}) {
-  // SHELLEXECUTEINFOW en x64: 112 bytes.
-  final sei = calloc<Uint8>(112), verbo = 'runas'.toNativeUtf16(), f = exe.toNativeUtf16(), p = parametros.toNativeUtf16();
-  final codigo = calloc<Uint32>();
-  final com = _coInitializeEx(nullptr, 0x2 | 0x4); // COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE
+  final f = _abrirElevadoNativo;
+  if (f == null) return -4;
+  final e = exe.toNativeUtf16(), p = parametros.toNativeUtf16();
   try {
-    final d = sei.cast<Uint8>();
-    d.cast<Uint32>()[0] = 112; // cbSize
-    d.cast<Uint32>()[1] = 0x40 | 0x100 | 0x400; // SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI
-    (d + 8).cast<IntPtr>().value = ventana;
-    (d + 16).cast<Pointer<Utf16>>().value = verbo;
-    (d + 24).cast<Pointer<Utf16>>().value = f;
-    (d + 32).cast<Pointer<Utf16>>().value = p;
-    (d + 48).cast<Int32>().value = 0; // SW_HIDE
-    if (_shellExecuteEx(sei) == 0) {
-      return _getLastError() == 1223 ? -1 : -4; // ERROR_CANCELLED
-    }
-    final proceso = (d + 104).cast<IntPtr>().value;
-    if (proceso == 0) return -4;
-    try {
-      _waitForSingleObject(proceso, 0xFFFFFFFF);
-      return _getExitCodeProcess(proceso, codigo) == 0 ? -4 : codigo.value;
-    } finally {
-      _closeHandle(proceso);
-    }
+    return f(e, p, ventana);
   } finally {
-    if (com == 0 || com == 1) _coUninitialize();
-    calloc.free(sei);
-    calloc.free(verbo);
-    calloc.free(f);
+    calloc.free(e);
     calloc.free(p);
-    calloc.free(codigo);
   }
 }
+
+final int Function(Pointer<Utf16>, Pointer<Utf16>, int)? _abrirElevadoNativo = () {
+  try {
+    final exe = DynamicLibrary.executable();
+    if (!exe.providesSymbol('MonitorAbrirElevado')) return null;
+    return exe.lookupFunction<Int32 Function(Pointer<Utf16>, Pointer<Utf16>, IntPtr), int Function(Pointer<Utf16>, Pointer<Utf16>, int)>(
+        'MonitorAbrirElevado');
+  } catch (_) {
+    return null;
+  }
+}();
+
+/// La app trae la exportación `MonitorAbrirElevado` (false en las pruebas).
+bool get hayAbrirElevado => _abrirElevadoNativo != null;
 
 /// SHA-256 esperado de `monitor_sensores.exe`, en hexadecimal: lo incrusta en `monitor_sistema.exe` el paso de CMake
 /// que compila el helper (función exportada `MonitorSha256Sensores`). null si el ejecutable no la trae (pruebas).

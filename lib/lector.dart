@@ -60,6 +60,10 @@ class Lector {
   final LectorBateria _bateria;
   final LectorPawnio _pawnio;
 
+  /// Núcleos físicos (para nombrar y emparejar los grados por núcleo de PawnIO); se piden una vez, la primera vez que
+  /// el helper publica.
+  List<NucleoFisico>? _topologia;
+
   /// `GPU Engine` se lee cada 2 ticks con la ventana visible y cada 5 con la ventana oculta.
   bool oculta = false;
   int _tick = 0;
@@ -87,7 +91,7 @@ class Lector {
   List<(String, int)> _offNucleos = const [];
 
   Lector._(this._pdh, this._motores, this._lenta, LectorGpu? gpu, LectorDiscos? discos, Agrupador? agrupador, LectorBateria? bateria,
-      void Function(String, Object)? anotar, LectorPawnio? pawnio)
+      void Function(String, Object)? anotar, LectorPawnio? pawnio, this._topologia)
       : _anotar = anotar ?? _anotarLog,
         _pawnio = pawnio ?? LectorPawnio(),
         _gpu = gpu ?? LectorGpu(_pdh),
@@ -102,11 +106,12 @@ class Lector {
       Agrupador? agrupador,
       LectorBateria? bateria,
       void Function(String fuente, Object error)? anotar,
-      LectorPawnio? pawnio}) {
-    if (pdh != null) return Lector._(pdh, null, null, gpu, discos, agrupador, bateria, anotar, pawnio);
+      LectorPawnio? pawnio,
+      List<NucleoFisico>? topologia}) {
+    if (pdh != null) return Lector._(pdh, null, null, gpu, discos, agrupador, bateria, anotar, pawnio, topologia);
     final motores = Pdh(const [RutasGpu.motores]), lenta = Pdh(const [RutasPdh.cola]);
     final principales = [for (final r in [...RutasPdh.todas, RutasGpu.dedicada, RutasGpu.compartida]) if (r != RutasPdh.cola) r];
-    return Lector._(_PdhUnida(Pdh(principales), motores, lenta), motores, lenta, gpu, discos, agrupador, bateria, anotar, pawnio);
+    return Lector._(_PdhUnida(Pdh(principales), motores, lenta), motores, lenta, gpu, discos, agrupador, bateria, anotar, pawnio, topologia);
   }
 
   static void _anotarLog(String fuente, Object error) => dev.log('falló la fuente $fuente: $error', name: 'lector');
@@ -240,7 +245,8 @@ class Lector {
       'topMem': [for (final x in topMem.take(5)) [x.key, x.value[0], x.value[1]]],
       'energia': e == null ? [true, 255, -1] : [e.enchufada, e.porcentaje, e.segundosRestantes],
       'discos': discos,
-      'hw': combinarTemperaturas(pawnio, _seguro('hwinfo', _hw, const {'ok': false})),
+      'hw': combinarTemperaturas(pawnio, _seguro('hwinfo', _hw, const {'ok': false}),
+          pawnio == null ? const [] : _nucleosFisicos()),
       'pawnio': pawnio?.aMapa(),
       'sen': {
         'potencia': potencia,
@@ -360,11 +366,17 @@ class Lector {
     hw.cerrar();
     _pawnio.cerrar();
   }
+
+  List<NucleoFisico> _nucleosFisicos() => _topologia ??= _seguro<List<NucleoFisico>>('topologia', topologiaNucleos, const <NucleoFisico>[]);
+
+  /// Tras instalar o quitar el helper: deja de leer la sección vieja y la vuelve a buscar en la próxima lectura.
+  void reintentarPawnio() => _pawnio.reintentarYa();
 }
 
 /// Lee cada 2 s, con la ventana visible u oculta (spec §9). Mensajes de la interfaz al lector: `'visible'` y `'oculta'`
 /// (GPU Engine cada 2 ticks visible y cada 5 oculta); `'pawnio:instalar'` y `'pawnio:quitar'` (corre el helper con UAC y
-/// responde por el stream de datos `{'evento': 'pawnio', 'accion': …, 'codigo': n}`); otro String con ':' = URI a abrir.
+/// responde por el stream de datos `{'evento': 'pawnio', 'accion': …, 'codigo': n}`); `'pawnio:revisar'` (y el
+/// arranque) responde `{'evento': 'pawnioDisponible', …}` ([ServicioPawnio]); otro String con ':' = URI a abrir.
 Future<(Stream<Map<String, Object?>>, SendPort)> iniciarLector() async {
   final entrada = ReceivePort();
   // Un error que escape del isolate (no debería: cada fuente y cada tick lo atrapan) se anota en vez de perderse.
@@ -403,21 +415,11 @@ void _principal(SendPort salida) {
   }
   Timer(const Duration(milliseconds: 400), tick);
   Timer.periodic(const Duration(seconds: 2), (_) => tick());
-  var pawnioOcupado = false;
+  // PawnIO: registro, módulos y SHA-256 se miran acá, nunca en el isolate de la interfaz.
+  final pawnio = ServicioPawnio(enviar: salida.send, alTerminar: lector.reintentarPawnio)..anunciar();
   comandos.listen((m) {
-    final accion = m is String && m.startsWith('pawnio:') ? AccionPawnio.values.asNameMap()[m.substring(7)] : null;
-    if (accion != null) {
-      if (pawnioOcupado) return;
-      pawnioOcupado = true;
-      ejecutarAccionPawnio(accion)
-          .catchError((Object e) {
-            dev.log('falló pawnio:${accion.name}: $e', name: 'lector');
-            return codigoFalloLanzar;
-          })
-          .then((c) => salida.send(<String, Object?>{'evento': 'pawnio', 'accion': accion.name, 'codigo': c}))
-          .whenComplete(() => pawnioOcupado = false);
-    } else if (m is String && m.startsWith('pawnio:')) {
-      return; // acción desconocida: no es una URI
+    if (pawnio.atender(m)) {
+      return; // `pawnio:*` (una acción desconocida tampoco es una URI)
     } else if (m == 'visible') {
       lector.oculta = false;
     } else if (m == 'oculta') {

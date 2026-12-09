@@ -200,6 +200,33 @@ int main() {
     ::CloseHandle(ocupante);
   }
 
+  // HayExeApp: el exe de la app con el nombre de la compilación o el del
+  // paquete (MonitorDelSistema.exe).
+  {
+    wchar_t base[MAX_PATH];
+    ::GetTempPathW(MAX_PATH, base);
+    const std::wstring carpeta =
+        std::wstring(base) + L"mds-exeapp-" +
+        std::to_wstring(::GetCurrentProcessId());
+    ::CreateDirectoryW(carpeta.c_str(), nullptr);
+    VERIFICAR(!HayExeApp(carpeta));
+    const std::wstring empaquetado = carpeta + L"\\MonitorDelSistema.exe";
+    VERIFICAR(EscribirArchivo(empaquetado, {'M', 'Z'}));
+    VERIFICAR(HayExeApp(carpeta));
+    VERIFICAR(HayExeApp(carpeta + L"\\"));
+    ::DeleteFileW(empaquetado.c_str());
+    VERIFICAR(!HayExeApp(carpeta));
+    const std::wstring compilado = carpeta + L"\\monitor_sistema.exe";
+    VERIFICAR(EscribirArchivo(compilado, {'M', 'Z'}));
+    VERIFICAR(HayExeApp(carpeta));
+    ::DeleteFileW(compilado.c_str());
+    // Una carpeta con el nombre del exe no cuenta.
+    ::CreateDirectoryW(empaquetado.c_str(), nullptr);
+    VERIFICAR(!HayExeApp(carpeta));
+    ::RemoveDirectoryW(empaquetado.c_str());
+    ::RemoveDirectoryW(carpeta.c_str());
+  }
+
   // EscribirArchivo: temporal + MoveFileExW, sin dejar restos; un destino
   // oculto, de sistema y de sólo lectura se reemplaza sin esperar 5 s.
   {

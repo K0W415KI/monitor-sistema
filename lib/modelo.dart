@@ -237,8 +237,9 @@ class Muestra {
     final pl1 = d(hw['pl1']);
     final cpuTemp = ok ? d(hw['cpuTemp']) : null;
 
-    // Núcleos: temperatura (y frecuencia, si viene) de HWiNFO; uso de los procesadores lógicos.
-    // Los P-cores tienen 2 hilos (Hyper-Threading) y van primero; los E-cores, 1 hilo cada uno.
+    // Núcleos: temperatura (y frecuencia, si viene) de HWiNFO o PawnIO; uso de los procesadores lógicos.
+    // PawnIO trae los lógicos de cada núcleo (4.º elemento, de GetLogicalProcessorInformationEx): el uso es su promedio.
+    // HWiNFO no: los P-cores tienen 2 hilos (Hyper-Threading) y van primero; los E-cores, 1 hilo cada uno.
     // Una CPU no híbrida («Core 0», «Core 1»…) se trata como si fueran todos P-cores.
     final nucleos = <Nucleo>[];
     final lista = ok ? (hw['nucleos'] as List? ?? const []).cast<List>() : const <List>[];
@@ -249,7 +250,10 @@ class Muestra {
       for (final x in lista) {
         final nombre = x[0] as String;
         double? uso;
-        if (!nombre.startsWith('E')) {
+        if (x.length > 3 && x[3] is List) {
+          final propios = [for (final i in (x[3] as List).whereType<int>()) if (i >= 0 && i < logicos.length) logicos[i]];
+          if (propios.isNotEmpty) uso = propios.reduce((a, b) => a + b) / propios.length;
+        } else if (!nombre.startsWith('E')) {
           final i = p * hilosP;
           if (i + hilosP <= logicos.length) uso = logicos.sublist(i, i + hilosP).reduce((a, b) => a + b) / hilosP;
           p++;

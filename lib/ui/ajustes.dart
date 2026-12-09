@@ -29,8 +29,6 @@ class AjustesPantalla extends StatefulWidget {
     this.almacen,
     this.almacenRun,
     this.pawnio,
-    this.pawnioInstalado,
-    this.pawnioModulos,
   });
 
   final ValueNotifier<TemaElegido> tema;
@@ -40,11 +38,9 @@ class AjustesPantalla extends StatefulWidget {
   /// Dónde se guardan las preferencias de la app y la clave Run (por defecto, el registro de Windows).
   final AlmacenPref? almacen, almacenRun;
 
-  /// Lectura y activación de PawnIO (tarjeta Sensores); sin él la tarjeta no se muestra.
+  /// Lectura y activación de PawnIO (tarjeta Sensores); sin él la tarjeta no se muestra. Si PawnIO y los módulos están
+  /// lo averigua el isolate del lector (registro, archivos y SHA-256 no se tocan desde la interfaz).
   final ControlPawnio? pawnio;
-
-  /// Si PawnIO está instalado y si están los módulos (por defecto, el registro y `<app>\pawnio-modulos`).
-  final bool Function()? pawnioInstalado, pawnioModulos;
 
   @override
   State<AjustesPantalla> createState() => _AjustesEstado();
@@ -163,12 +159,7 @@ class _AjustesEstado extends State<AjustesPantalla> {
       final pawnio = widget.pawnio;
       final sensores = pawnio == null
           ? null
-          : _Sensores(
-              key: const Key('sensores'),
-              control: pawnio,
-              instalado: widget.pawnioInstalado ?? pawnioInstalado,
-              modulos: widget.pawnioModulos ?? hayModulosPawnio,
-              compacto: compacto);
+          : _Sensores(key: const Key('sensores'), control: pawnio, compacto: compacto);
       final act = _Actualizaciones(
           act: widget.act, control: widget.controlAct, auto: _auto, onAuto: _cambiarAuto, compacto: compacto);
 
@@ -301,11 +292,10 @@ class _Acerca extends StatelessWidget {
     final p = context.p;
     return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(Tx.version(_versionCompilada), style: TextStyle(fontSize: 12, color: p.tx, fontFeatures: tabulares)),
-      if (!compacto) ...[
-        const SizedBox(height: 2),
-        Text(Tx.creditoPawnio, style: TextStyle(fontSize: 11, color: p.t2)),
-        Text(Tx.creditoIconos, style: TextStyle(fontSize: 11, color: p.t2)),
-      ],
+      // La nota de licencia de los módulos de PawnIO (LGPL) se muestra también en modo compacto.
+      const SizedBox(height: 2),
+      Text(compacto ? Tx.creditoPawnioCorto : Tx.creditoPawnio, style: TextStyle(fontSize: 11, color: p.t2)),
+      if (!compacto) Text(Tx.creditoIconos, style: TextStyle(fontSize: 11, color: p.t2)),
     ]);
   }
 }
@@ -313,9 +303,8 @@ class _Acerca extends StatelessWidget {
 /// Tarjeta «Sensores»: estado de PawnIO y el botón que corresponde. El UAC sólo sale tras tocar «Habilitar como
 /// administrador» o «Quitar»; cancelarlo deja todo como estaba.
 class _Sensores extends StatefulWidget {
-  const _Sensores({super.key, required this.control, required this.instalado, required this.modulos, required this.compacto});
+  const _Sensores({super.key, required this.control, required this.compacto});
   final ControlPawnio control;
-  final bool Function() instalado, modulos;
   final bool compacto;
 
   @override
@@ -323,15 +312,11 @@ class _Sensores extends StatefulWidget {
 }
 
 class _SensoresEstado extends State<_Sensores> {
-  late bool _instalado, _modulos;
-  int _eventos = -1;
-
-  /// PawnIO y los módulos se miran al abrir Ajustes y después de cada activación, no en cada muestra.
-  void _mirar() {
-    if (_eventos == widget.control.eventos) return;
-    _eventos = widget.control.eventos;
-    _instalado = widget.instalado();
-    _modulos = widget.modulos();
+  /// PawnIO y los módulos los vuelve a mirar el lector al abrir Ajustes (y después de cada acción del helper).
+  @override
+  void initState() {
+    super.initState();
+    widget.control.revisar();
   }
 
   @override
@@ -340,14 +325,17 @@ class _SensoresEstado extends State<_Sensores> {
     return ListenableBuilder(
       listenable: widget.control,
       builder: (context, _) {
-        _mirar();
         final c = widget.control;
         final lectura = c.lectura;
-        final estado = estadoPawnio(instalado: _instalado, habilitado: c.habilitado, hayModulos: _modulos, lectura: lectura, ultimoCodigo: c.ultimoCodigo);
+        final d = c.disponible;
+        final estado = d == null
+            ? null
+            : estadoPawnio(instalado: d.instalado, habilitado: d.habilitado, hayModulos: d.modulos, lectura: lectura, ultimoCodigo: c.ultimoCodigo);
         final habilitar = Boton(Tx.habilitarComoAdmin,
             icono: Ic.administrador, tipo: TipoBoton.principal, onTap: c.ocupado ? null : () => c.pedir(AccionPawnio.instalar));
         final quitar = Boton(Tx.quitar, onTap: c.ocupado ? null : () => c.pedir(AccionPawnio.quitar));
         final (List<String> textos, Widget? control) = switch (estado) {
+          null => (const <String>[], null), // el lector todavía no informó
           EstadoPawnio.noInstalado => ([Tx.pawnioFalta], Boton(Tx.irAPawnio, onTap: c.abrirSitio)),
           EstadoPawnio.sinHabilitar => (c.ocupado ? [Tx.pawnioEsperando] : [Tx.pawnioUnaVez, Tx.pawnioAntitrampas], habilitar),
           EstadoPawnio.sinModulos => ([Tx.faltanModulos, Tx.faltanModulosDesc], null),
@@ -372,11 +360,8 @@ class _SensoresEstado extends State<_Sensores> {
               padding: EdgeInsets.symmetric(vertical: widget.compacto ? 2 : 6),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(Tx.tempProcesador, style: TextStyle(fontSize: 12, color: p.tx)),
-                for (final t in widget.compacto ? textos.take(1) : textos)
-                  Text(t,
-                      maxLines: widget.compacto ? 1 : 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 11, color: aviso ? p.warn : p.t2)),
+                // Todos los textos, también en compacto (el de antitrampas es parte de lo que se acepta): sin recortar.
+                for (final t in textos) Text(t, style: TextStyle(fontSize: 11, color: aviso ? p.warn : p.t2)),
                 if (control != null) ...[
                   SizedBox(height: widget.compacto ? 3 : 6),
                   // Con una tipografía más ancha que la de Windows, se achica antes que desbordar.
@@ -392,7 +377,8 @@ class _SensoresEstado extends State<_Sensores> {
   }
 
   static String _valor(LecturaPawnio? l) {
-    final v = l?.paqueteC ?? (l == null || l.nucleosC.isEmpty ? null : l.nucleosC.reduce((a, b) => a > b ? a : b));
+    final nucleos = l?.nucleosC.whereType<double>() ?? const <double>[];
+    final v = l?.paqueteC ?? (nucleos.isEmpty ? null : nucleos.reduce((a, b) => a > b ? a : b));
     return v == null ? sinDato : grados(v);
   }
 }

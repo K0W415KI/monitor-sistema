@@ -235,6 +235,8 @@ abstract final class Tx {
       'Si HWiNFO está abierto con memoria compartida, se usan sus temperaturas del procesador.';
   static const creditoPawnio =
       'Módulos de PawnIO con licencia LGPL 2.1: github.com/namazso/PawnIO.Modules.';
+  /// La misma nota en modo compacto (el enlace está en `pawnio-modulos\LEEME.txt`).
+  static const creditoPawnioCorto = 'Módulos de PawnIO con licencia LGPL 2.1.';
 
   // Ajustes: sensores (PawnIO)
   static const sensores = 'Sensores';

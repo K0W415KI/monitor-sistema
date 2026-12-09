@@ -15,14 +15,17 @@ import 'package:monitor_sistema/ui/marco.dart';
 
 import '../ayudas.dart';
 
+/// Un control como el que arma main.dart, con lo que el lector ya informó.
+ControlPawnio _control({void Function(Object?)? enviar, bool instalado = true, bool modulos = true, bool habilitado = false}) =>
+    ControlPawnio(enviar: enviar ?? (_) {})
+      ..recibirEvento({'evento': 'pawnioDisponible', 'instalado': instalado, 'modulos': modulos, 'habilitado': habilitado});
+
 Widget _pantalla(ValueNotifier<TemaElegido> tema, AlmacenMemoria app, AlmacenMemoria run,
     {Paleta p = Paleta.oscura,
     Size tam = const Size(926, 648),
     EstadoAct act = const EstadoAct('inactivo'),
     ModoMarco modo = ModoMarco.normal,
-    ControlPawnio? pawnio,
-    bool instalado = true,
-    bool modulos = true}) {
+    ControlPawnio? pawnio}) {
   final puerto = ReceivePort();
   return envolver(
     SizedBox(
@@ -36,9 +39,7 @@ Widget _pantalla(ValueNotifier<TemaElegido> tema, AlmacenMemoria app, AlmacenMem
           act: ValueNotifier(act),
           almacen: app,
           almacenRun: run,
-          pawnio: pawnio ?? ControlPawnio(enviar: (_) {}, almacen: app),
-          pawnioInstalado: () => instalado,
-          pawnioModulos: () => modulos,
+          pawnio: pawnio ?? _control(),
         ),
       )),
     ),
@@ -114,8 +115,7 @@ void main() {
         {bool instalado = true, bool modulos = true, bool habilitado = false, LecturaPawnio? lectura, int? codigo, ModoMarco modo = ModoMarco.normal}) async {
       final enviados = <Object?>[];
       final app = AlmacenMemoria();
-      guardarPawnioHabilitado(habilitado, app);
-      final c = ControlPawnio(enviar: enviados.add, almacen: app);
+      final c = _control(enviar: enviados.add, instalado: instalado, modulos: modulos, habilitado: habilitado);
       if (lectura != null) c.recibirMuestra({'pawnio': lectura.aMapa()});
       if (codigo != null) {
         c.pedir(AccionPawnio.instalar);
@@ -123,7 +123,9 @@ void main() {
         enviados.clear();
       }
       await _superficie(t);
-      await t.pumpWidget(_pantalla(ValueNotifier(TemaElegido.sistema), app, AlmacenMemoria(), pawnio: c, instalado: instalado, modulos: modulos, modo: modo));
+      await t.pumpWidget(_pantalla(ValueNotifier(TemaElegido.sistema), app, AlmacenMemoria(), pawnio: c, modo: modo));
+      expect(enviados, ['pawnio:revisar'], reason: 'al abrir, Ajustes le pide al lector que mire PawnIO y los módulos');
+      enviados.clear();
       return (enviados, c, app);
     }
 
@@ -200,16 +202,59 @@ void main() {
       expect(find.text(Tx.creditoPawnio), findsOneWidget);
     });
 
+    testWidgets('compacto: igual muestra el aviso de antitrampas y la licencia de los módulos', (t) async {
+      await armar(t, modo: ModoMarco.compacto);
+      expect(find.text(Tx.pawnioUnaVez), findsOneWidget);
+      expect(find.text(Tx.pawnioAntitrampas), findsOneWidget);
+      expect(find.text(Tx.creditoPawnioCorto), findsOneWidget);
+    });
+
+    testWidgets('quitar bien: deja de decir «Activa» en el acto', (t) async {
+      final (_, c, _) = await armar(t, habilitado: true, lectura: lectura());
+      expect(find.text(Tx.activa), findsOneWidget);
+      c.pedir(AccionPawnio.quitar);
+      c.recibirEvento(const {'evento': 'pawnio', 'accion': 'quitar', 'codigo': 0});
+      await t.pump();
+      expect(find.text(Tx.activa), findsNothing);
+      c.recibirEvento(const {'evento': 'pawnioDisponible', 'instalado': true, 'modulos': true, 'habilitado': false});
+      await t.pump();
+      expect(find.text(Tx.habilitarComoAdmin), findsOneWidget);
+    });
+
+    testWidgets('sin respuesta del lector todavía: sólo el título, sin estado inventado', (t) async {
+      final enviados = <Object?>[];
+      await _superficie(t);
+      await t.pumpWidget(_pantalla(ValueNotifier(TemaElegido.sistema), AlmacenMemoria(), AlmacenMemoria(), pawnio: ControlPawnio(enviar: enviados.add)));
+      expect(enviados, ['pawnio:revisar']);
+      expect(find.text(Tx.tempProcesador), findsOneWidget);
+      expect(find.text(Tx.pawnioFalta), findsNothing);
+      expect(find.text(Tx.habilitarComoAdmin), findsNothing);
+    });
+
+    test('la tarjeta no lee el registro ni archivos ni hashea: eso corre en el isolate del lector', () {
+      final fuente = File('lib/ui/ajustes.dart').readAsStringSync();
+      for (final prohibido in ['pawnioInstalado(', 'hayModulosPawnio(', 'disponibilidadPawnio(', 'sha256(', 'registro(', 'dart:ffi']) {
+        expect(fuente.contains(prohibido), isFalse, reason: prohibido);
+      }
+    });
+
     for (final (tam, modo) in [(const Size(720, 448), ModoMarco.compacto), (const Size(926, 648), ModoMarco.normal)]) {
-      testWidgets('con la tarjeta Sensores en su estado más alto cabe sin scroll en ${tam.width.toInt()}x${tam.height.toInt()}', (t) async {
-        await _superficie(t);
-        final app = AlmacenMemoria();
-        await t.pumpWidget(_pantalla(ValueNotifier(TemaElegido.sistema), app, AlmacenMemoria(),
-            tam: tam, modo: modo, pawnio: ControlPawnio(enviar: (_) {}, almacen: app)));
-        expect(t.takeException(), isNull);
-        expect(find.byType(Scrollable), findsNothing);
-        expect(t.getSize(find.byType(AjustesPantalla)).height, lessThanOrEqualTo(tam.height));
-      });
+      for (final (nombre, control) in [
+        ('sin habilitar', () => _control()),
+        ('error largo', () => _control()..pedir(AccionPawnio.instalar)..recibirEvento(const {'evento': 'pawnio', 'accion': 'instalar', 'codigo': codigoHelperAlterado})),
+        ('sin módulos', () => _control(modulos: false)),
+      ]) {
+        testWidgets('con la tarjeta Sensores ($nombre) cabe sin scroll ni recortes en ${tam.width.toInt()}x${tam.height.toInt()}', (t) async {
+          await _superficie(t);
+          await t.pumpWidget(_pantalla(ValueNotifier(TemaElegido.sistema), AlmacenMemoria(), AlmacenMemoria(), tam: tam, modo: modo, pawnio: control()));
+          expect(t.takeException(), isNull);
+          expect(find.byType(Scrollable), findsNothing);
+          expect(t.getSize(find.byType(AjustesPantalla)).height, lessThanOrEqualTo(tam.height));
+          for (final txt in t.widgetList<Text>(find.descendant(of: find.byKey(const Key('sensores')), matching: find.byType(Text)))) {
+            if (txt.data != Tx.sensores.toUpperCase()) expect(txt.overflow, isNot(TextOverflow.ellipsis), reason: txt.data);
+          }
+        });
+      }
     }
   });
 }

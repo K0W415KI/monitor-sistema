@@ -68,6 +68,16 @@ try {
         $ruta = Join-Path $paquete "pawnio-modulos\$m"
         if (-not (Test-Path $ruta) -or (Get-FileHash $ruta -Algorithm SHA256).Hash -ne $modulosPawnio[$m]) { throw "Falta el módulo de PawnIO $m o no coincide su SHA-256." }
     }
+    # El helper empaquetado tiene que ser el que la app lleva incrustado (MonitorSha256Sensores): si no, la app se
+    # niega a lanzarlo con UAC («fue modificado»).
+    $hashHeader = Join-Path $raiz 'build\windows\x64\runner\generado\sha256_sensores.h'
+    if (-not (Test-Path $hashHeader)) { throw 'Falta build\windows\x64\runner\generado\sha256_sensores.h (compilar sin -SinCompilar).' }
+    $hashIncrustado = [regex]::Match((Get-Content -Raw $hashHeader), 'MONITOR_SHA256_SENSORES "([0-9a-fA-F]{64})"').Groups[1].Value
+    $helper = Join-Path $paquete 'monitor_sensores.exe'
+    if (-not $hashIncrustado) { throw 'sha256_sensores.h no trae el SHA-256 del helper.' }
+    if (-not (Test-Path $helper) -or (Get-FileHash $helper -Algorithm SHA256).Hash -ne $hashIncrustado.ToUpperInvariant()) {
+        throw 'monitor_sensores.exe del paquete no coincide con el SHA-256 incrustado en la app.'
+    }
     foreach ($f in 'COPYING', 'LEEME.txt') { if (-not (Test-Path (Join-Path $paquete "pawnio-modulos\$f"))) { throw "Falta pawnio-modulos\$f (licencia LGPL de los módulos)." } }
 
     $cacheLibc = Join-Path $raiz '.cache\velopack-libc'

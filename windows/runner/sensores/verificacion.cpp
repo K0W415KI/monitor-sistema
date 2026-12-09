@@ -330,6 +330,22 @@ int LeerArchivoAbiertoDeVista(const void* direccion, void* imagenAbierta,
   return codigo;
 }
 
+bool HayExeApp(const std::wstring& dirApp) {
+  std::wstring base = dirApp;
+  while (base.size() > 3 && (base.back() == L'\\' || base.back() == L'/')) {
+    base.pop_back();
+  }
+  for (const wchar_t* exe : kExesApp) {
+    const DWORD atributos =
+        ::GetFileAttributesW((base + L"\\" + exe).c_str());
+    if (atributos != INVALID_FILE_ATTRIBUTES &&
+        (atributos & FILE_ATTRIBUTE_DIRECTORY) == 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
 int LeerArchivoDeVista(const void* direccion, const std::wstring& ruta,
                        std::vector<uint8_t>* datos) {
   datos->clear();

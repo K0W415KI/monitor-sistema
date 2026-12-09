@@ -105,6 +105,18 @@ int main() {
   printf("StorageDeviceTemperatureProperty=%d\n", (int)StorageDeviceTemperatureProperty);
   printf("StorageDeviceProtocolSpecificProperty=%d\n", (int)StorageDeviceProtocolSpecificProperty);
   printf("BusTypeNvme=%d BusTypeSata=%d BusTypeRAID=%d BusTypeUsb=%d\n", (int)BusTypeNvme, (int)BusTypeSata, (int)BusTypeRAID, (int)BusTypeUsb);
+  // Tarea 8: topología de núcleos (PawnIO por núcleo, P/E en híbridos)
+  TAM(SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX);
+  CAMPO(SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX, Relationship);
+  CAMPO(SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX, Size);
+  CAMPO(SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX, Processor);
+  CAMPO(PROCESSOR_RELATIONSHIP, Flags);
+  CAMPO(PROCESSOR_RELATIONSHIP, EfficiencyClass);
+  CAMPO(PROCESSOR_RELATIONSHIP, GroupCount);
+  CAMPO(PROCESSOR_RELATIONSHIP, GroupMask);
+  TAM(GROUP_AFFINITY);
+  CAMPO(GROUP_AFFINITY, Mask);
+  CAMPO(GROUP_AFFINITY, Group);
+  printf("RelationProcessorCore=%d\n", (int)RelationProcessorCore);
   return 0;
 }
-

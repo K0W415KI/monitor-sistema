@@ -122,6 +122,15 @@ int LeerArchivoAbiertoDeVista(const void* direccion, void* imagenAbierta,
                               const std::wstring& ruta,
                               std::vector<uint8_t>* datos);
 
+// Nombres del exe de la app junto al que vive el helper: el de la compilación
+// (monitor_sistema.exe) y el del paquete de Velopack (tool/publicar.ps1 lo
+// renombra a MonitorDelSistema.exe).
+inline constexpr const wchar_t* kExesApp[] = {L"MonitorDelSistema.exe",
+                                              L"monitor_sistema.exe"};
+
+// Está alguno de kExesApp en dirApp.
+bool HayExeApp(const std::wstring& dirApp);
+
 }  // namespace sensores
 
 #endif  // RUNNER_SENSORES_VERIFICACION_H_

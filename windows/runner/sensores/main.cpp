@@ -72,10 +72,9 @@ constexpr DWORD kLecturaMs = 2000;
 // Reintento de Iniciar tras un error: 5 s, 10 s, 20 s, 40 s, 60 s, 60 s...
 constexpr ULONGLONG kReintentoMinMs = 5000;
 constexpr ULONGLONG kReintentoMaxMs = 60000;
-// Sondeos seguidos sin <dir> (ni monitor_sistema.exe ni la app abierta)
-// antes de quitarse solo.
+// Sondeos seguidos sin <dir> (ni el exe de la app ni la app abierta) antes
+// de quitarse solo.
 constexpr int kFaltasParaQuitar = 3;
-constexpr wchar_t kExeApp[] = L"monitor_sistema.exe";
 constexpr DWORD kEsperaPciMs = 50;
 constexpr DWORD kEsperaServicioMs = 10000;
 // Reintentos del servicio si no puede crear el espacio privado, el mutex, el
@@ -800,11 +799,10 @@ int Instalar(const std::wstring& dirAppCrudo) {
   return kBien;
 }
 
-// La app ya no está: <dir> no existe, tampoco <dir>\monitor_sistema.exe y la
-// app no está abierta.
+// La app ya no está: <dir> no existe, tampoco el exe de la app (con el nombre
+// de la compilación o el del paquete, kExesApp) y la app no está abierta.
 bool AppDesinstalada(const std::wstring& dirApp) {
-  return !ExisteDirectorio(dirApp) && !ExisteArchivo(Unir(dirApp, kExeApp)) &&
-         !AppAbierta();
+  return !ExisteDirectorio(dirApp) && !HayExeApp(dirApp) && !AppAbierta();
 }
 
 ULONGLONG SiguienteEspera(ULONGLONG espera) {

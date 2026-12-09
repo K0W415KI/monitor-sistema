@@ -47,8 +47,8 @@ const codigoErrorLectura = -5;
 // ---------- Memoria compartida (contrato de la tarea 7) ----------
 const _magia = 0x5353444D, versionCompartida = 1, _sinDato = -32768, tamCompartida = 160;
 
-/// Más viejo que esto, el helper dejó de publicar (publica cada 2 s).
-const _vencidaMs = 10000;
+/// Más viejo que esto, el helper dejó de publicar (publica cada 2 s; contrato de la tarea 7: «unos 6 s»).
+const vencidaMsPawnio = 6000;
 
 enum EstadoPawnio { noInstalado, sinHabilitar, sinModulos, esperando, activo, desactualizado, error }
 
@@ -58,8 +58,9 @@ class LecturaPawnio {
   /// Grados del paquete (Intel) o Tctl (AMD); null si no hay dato.
   final double? paqueteC, tjMaxC;
 
-  /// Por núcleo físico en Intel; por CCD en AMD. Sólo los que tienen dato.
-  final List<double> nucleosC;
+  /// Por núcleo físico en Intel (en el orden de `GetLogicalProcessorInformationEx`); por CCD en AMD. Cada posición se
+  /// conserva: null = ese núcleo no tuvo dato.
+  final List<double?> nucleosC;
 
   /// 0 bien, 1 sin PawnIO, 2 sin módulo, 3 CPU no soportada, 4 error IOCTL, 5 módulo alterado, 6 PCI ocupado.
   final int estado, version;
@@ -79,7 +80,7 @@ class LecturaPawnio {
     return LecturaPawnio(
       paqueteC: d(m['paquete']),
       tjMaxC: d(m['tjMax']),
-      nucleosC: [for (final x in (m['nucleos'] as List? ?? const [])) if (x is num) x.toDouble()],
+      nucleosC: [for (final x in (m['nucleos'] as List? ?? const [])) x is num ? x.toDouble() : null],
       estado: m['estado'] as int? ?? 0,
       version: m['version'] as int? ?? 0,
       fabricante: m['fabricante'] as int? ?? 0,
@@ -88,7 +89,7 @@ class LecturaPawnio {
 }
 
 /// Interpreta los 160 bytes copiados de la sección. null si la magia no coincide, si la `secuencia` es impar (el helper
-/// estaba escribiendo: reintentar) o si la marca tiene más de 10 s. Con otra versión devuelve la lectura sin valores,
+/// estaba escribiendo: reintentar) o si la marca tiene más de [vencidaMsPawnio] (6 s). Con otra versión devuelve la lectura sin valores,
 /// para marcar `desactualizado`.
 LecturaPawnio? parsearCompartida(Uint8List b, int ahoraMs) {
   if (b.length < tamCompartida) return null;
@@ -97,7 +98,7 @@ LecturaPawnio? parsearCompartida(Uint8List b, int ahoraMs) {
   if (d.getUint32(8, Endian.little).isOdd) return null;
   final version = d.getUint16(4, Endian.little), estado = d.getUint16(6, Endian.little), fabricante = d.getUint32(12, Endian.little);
   final marca = d.getUint64(16, Endian.little);
-  if ((ahoraMs - marca).abs() > _vencidaMs) return null;
+  if ((ahoraMs - marca).abs() > vencidaMsPawnio) return null;
   if (version != versionCompartida) return LecturaPawnio(estado: estado, version: version, fabricante: fabricante);
   double? grados(int off) {
     final v = d.getInt16(off, Endian.little);
@@ -108,7 +109,7 @@ LecturaPawnio? parsearCompartida(Uint8List b, int ahoraMs) {
   return LecturaPawnio(
     paqueteC: grados(24),
     tjMaxC: grados(26),
-    nucleosC: [for (var i = 0; i < n; i++) ?grados(30 + 2 * i)],
+    nucleosC: [for (var i = 0; i < n; i++) grados(30 + 2 * i)],
     estado: estado,
     version: version,
     fabricante: fabricante,
@@ -134,16 +135,41 @@ int codigoErrorPawnio(LecturaPawnio? lectura, int? ultimoCodigo) {
 }
 
 /// Grados del procesador para la muestra: PawnIO si publica, si no HWiNFO ([hw], el mapa de `Lector._hw`). Por núcleo,
-/// lo mismo; en AMD PawnIO da CCD y no núcleos, así que quedan los de HWiNFO.
-Map<String, Object?> combinarTemperaturas(LecturaPawnio? p, Map<String, Object?> hw) {
+/// lo mismo; en AMD PawnIO da CCD y no núcleos, así que quedan los de HWiNFO. [topologia]: los núcleos físicos del
+/// equipo ([topologiaNucleos]), para nombrarlos y emparejar el uso (ver [nucleosPawnio]).
+Map<String, Object?> combinarTemperaturas(LecturaPawnio? p, Map<String, Object?> hw, [List<NucleoFisico> topologia = const []]) {
   if (p == null || !p.util) return hw;
   final hwOk = hw['ok'] == true;
   final paquete = p.paqueteC ?? (hwOk ? hw['cpuTemp'] as double? : null);
   final fuente = p.paqueteC != null || !hwOk ? 'pawnio' : hw['fuente'] ?? 'hwinfo';
-  final nucleos = p.fabricante == 1 && p.nucleosC.isNotEmpty
-      ? [for (var i = 0; i < p.nucleosC.length; i++) ['Core $i', p.nucleosC[i]]]
+  final nucleos = p.fabricante == 1 && p.nucleosC.any((x) => x != null)
+      ? nucleosPawnio(p.nucleosC, topologia)
       : (hwOk ? hw['nucleos'] as List? ?? const [] : const []);
   return {'ok': paquete != null || nucleos.isNotEmpty, 'fuente': fuente, 'cpuTemp': paquete, 'nucleos': nucleos};
+}
+
+/// Grados por núcleo del helper con nombre y procesadores lógicos: `[nombre, grados, null, [lógicos]]`. La posición i
+/// del helper es el registro i de `GetLogicalProcessorInformationEx(RelationProcessorCore)` (la misma API y el mismo
+/// orden), así que un núcleo sin dato queda en su lugar (grados null) y no corre a los demás. Con clases de eficiencia
+/// distintas (Intel híbrido) se llaman «P-core n» (la clase mayor) y «E-core n»; si son todas iguales, «Core n». El uso
+/// de cada núcleo es el promedio de sus lógicos (`Muestra.desde`), no el reparto «P primero» de HWiNFO.
+List<List<Object?>> nucleosPawnio(List<double?> grados, List<NucleoFisico> topologia) {
+  final clases = {for (final n in topologia) n.eficiencia};
+  final hibrido = clases.length > 1;
+  final claseP = clases.isEmpty ? 0 : clases.reduce((a, b) => a > b ? a : b);
+  var p = 0, e = 0;
+  return [
+    for (var i = 0; i < grados.length; i++)
+      if (i < topologia.length)
+        [
+          !hibrido ? 'Core $i' : (topologia[i].eficiencia == claseP ? 'P-core ${p++}' : 'E-core ${e++}'),
+          grados[i],
+          null,
+          topologia[i].logicos,
+        ]
+      else
+        ['Core $i', grados[i]],
+  ];
 }
 
 // ---------- Lectura de la sección ----------
@@ -238,19 +264,8 @@ class _SeccionPawnio implements FuenteCompartida {
     }
   }
 
-  /// Seqlock: secuencia impar → reintentar; copiar; si la secuencia cambió → reintentar.
   @override
-  Uint8List? leerBytes() {
-    if (_cerrada) return null;
-    final sec = (_vista + 8).cast<Uint32>();
-    for (var i = 0; i < 4; i++) {
-      final antes = sec.value;
-      if (antes.isOdd) continue;
-      final copia = Uint8List.fromList(_vista.asTypedList(tamCompartida));
-      if (sec.value == antes) return copia;
-    }
-    return null;
-  }
+  Uint8List? leerBytes() => _cerrada ? null : copiarConSeqlock(() => (_vista + 8).cast<Uint32>().value, () => Uint8List.fromList(_vista.asTypedList(tamCompartida)));
 
   @override
   void cerrar() {
@@ -261,6 +276,19 @@ class _SeccionPawnio implements FuenteCompartida {
     _closeNamespace(_espacio, 0);
     _deleteBoundary(_limite);
   }
+}
+
+/// Seqlock (hasta 4 intentos): [secuencia] impar → reintentar; [copiar]; la copia vale si la secuencia no cambió y si
+/// sus bytes 8–11 son esa misma secuencia par (así una copia hecha a medias de una escritura no pasa).
+Uint8List? copiarConSeqlock(int Function() secuencia, Uint8List Function() copiar) {
+  for (var i = 0; i < 4; i++) {
+    final antes = secuencia();
+    if (antes.isOdd) continue;
+    final copia = copiar();
+    if (copia.length < 12 || ByteData.sublistView(copia).getUint32(8, Endian.little) != antes) continue;
+    if (secuencia() == antes) return copia;
+  }
+  return null;
 }
 
 /// Lee la sección del helper. Si no está, reintenta abrirla cada 30 s; si los datos quedan viejos 30 s, la cierra y la
@@ -300,6 +328,13 @@ class LectorPawnio {
   void cerrar() {
     _fuente?.cerrar();
     _fuente = null;
+  }
+
+  /// Tras instalar o quitar el helper: cierra la sección (la vieja deja de leerse en el acto) y vuelve a intentar
+  /// abrirla en la próxima lectura, sin esperar los 30 s.
+  void reintentarYa() {
+    cerrar();
+    _ultimoIntento = null;
   }
 }
 
@@ -365,29 +400,89 @@ Future<int> ejecutarAccionPawnio(AccionPawnio accion) {
   return Isolate.run(() => lanzarHelperVerificado(exe, parametros, esperado: esperado, lanzar: (e, p) => abrirElevado(e, p, ventana: ventana)));
 }
 
-// ---------- Lado de la interfaz ----------
+/// Lo que Ajustes necesita saber para elegir el estado y que la interfaz no puede mirar (registro, archivos, SHA-256).
+/// Se calcula en el isolate del lector.
+Map<String, Object?> disponibilidadPawnio({AlmacenPref? almacen, String? dirApp}) => {
+      'evento': 'pawnioDisponible',
+      'instalado': pawnioInstalado(),
+      'modulos': hayModulosPawnio(dirApp),
+      'habilitado': leerPawnioHabilitado(almacen),
+    };
 
 enum AccionPawnio { instalar, quitar }
 
-/// Lo que Ajustes necesita saber de PawnIO: la última lectura (llega con cada muestra), el último código del helper y
-/// si hay una activación en curso. Guarda «habilitado» al terminar bien.
+/// Atiende los mensajes `pawnio:*` en el isolate del lector. `pawnio:revisar` (y el arranque) manda la disponibilidad;
+/// `pawnio:instalar` / `pawnio:quitar` corren el helper (una acción a la vez), guardan `Sensores` si salió bien,
+/// avisan a [alTerminar] (el lector reabre la sección) y mandan el resultado y la disponibilidad nueva.
+class ServicioPawnio {
+  ServicioPawnio({
+    required this.enviar,
+    Future<int> Function(AccionPawnio)? ejecutar,
+    Map<String, Object?> Function()? disponibilidad,
+    this.almacen,
+    this.alTerminar,
+  })  : _ejecutar = ejecutar ?? ejecutarAccionPawnio,
+        _disponibilidad = disponibilidad ?? (() => disponibilidadPawnio(almacen: almacen));
+
+  final void Function(Map<String, Object?>) enviar;
+  final Future<int> Function(AccionPawnio) _ejecutar;
+  final Map<String, Object?> Function() _disponibilidad;
+  final AlmacenPref? almacen;
+  final void Function()? alTerminar;
+  bool _ocupado = false;
+
+  void anunciar() {
+    try {
+      enviar(_disponibilidad());
+    } catch (_) {
+      // Sin registro o sin carpeta: Ajustes sigue con lo último que supo.
+    }
+  }
+
+  /// true si [m] era un mensaje `pawnio:` (conocido o no: nunca se abre como URI).
+  bool atender(Object? m) {
+    if (m is! String || !m.startsWith('pawnio:')) return false;
+    final nombre = m.substring(7);
+    if (nombre == 'revisar') {
+      anunciar();
+      return true;
+    }
+    final accion = AccionPawnio.values.asNameMap()[nombre];
+    if (accion == null || _ocupado) return true;
+    _ocupado = true;
+    _ejecutar(accion).catchError((Object _) => codigoFalloLanzar).then((codigo) {
+      if (codigo == 0) guardarPawnioHabilitado(accion == AccionPawnio.instalar, almacen);
+      if (codigo != codigoCancelado) alTerminar?.call();
+      enviar({'evento': 'pawnio', 'accion': accion.name, 'codigo': codigo});
+      anunciar();
+    }).whenComplete(() => _ocupado = false);
+    return true;
+  }
+}
+
+// ---------- Lado de la interfaz ----------
+
+/// Lo que Ajustes necesita saber de PawnIO: la última lectura (llega con cada muestra), lo que el lector averiguó
+/// (instalado, módulos, habilitado), el último código del helper y si hay una acción en curso. No lee el registro ni
+/// archivos: todo llega del isolate del lector.
 class ControlPawnio extends ChangeNotifier {
-  ControlPawnio({required this._enviar, this._almacen});
+  ControlPawnio({required this._enviar});
 
   final void Function(Object?) _enviar;
-  final AlmacenPref? _almacen;
   LecturaPawnio? _lectura;
   int? _codigo;
   bool _ocupado = false;
-  int _eventos = 0;
+  ({bool instalado, bool modulos, bool habilitado})? _disponible;
 
   LecturaPawnio? get lectura => _lectura;
   int? get ultimoCodigo => _codigo;
   bool get ocupado => _ocupado;
-  bool get habilitado => leerPawnioHabilitado(_almacen);
 
-  /// Cuenta los resultados recibidos: Ajustes vuelve a mirar si PawnIO y los módulos están.
-  int get eventos => _eventos;
+  /// null hasta que el lector lo informa.
+  ({bool instalado, bool modulos, bool habilitado})? get disponible => _disponible;
+
+  /// Pide al lector que vuelva a mirar si PawnIO y los módulos están (al abrir Ajustes).
+  void revisar() => _enviar('pawnio:revisar');
 
   void pedir(AccionPawnio a) {
     if (_ocupado) return;
@@ -398,17 +493,22 @@ class ControlPawnio extends ChangeNotifier {
 
   void abrirSitio() => _enviar(urlPawnio);
 
-  /// `{'evento': 'pawnio', 'accion': 'instalar'|'quitar', 'codigo': n}` del lector.
+  /// Mensajes del lector que no son muestras: `{'evento': 'pawnio', 'accion', 'codigo'}` (resultado del helper) y
+  /// `{'evento': 'pawnioDisponible', 'instalado', 'modulos', 'habilitado'}`.
   void recibirEvento(Map<String, Object?> m) {
+    if (m['evento'] == 'pawnioDisponible') {
+      _disponible = (instalado: m['instalado'] == true, modulos: m['modulos'] == true, habilitado: m['habilitado'] == true);
+      notifyListeners();
+      return;
+    }
     final codigo = m['codigo'] as int? ?? codigoFalloLanzar;
     final instalar = m['accion'] == AccionPawnio.instalar.name;
     _ocupado = false;
-    _eventos++;
     if (codigo == codigoCancelado) {
       // Todo queda como estaba.
     } else if (codigo == 0) {
-      guardarPawnioHabilitado(instalar, _almacen);
       _codigo = instalar ? 0 : null;
+      if (!instalar) _lectura = null; // la tarjeta vuelve a «Habilitar» sin esperar la próxima muestra
     } else {
       _codigo = codigo;
     }
