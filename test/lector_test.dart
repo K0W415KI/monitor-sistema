@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
 
@@ -232,4 +233,23 @@ void main() {
       l.cerrar();
     }
   }, tags: ['nativo']);
+
+  group('abrirUriAparte', () {
+    test('abre aunque quien llama tenga un archivo abierto en su contexto', () async {
+      final dir = Directory.systemTemp.createTempSync('uri');
+      final raf = File('${dir.path}/h.bin').openSync(mode: FileMode.write);
+      try {
+        // El cierre de un lector con el historial abierto: no se puede mandar a otro isolate.
+        await expectLater(Isolate.run(() => raf.path.isNotEmpty), throwsA(anything));
+        // La función de nivel superior sólo captura la URI y el abridor.
+        expect(await abrirUriAparte('https://ejemplo.invalid/', con: _abridorFalso), isTrue);
+        expect(await abrirUriAparte('', con: _abridorFalso), isFalse);
+      } finally {
+        raf.closeSync();
+        dir.deleteSync(recursive: true);
+      }
+    });
+  });
 }
+
+bool _abridorFalso(String uri) => uri.startsWith('https:');

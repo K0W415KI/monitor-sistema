@@ -609,10 +609,20 @@ void _principal((SendPort, String?) args) {
       (historial?.borrar() ?? Future.value(true)).then((ok) => salida.send({'evento': 'historialBorrado', 'ok': ok}));
     } else if (m is String && m.contains(':')) {
       // ShellExecute puede tardar segundos: fuera del isolate del lector, que no pierde ticks.
-      Isolate.run(() => abrir(m, mostrar: 1)).catchError((Object e) {
+      abrirUriAparte(m).catchError((Object e) {
         dev.log('no se pudo abrir $m: $e', name: 'lector');
         return false;
       });
     }
   });
 }
+
+bool _abrirConShell(String uri) => abrir(uri, mostrar: 1);
+
+/// Abre [uri] con ShellExecute en un isolate aparte, porque puede tardar segundos.
+///
+/// Es de nivel superior a propósito: un cierre creado dentro del lector arrastra su
+/// contexto (el historial abierto, con un `RandomAccessFile`) y `Isolate.run` no lo
+/// puede mandar. Acá el cierre sólo captura [uri] y [con], que debe ser de nivel superior.
+Future<bool> abrirUriAparte(String uri, {bool Function(String) con = _abrirConShell}) =>
+    Isolate.run(() => con(uri));
