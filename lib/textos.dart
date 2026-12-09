@@ -176,6 +176,9 @@ abstract final class Tx {
   static const memoriaAlta = 'Uso de memoria alto';
   static const cpuAlta = 'Uso de CPU alto';
   static const temperaturaAlta = 'Temperatura alta';
+  static const potenciaAlta = 'Consumo del procesador alto';
+  static const presionMemoria = 'Memoria al límite';
+  static String habitual(String v) => 'lo habitual a esta hora: $v';
   static const frenoCpu = 'El procesador está frenando por temperatura';
   static const frenoRendimiento = 'El procesador está limitando su rendimiento';
   static String rindeAl(String pct) => 'rinde al $pct';

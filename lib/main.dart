@@ -14,6 +14,8 @@ import 'estado.dart';
 import 'formato.dart';
 import 'graficos.dart';
 import 'incidentes.dart';
+import 'inteligencia/motor.dart';
+import 'inteligencia/umbrales.dart';
 import 'lector.dart';
 import 'modelo.dart';
 import 'nativo.dart' show registro;
@@ -38,7 +40,13 @@ Future<void> main(List<String> args) async {
   final cpu = (registro(r'HARDWARE\DESCRIPTION\System\CentralProcessor\0', 'ProcessorNameString') ?? '').replaceAll(RegExp(r'\(R\)|\(TM\)'), '').replaceAll(RegExp(r'\d+th Gen |Intel |CPU '), '').trim();
   if (Platform.environment['MONITOR_PERF'] == '1') _medirCuadros();
   corregirRuta();
-  final estado = EstadoApp(proveedor: proveedorPorEntorno(Platform.environment));
+  final proveedor = proveedorPorEntorno(Platform.environment);
+  // Líneas base: se leen antes de la primera muestra y se guardan cada hora y al salir.
+  if (proveedor is MotorInteligente) {
+    await proveedor.cargar();
+    Timer.periodic(U.guardarBaseCada, (_) => proveedor.guardar());
+  }
+  final estado = EstadoApp(proveedor: proveedor);
   runApp(MonitorApp(
     datos: datos,
     control: control,
@@ -48,6 +56,7 @@ Future<void> main(List<String> args) async {
     estado: estado,
     ventana: VentanaNativa(),
     minimizada: args.contains('--minimizada'),
+    alSalir: proveedor is MotorInteligente ? proveedor.guardar : null,
   ));
 }
 
@@ -95,6 +104,7 @@ class MonitorApp extends StatefulWidget {
     this.temaInicial,
     this.ventana,
     this.minimizada = false,
+    this.alSalir,
   });
 
   final Stream<Map<String, Object?>> datos;
@@ -114,6 +124,9 @@ class MonitorApp extends StatefulWidget {
 
   /// Arrancó con --minimizada: la ventana no se muestra (queda en la bandeja).
   final bool minimizada;
+
+  /// Se espera antes de salir por el runner (guarda las líneas base).
+  final Future<void> Function()? alSalir;
 
   @override
   State<MonitorApp> createState() => _MonitorAppEstado();
@@ -137,6 +150,12 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
   Timer? _vigia;
 
   EstadoApp get _estado => widget.estado;
+
+  /// Sale por el runner después de guardar lo que haga falta (como mucho 2 s de espera).
+  Future<void> _salirGuardando() async {
+    await widget.alSalir?.call().timeout(const Duration(seconds: 2), onTimeout: () {});
+    await _ventana.salir();
+  }
 
   /// Diagnóstico: con MONITOR_LOG_VENTANA=ruta anota los cambios de visibilidad.
   void _anotar(String que) {
@@ -201,7 +220,7 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
       // Se sale por el runner (saca el ícono y guarda la posición); si en 3 s sigue viva, se fuerza.
       if (e.fase == 'salir') {
         Future.delayed(const Duration(milliseconds: 300), () async {
-          await _ventana.salir();
+          await _salirGuardando();
           Timer(const Duration(seconds: 3), () => exit(0));
         });
       }
@@ -243,7 +262,7 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
     }));
     // Diagnóstico: con MONITOR_SALIR_A_LOS=segundos sale por el runner, como «Salir» del menú.
     final salirA = int.tryParse(Platform.environment['MONITOR_SALIR_A_LOS'] ?? '');
-    if (salirA != null) _salirDiag = Timer(Duration(seconds: salirA), _ventana.salir);
+    if (salirA != null) _salirDiag = Timer(Duration(seconds: salirA), _salirGuardando);
   }
 
   @override

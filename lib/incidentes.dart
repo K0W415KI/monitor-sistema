@@ -113,6 +113,12 @@ abstract interface class ProveedorIncidentes {
   (int, int)? get aprendiendo;
 }
 
+/// Apps con consumo en aumento (para «Mayor consumo»). Interfaz aparte: los proveedores que no la implementan no
+/// cambian.
+abstract interface class TendenciasApps {
+  Set<String> get enAumento;
+}
+
 /// «Título · dato», sin el separador cuando el incidente no tiene dato.
 String tituloYDato(Incidente i) => i.dato.isEmpty ? i.titulo : '${i.titulo}$sepPunto${i.dato}';
 

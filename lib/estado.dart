@@ -38,6 +38,11 @@ class EstadoApp extends ChangeNotifier {
   // proyecciones y aprendiendo se leen siempre en vivo, también en pausa.
   List<Proyeccion> get proyecciones => proveedor.proyecciones;
   (int, int)? get aprendiendo => proveedor.aprendiendo;
+  /// Apps con consumo en aumento según el proveedor (vacío si no lo informa).
+  Set<String> get enAumento => switch (proveedor) {
+        final TendenciasApps t => t.enAumento,
+        _ => const {},
+      };
   DateTime? get ultimaLectura => _ultimaLectura;
   Seccion get seccion => _seccion;
   String? get incidenteSeleccionado => _incidenteSeleccionado;

@@ -130,14 +130,16 @@ class LineasBase {
       () => _Serie(EwmaRobusta(tau: U.tauBase, pisoSigma: _piso(nombre), calentamiento: U.calentamientoBase)
         ..congelada = _congeladas.contains(nombre)));
 
-  void agregar(Muestra m, Senales s) {
+  /// [corte]: la muestra viene tras un hueco que detectó quien llama (suspensión, cambio de hora); su intervalo cuenta
+  /// como el nominal, no como el delta real.
+  void agregar(Muestra m, Senales s, {bool corte = false}) {
     final ult = _ultima;
     var dt = Duration(milliseconds: (U.intervaloDefecto * 1000).round());
     if (ult != null) {
       final d = m.hora.difference(ult);
       if (d == Duration.zero) return; // Muestra repetida: no hay intervalo nuevo.
       // Hacia atrás (cambio de hora) o tras un hueco largo (suspensión), cuenta como un intervalo nominal.
-      if (d > Duration.zero && d <= U.huecoMaxBase) dt = d;
+      if (!corte && d > Duration.zero && d <= U.huecoMaxBase) dt = d;
     }
     _ultima = m.hora;
     final minutos = dt.inMicroseconds / 6e7;
@@ -334,6 +336,9 @@ class LineasBase {
 
   /// Puntaje z de [x] (en las unidades de [valor]) contra la línea base global de la serie (0 sin datos).
   double z(String serie, double x) => _series[serie]?.e.z(x) ?? 0;
+
+  /// La serie está congelada (no aprende).
+  bool congelada(String serie) => _congeladas.contains(serie);
 
   /// Congela (o descongela) la serie: mientras hay una alerta abierta no aprende. Se guarda con el estado.
   void congelar(String serie, bool si) {

@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:monitor_sistema/estado.dart';
 import 'package:monitor_sistema/incidentes.dart';
+import 'package:monitor_sistema/modelo.dart';
 import 'package:monitor_sistema/reglas.dart';
 import 'package:monitor_sistema/simulacion.dart';
 
@@ -129,6 +130,22 @@ void main() {
 
   test('MONITOR_SIMULAR=1 elige la simulación', () {
     expect(proveedorPorEntorno({'MONITOR_SIMULAR': '1'}), isA<ProveedorSimulado>());
-    expect(proveedorPorEntorno({}), isA<ReglasDePiso>());
+    expect(proveedorPorEntorno({'MONITOR_SOLO_PISO': '1'}), isA<ReglasDePiso>());
   });
+
+  test('enAumento: del proveedor si informa tendencias, si no vacío', () {
+    expect(EstadoApp(proveedor: ReglasDePiso()).enAumento, isEmpty);
+    expect(EstadoApp(proveedor: _ConTendencias()).enAumento, {'Chrome'});
+  });
+}
+
+class _ConTendencias implements ProveedorIncidentes, TendenciasApps {
+  @override
+  List<Incidente> actualizar(Muestra m) => const [];
+  @override
+  List<Proyeccion> get proyecciones => const [];
+  @override
+  (int, int)? get aprendiendo => null;
+  @override
+  Set<String> get enAumento => {'Chrome'};
 }

@@ -87,4 +87,58 @@ abstract final class U {
 
   /// Cubos máximos por DDSketch horario (techo ~1 KB por hora y serie).
   static const maxCubosSketch = 128;
+
+  /// Detección (06-estadistica-streaming §3 y §6): CUSUM de un lado sobre z (k, h en σ) [propuesta].
+  static const cusumK = 0.5;
+  static const cusumH = 5.0;
+
+  /// Histéresis: entra con z suavizado > 4 y sale con < 2, cada cosa sostenida 30 s [propuesta].
+  static const zEntrar = 4.0;
+  static const zSalir = 2.0;
+  static const duracionMinima = Duration(seconds: 30);
+
+  /// Constante de tiempo de la EWMA de z y de la CPU total (01-cpu: τ ≈ 20 s) [propuesta].
+  static const tauSuave = Duration(seconds: 20);
+
+  /// Tope de |z| que entra a CUSUM y a la EWMA (winsorizado, como el recorte de Huber): un pico corto con σ chica no
+  /// sostiene la alarma por sí solo [propuesta, a calibrar en la tarea 17].
+  static const zTope = 8.0;
+
+  /// Pisos absolutos del detector estadístico: por debajo no avisa aunque z sea alto (un 2 → 15 % de CPU). CPU en %,
+  /// commit en fracción, temperatura en °C; la potencia no tiene piso.
+  static const pisoCpuEstadistico = 50.0;
+  static const pisoCommitEstadistico = 0.70;
+  static const pisoTempEstadistico = 70.0;
+
+  /// Un tick con más que esto desde el anterior (suspensión, cambio de hora) reinicia CUSUM e histéresis.
+  static const huecoDeteccion = Duration(seconds: 10);
+
+  /// Incidentes: reabrir el anterior si vuelve antes de esto, enfriamiento por id de las advertencias tras cerrarse y
+  /// tope de advertencias nuevas por hora (los críticos siempre pasan).
+  static const agrupar = Duration(minutes: 2);
+  static const enfriamiento = Duration(minutes: 10);
+  static const topeAvisosHora = 3;
+
+  /// Presión de memoria (02-memoria) [propuesta]: commit para advertir, crítico y salir; disponible mínimo (fracción
+  /// de la RAM y bytes); fallos duros/s sostenidos; muestras para entrar y para salir.
+  static const commitPresion = 0.85;
+  static const commitCritico = 0.95;
+  static const commitSalida = 0.80;
+  static const disponibleMinFraccion = 0.05;
+  static const disponibleMinBytes = 500 << 20;
+  static const hardRatePresion = 500.0;
+  static const muestrasPresion = 3;
+  static const muestrasSalidaPresion = 5;
+
+  /// Sobrecarga de CPU (01-cpu) [propuesta]: EWMA τ 20 s para entrar (enchufada / con batería) y para salir.
+  static const cpuSobrecarga = 85.0;
+  static const cpuSobrecargaBateria = 75.0;
+  static const cpuSalida = 70.0;
+  static const cpuSalidaBateria = 60.0;
+
+  /// Puntos que se guardan por serie para el gráfico del incidente (1 h a 2 s).
+  static const puntosSerieIncidente = 1800;
+
+  /// Cada cuánto se guardan las líneas base en disco (además de al salir).
+  static const guardarBaseCada = Duration(hours: 1);
 }
