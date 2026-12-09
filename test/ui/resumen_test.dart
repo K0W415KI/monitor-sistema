@@ -85,8 +85,8 @@ void main() {
 
   testWidgets('sólo flags de límite con presión frenando: la tarjeta muestra Frenando, no Sin datos', (t) async {
     await _montar(t, _estado(ReglasDePiso(), presion: Presion.frenando, temp: null, potencia: null));
-    expect(find.textContaining('${Tx.presionTermica} · ${Tx.presionFrenando}', findRichText: true), findsOneWidget);
-    expect(find.textContaining('${Tx.presionTermica} · ${Tx.sinDatos}', findRichText: true), findsNothing);
+    expect(find.textContaining('${Tx.presionFrenando} · ${Tx.presionTermicaDetalle}', findRichText: true), findsOneWidget);
+    expect(find.textContaining('${Tx.sinDatos} · ${Tx.presionTermicaDetalle}', findRichText: true), findsNothing);
   });
 
   testWidgets('sin incidentes no hay franja', (t) async {
@@ -117,8 +117,8 @@ void main() {
 
   testWidgets('sin grados: la tarjeta Temperatura muestra la presión térmica; frenando en warn', (t) async {
     await _montar(t, _estado(ReglasDePiso(), temp: null, potencia: null));
-    expect(find.textContaining(Tx.presionTermica, findRichText: true), findsOneWidget);
-    expect(find.textContaining('${Tx.presionTermica} · ${Tx.sinDatos}', findRichText: true), findsOneWidget);
+    expect(find.textContaining(Tx.presionTermicaDetalle, findRichText: true), findsOneWidget);
+    expect(find.textContaining('${Tx.sinDatos} · ${Tx.presionTermicaDetalle}', findRichText: true), findsOneWidget);
     expect(find.textContaining(Tx.presionNormal, findRichText: true), findsNothing);
     await _montar(t, _estado(ReglasDePiso(), presion: Presion.frenando, limiteRend: 60, temp: null, potencia: null));
     final p = Paleta.oscura;
@@ -153,6 +153,14 @@ void main() {
     }
     await _montar(t, _estado(ReglasDePiso(), temp: null, potencia: null), tam: const Size(800, 520), compacto: true);
     expect(t.widget<Text>(find.text(Tx.sinTemperaturaCpu)).maxLines, 1);
+  });
+
+  testWidgets('sin grados: el valor de la presión va primero; en compacto, sin el «presión térmica»', (t) async {
+    for (final (tam, modo) in const [(Size(926, 648), false), (Size(720, 448), true)]) {
+      await _montar(t, _estado(ReglasDePiso(), presion: Presion.elevada, temp: null, potencia: null), tam: tam, compacto: modo);
+      final r = t.widget<RichText>(find.byWidgetPredicate((w) => w is RichText && w.text.toPlainText().startsWith(Tx.presionElevada)));
+      expect(r.text.toPlainText(), modo ? Tx.presionElevada : '${Tx.presionElevada}$sepPunto${Tx.presionTermicaDetalle}');
+    }
   });
 
   testWidgets('con Energy Meter la potencia se muestra aunque no haya grados', (t) async {

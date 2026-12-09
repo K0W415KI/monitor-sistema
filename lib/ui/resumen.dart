@@ -229,12 +229,14 @@ class _SinTemperatura extends StatelessWidget {
       Presion.elevada => (Tx.presionElevada, p.warn),
       Presion.frenando => (Tx.presionFrenando, p.warn),
     };
+    // El valor primero: si algo se corta es el detalle; en compacto, sólo el valor.
     final estado = Text.rich(
       TextSpan(children: [
-        TextSpan(text: '${Tx.presionTermica} · ', style: TextStyle(fontSize: 11, height: 1.1, color: p.t2)),
         TextSpan(text: texto, style: TextStyle(fontSize: 11, height: 1.1, fontWeight: FontWeight.w700, color: color)),
+        if (!compacto) TextSpan(text: '$sepPunto${Tx.presionTermicaDetalle}', style: TextStyle(fontSize: 11, height: 1.1, color: p.t2)),
       ]),
-      maxLines: 1,
+      // Fuera de compacto puede pasar a dos líneas (a 1100 × 720 no entra en una junto a «Ver cómo»).
+      maxLines: compacto ? 1 : 2,
       overflow: TextOverflow.ellipsis,
     );
     // Fuera de compacto hay alto para dos líneas: en una sola, con «Ver cómo» al lado, se cortaba con «…».
