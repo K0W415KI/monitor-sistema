@@ -26,4 +26,21 @@ abstract final class U {
 
   /// Muestras seguidas con calor de [tempElevada] o más para pasar a elevada.
   static const muestrasTibia = 3;
+
+  /// Muestras que entran en la ventana de las señales derivadas (30 s a 2 s por muestra).
+  static const ventanaSenales = 15;
+
+  /// Latencia por operación (s) cuando el disco no la informa, según el bus.
+  static const latenciaPorBus = {'nvme': 0.0001, 'sata': 0.0005};
+  static const latenciaOtroBus = 0.008;
+
+  /// Cola del procesador por núcleo y utilización p90 (%) sobre las que hay saturación de CPU.
+  static const colaPorCpuSatura = 2.0;
+  static const cpuP90Satura = 90.0;
+
+  /// Tope de R_i (espera de páginas / cómputo); evita valores infinitos o enormes.
+  static const rMax = 1000.0;
+
+  /// Intervalo (s) cuando no se puede medir entre dos muestras.
+  static const intervaloDefecto = 2.0;
 }
