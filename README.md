@@ -18,12 +18,13 @@ causando y proyecta cuándo se va a llenar un disco o agotar la memoria.
   calor y potencia fuera de lo normal; nombra la app que lo causa, cuánto pesa, si empezó antes que el resto y cómo
   estaría el equipo sin ella, con una confianza alta, media o baja. Si nadie domina dice «carga repartida»; las cargas
   conocidas (Windows Update, Defender, indexación, compilación) se marcan como esperadas. Las reglas fijas de siempre
-  (disco casi lleno, batería baja, fallas del disco, freno térmico) siguen como piso.
+  (disco casi lleno, fallas del disco, freno térmico) siguen como piso.
 - **Proyecciones con rango:** cuándo se llena cada disco, si la memoria comprometida va a llegar al límite, apps con
   fuga de memoria, riesgo de freno térmico, años de vida del SSD al ritmo actual y salud y autonomía de la batería. Cada
-  noche la app compara sus proyecciones con lo que pasó y oculta las que no le ganan a «todo sigue igual».
+  noche la app compara sus proyecciones con lo que pasó y oculta las que no le ganan a «todo sigue igual» (por ahora
+  juzga las proyecciones de disco).
 - **Sensores sin HWiNFO.** Todo lo que Windows da sin administrador se lee directo. HWiNFO deja de venir incluido y es
-  opcional.
+  opcional. **Si se usaba la 1.x con HWiNFO abierto, hay que cerrarlo antes de actualizar.**
 - **Temperatura del procesador con PawnIO, opcional.** Ver más abajo.
 - **Historial local** de hasta un año, que se puede exportar o borrar.
 
@@ -39,7 +40,8 @@ causando y proyecta cuándo se va a llenar un disco o agotar la memoria.
   informa.
 - **Batería** (sólo si el equipo tiene): carga, tiempo restante, salud, desgaste y ciclos.
 - **Discos**: cada disco físico con sus unidades, espacio libre, actividad, latencia y cola; en NVMe, vida restante,
-  temperatura y alertas de salud, leídas sin permiso de administrador.
+  temperatura y alertas de salud, leídas sin permiso de administrador. En SATA, temperatura sólo en los SSD (a un
+  disco rotativo no se le consulta, para no despertarlo).
 - **Apps**: las que más CPU y memoria usan, agrupadas por programa (WSL y las máquinas virtuales aparecen como una
   más), con «en aumento» cuando crecen sobre su propio normal.
 - **Historial**: 1 h, 24 h, 7 días y 30 días.
@@ -78,9 +80,10 @@ administrador por su cuenta.
   reales sigue después de esta versión.
 - Un salto sostenido de la CPU se confirma en alrededor de un minuto, para no avisar por picos cortos.
 - Una subida lenta de la memoria comprometida que se frena antes del límite no genera aviso.
-- Las primeras 24 a 72 h la app está «aprendiendo»: sólo avisan las reglas fijas.
+- Las primeras 24 a 72 h la app está «aprendiendo»: avisan las reglas fijas (con la presión de memoria y la
+  sobrecarga de CPU) y las proyecciones; la detección de lo que se sale de lo normal empieza después.
 - Falta probar la lectura nativa en más equipos: potencia en Ryzen, temperatura de placas de video dedicadas NVIDIA y
-  AMD, NVMe detrás de VMD y temperatura de discos SATA.
+  AMD, NVMe detrás de VMD y temperatura de SSD SATA.
 
 ## Uso
 
@@ -101,6 +104,8 @@ La app busca versiones nuevas en los releases de este repo a los 20 s de abrirse
 Si hay una, la descarga en segundo plano y muestra **«Versión X lista · Reiniciar»** en el encabezado: un clic y se
 reinicia actualizada. Si no se toca, se aplica la próxima vez que se abra. En **Ajustes** está la versión instalada,
 el botón *Buscar ahora* y el interruptor para desactivar la búsqueda automática.
+
+**Si se usaba la 1.x con HWiNFO abierto, hay que cerrarlo antes de actualizar.**
 
 ## Cómo está hecha
 
@@ -124,7 +129,7 @@ lector de sensores están en C++.
 ### Rendimiento
 
 - Con la ventana oculta usa entre 0,13 % y 0,22 % de CPU del total y unos 200–220 MB de memoria.
-- La detección cuesta menos de 1 ms por lectura (mediana).
+- La detección cuesta de 0,5 a 0,9 ms por lectura (mediana, en release).
 - Entre una lectura y otra no se dibuja nada: no hay animaciones en bucle. Por **Escritorio remoto** apaga las
   animaciones.
 
