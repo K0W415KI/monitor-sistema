@@ -183,7 +183,7 @@ bool borrarRegistro(String clave, String valor) {
   }
 }
 
-/// Abre un archivo o URI con el shell (respeta el manifiesto: HWiNFO pide elevación).
+/// Abre un archivo o URI con el shell (p. ej. `ms-settings:storagesense`).
 bool abrir(String archivo, {String? parametros, int mostrar = 7}) {
   final op = 'open'.toNativeUtf16(), f = archivo.toNativeUtf16(), p = (parametros ?? '').toNativeUtf16();
   try {

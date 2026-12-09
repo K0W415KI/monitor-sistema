@@ -43,9 +43,10 @@ abstract final class Tx {
   static const memoria = 'Memoria';
   static const temperatura = 'Temperatura';
   static const potencia = 'Potencia';
-  static const sinDatosHwinfo =
-      'Sin datos · Abre HWiNFO con memoria compartida activada';
-  static const abrirHwinfo = 'Abrir HWiNFO';
+  static const sinTemperaturaCpu = 'Sin temperatura del procesador';
+  static const comoVerTemperatura = 'Se puede ver con PawnIO o con HWiNFO abierto';
+  static const verComo = 'Ver cómo';
+  static const sinPotencia = 'Sin datos · Este equipo no informa la potencia del procesador';
 
   // Rendimiento
   static const incidentes = 'Incidentes';
@@ -72,6 +73,9 @@ abstract final class Tx {
   static const carga = 'Carga';
   static const capacidad = 'Capacidad';
   static const desgaste = 'Desgaste';
+  static const ciclos = 'Ciclos';
+  static const noInformado = 'no informado';
+  static const memoriaCompartida = 'Memoria compartida';
   static const procesos = 'Procesos';
   static const equipo = 'Equipo';
   static const tarjetaGrafica = 'Tarjeta gráfica';
@@ -129,6 +133,7 @@ abstract final class Tx {
   static const actividad = 'Actividad';
   static const latencia = 'Latencia';
   static const salud = 'Salud';
+  static String enCola(int n) => '$n en cola';
   static const abrirAlmacenamiento = 'Abrir configuración de almacenamiento';
   static String deTotalUsado(String total, String pct) => 'de $total · $pct usado';
   static String escritos(String tb) => '$tb escritos';
@@ -138,6 +143,17 @@ abstract final class Tx {
   static const saludRevisar = 'Revisar';
   static const sinDiscos = 'No se encontraron discos';
   static const sinUnidad = 'sin unidad en Windows';
+  static String unidadSuelta(String letra) => 'Unidad $letra:';
+  static String discoN(int n) => 'Disco $n';
+
+  /// Tipo de conexión del disco (vacío si no se conoce).
+  static String busDisco(String bus) => switch (bus) {
+        'nvme' => 'NVMe',
+        'sata' => 'SATA',
+        'usb' => 'USB',
+        'raid' => 'RAID',
+        _ => '',
+      };
 
   // Barra
   static const ram = 'RAM';
@@ -166,8 +182,6 @@ abstract final class Tx {
   static const ajustesNota = 'Los cambios se aplican al instante.';
   static const listo = 'Listo';
   static const ajusteNoGuardado = 'No se pudo guardar el ajuste en Windows.';
-  static const hwinfoAdmin =
-      'Al abrirse, HWiNFO pide permiso de administrador para leer las temperaturas.';
   static const abrirAlIniciar = 'Abrir al iniciar sesión';
   static const abrirAlIniciarDesc =
       'Se abre sola cuando inicias sesión en Windows.';
@@ -218,7 +232,7 @@ abstract final class Tx {
   static const inicioTitulo = 'Inicio';
   static const acercaDe = 'Acerca de';
   static const creditoHwinfo =
-      'Las lecturas de temperaturas y potencia vienen de HWiNFO (memoria compartida).';
+      'Si HWiNFO está abierto con memoria compartida, se usan sus temperaturas del procesador.';
   static const creditoIconos =
       'Íconos: Material Symbols, de Google, con licencia Apache 2.0.';
 }

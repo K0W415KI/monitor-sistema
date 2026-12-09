@@ -14,6 +14,8 @@ Map<String, Object?> discoMap({
   bool fallo = false,
   bool adv = false,
   double? actividad,
+  double? latenciaMs,
+  String bus = 'nvme',
 }) =>
     {
       'nombre': nombre,
@@ -27,6 +29,8 @@ Map<String, Object?> discoMap({
       'escritoGB': 1000.0,
       'leidoGB': 2000.0,
       'actividad': actividad,
+      'latenciaMs': latenciaMs,
+      'bus': bus,
       'fallo': fallo,
       'adv': adv,
     };
@@ -46,6 +50,8 @@ Muestra muestra({
   bool hwOk = true,
   bool freno = false,
   Map<String, Object?>? gpu,
+  List<Map<String, Object?>>? gpus,
+  int? batCiclos,
   List<List<Object?>> nucleos = const [],
   DateTime? hora,
   List<List<Object>> topCpu = const [],
@@ -53,7 +59,8 @@ Muestra muestra({
 }) =>
     Muestra.desde(mapaMuestra(
         cpu: cpu, ramPct: ramPct, temp: temp, potencia: potencia, pl1: pl1, batPct: batPct, enchufada: enchufada,
-        discos: discos, hwOk: hwOk, freno: freno, gpu: gpu, nucleos: nucleos, hora: hora, topCpu: topCpu, topMem: topMem));
+        discos: discos, hwOk: hwOk, freno: freno, gpu: gpu, gpus: gpus, batCiclos: batCiclos, nucleos: nucleos, hora: hora,
+        topCpu: topCpu, topMem: topMem));
 
 /// Lo mismo que [muestra] pero como `Map` crudo, tal como lo manda el lector por el `Stream`.
 Map<String, Object?> mapaMuestra({
@@ -68,6 +75,8 @@ Map<String, Object?> mapaMuestra({
   bool hwOk = true,
   bool freno = false,
   Map<String, Object?>? gpu,
+  List<Map<String, Object?>>? gpus,
+  int? batCiclos,
   List<List<Object?>> nucleos = const [],
   DateTime? hora,
   List<List<Object>> topCpu = const [],
@@ -87,18 +96,19 @@ Map<String, Object?> mapaMuestra({
     'topMem': topMem,
     'energia': [enchufada, batPct, 3600],
     'discos': discos ?? [discoMap()],
+    // Grados de HWiNFO (si está abierto); freno y pl1 sólo los arman las pruebas de reglas.
     'hw': {
       'ok': hwOk,
       'cpuTemp': temp,
-      'potencia': potencia,
       'pl1': pl1,
-      'gpuTemp': null,
-      'pchTemp': null,
       'freno': freno,
       'nucleos': nucleos,
-      'gpu': gpu,
-      'bateria': {'desgaste': 5.0, 'wh': 40.0, 'tasaCarga': null, 'tasaDescarga': null},
     },
+    'sen': {
+      'potencia': potencia,
+      'bat': {'desgaste': 5.0, 'wh': 40.0, 'tasaCarga': null, 'tasaDescarga': null, 'ciclos': batCiclos, 'disenoWh': null},
+    },
+    'gpus': gpus ?? [?gpu],
   };
 }
 

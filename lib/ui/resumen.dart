@@ -14,15 +14,12 @@ import 'comunes.dart';
 import 'marco.dart';
 
 class Resumen extends StatelessWidget {
-  const Resumen({super.key, required this.estado, required this.anim, this.onAbrirHwinfo});
+  const Resumen({super.key, required this.estado, required this.anim});
 
   final EstadoApp estado;
 
   /// Animación de deslizamiento (Cuadros) que posee la app.
   final ValueListenable<double> anim;
-
-  /// Pide al lector que abra HWiNFO (manda `'hwinfo'` por su SendPort).
-  final VoidCallback? onAbrirHwinfo;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -37,7 +34,7 @@ class Resumen extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (inc != null) ...[_Franja(inc: inc, estado: estado), const SizedBox(height: 10)],
-              SizedBox(height: alto, child: _Tarjetas(estado: estado, m: m, anim: anim, compacto: compacto, onAbrirHwinfo: onAbrirHwinfo)),
+              SizedBox(height: alto, child: _Tarjetas(estado: estado, m: m, anim: anim, compacto: compacto)),
               const SizedBox(height: 10),
               Expanded(
                 child: Row(
@@ -92,17 +89,15 @@ class _Franja extends StatelessWidget {
 }
 
 class _Tarjetas extends StatelessWidget {
-  const _Tarjetas({required this.estado, required this.m, required this.anim, required this.compacto, this.onAbrirHwinfo});
+  const _Tarjetas({required this.estado, required this.m, required this.anim, required this.compacto});
   final EstadoApp estado;
   final Muestra m;
   final ValueListenable<double> anim;
   final bool compacto;
-  final VoidCallback? onAbrirHwinfo;
 
   @override
   Widget build(BuildContext context) {
     final h = estado.historial;
-    final hw = m.hwOk;
     final pot = h.pot.maximo(60);
     final tarjetas = [
       _Kpi(etiqueta: Tx.cpu, serie: h.cpu, valor: m.cpu, numero: m.cpu.round().toString(), unidad: uPct, nivel: nivelDe(Metrica.cpu, m.cpu), lo: 0, hi: 100, anim: anim, compacto: compacto),
@@ -110,7 +105,7 @@ class _Tarjetas extends StatelessWidget {
       _Kpi(
           etiqueta: Tx.temperatura,
           serie: h.temp,
-          valor: hw ? m.cpuTemp : null,
+          valor: m.cpuTemp,
           numero: m.cpuTemp?.round().toString() ?? '',
           unidad: uGrados,
           nivel: m.cpuTemp == null ? null : nivelDe(Metrica.temperatura, m.cpuTemp!),
@@ -118,18 +113,18 @@ class _Tarjetas extends StatelessWidget {
           hi: 100,
           anim: anim,
           compacto: compacto,
-          onAbrirHwinfo: onAbrirHwinfo),
+          sinDato: _SinTemperatura(compacto: compacto, alVer: () => estado.ir(Seccion.ajustes))),
       _Kpi(
           etiqueta: Tx.potencia,
           serie: h.pot,
-          valor: hw ? m.potencia : null,
+          valor: m.potencia,
           numero: m.potencia == null ? '' : f1(m.potencia!),
           unidad: uVatios,
           lo: 0,
           hi: pot.isNaN ? 20 : (pot * 1.25).clamp(20, 400).toDouble(),
           anim: anim,
           compacto: compacto,
-          onAbrirHwinfo: onAbrirHwinfo),
+          sinDato: _SinPotencia(compacto: compacto)),
     ];
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -155,7 +150,7 @@ class _Kpi extends StatelessWidget {
     required this.hi,
     required this.anim,
     required this.compacto,
-    this.onAbrirHwinfo,
+    this.sinDato,
   });
 
   final String etiqueta, numero, unidad;
@@ -165,7 +160,9 @@ class _Kpi extends StatelessWidget {
   final double lo, hi;
   final ValueListenable<double> anim;
   final bool compacto;
-  final VoidCallback? onAbrirHwinfo;
+
+  /// Qué se muestra cuando no hay valor.
+  final Widget? sinDato;
 
   @override
   Widget build(BuildContext context) {
@@ -175,16 +172,7 @@ class _Kpi extends StatelessWidget {
       return Tarjeta(
         etiqueta: etiqueta,
         padding: compacto ? pad : const EdgeInsets.fromLTRB(12, 8, 12, 6),
-        child: Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Flexible(child: Text(Tx.sinDatosHwinfo, maxLines: compacto ? 1 : 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: p.t2))),
-              // En modo compacto no hay lugar para el botón.
-              if (!compacto) ...[const SizedBox(height: 3), Boton(Tx.abrirHwinfo, onTap: onAbrirHwinfo)],
-            ],
-          ),
-        ),
+        child: Expanded(child: sinDato ?? const SizedBox.shrink()),
       );
     }
     final color = nivel == null ? null : p.warn;
@@ -221,6 +209,40 @@ class _Kpi extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Temperatura sin dato: qué falta y un botón que lleva a Ajustes (PawnIO o HWiNFO abierto).
+class _SinTemperatura extends StatelessWidget {
+  const _SinTemperatura({required this.compacto, required this.alVer});
+  final bool compacto;
+  final VoidCallback alVer;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    final titulo = Text(Tx.sinTemperaturaCpu, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: p.t2));
+    if (compacto) {
+      return Row(children: [Expanded(child: titulo), const SizedBox(width: 6), Boton(Tx.verComo, onTap: alVer)]);
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        titulo,
+        Flexible(child: Text(Tx.comoVerTemperatura, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: p.t3))),
+        const SizedBox(height: 3),
+        Boton(Tx.verComo, onTap: alVer),
+      ],
+    );
+  }
+}
+
+class _SinPotencia extends StatelessWidget {
+  const _SinPotencia({required this.compacto});
+  final bool compacto;
+
+  @override
+  Widget build(BuildContext context) => Text(Tx.sinPotencia,
+      maxLines: compacto ? 1 : 3, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: context.p.t2));
 }
 
 class _Ultimos15 extends StatelessWidget {

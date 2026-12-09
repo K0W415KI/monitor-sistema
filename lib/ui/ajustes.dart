@@ -176,7 +176,7 @@ class _AjustesEstado extends State<AjustesPantalla> {
       return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         columnas,
         const SizedBox(height: 8),
-        Text(_error ? Tx.ajusteNoGuardado : '${Tx.ajustesNota} ${Tx.hwinfoAdmin}',
+        Text(_error ? Tx.ajusteNoGuardado : Tx.ajustesNota,
             maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: _error ? p.crit : p.t3)),
       ]);
     });

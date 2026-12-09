@@ -58,7 +58,8 @@ Uint8List _u32(List<int> v) {
 }
 
 /// Lee la primera batería presente. Guarda la ruta de la interfaz que funcionó y sólo vuelve a enumerar con SetupDi
-/// cuando falla abrirla o consultarla, o cada [reenumerarCada].
+/// cuando falla abrirla o consultarla, o cada [reenumerarCada]. Si la enumeración no encuentra ninguna batería (un
+/// equipo de escritorio), recuerda «sin batería» y no vuelve a enumerar hasta que pase [reenumerarCada].
 class LectorBateria {
   static const reenumerarCada = Duration(minutes: 5);
   final Dispositivos io;
@@ -66,11 +67,13 @@ class LectorBateria {
   final DateTime Function() reloj;
   String? _ruta;
   DateTime? _enumeradoEn;
+  bool _sinBateria = false;
 
   LectorBateria({this.io = const DispositivosWin(), this.interfaces = interfacesDe, this.reloj = DateTime.now});
 
   BateriaLeida? leer() {
     final ahora = reloj();
+    if (_sinBateria && _enumeradoEn != null && ahora.difference(_enumeradoEn!) < reenumerarCada) return null;
     final ruta = _ruta;
     if (ruta != null && _enumeradoEn != null && ahora.difference(_enumeradoEn!) < reenumerarCada) {
       final b = _consultar(ruta);
@@ -79,6 +82,7 @@ class LectorBateria {
     }
     final rutas = interfaces(guidBateria);
     _enumeradoEn = ahora;
+    _sinBateria = rutas.isEmpty;
     for (final r in rutas) {
       final b = _consultar(r);
       if (b != null) {

@@ -53,10 +53,13 @@ class _FalsoIo implements Dispositivos {
   final _rutas = <int, String>{};
   int _sig = 1;
   int numeroConsultas = 0;
+  bool fallaNumero = false;
+  final Set<int> ausentes = {}; // discos físicos que ya no se pueden abrir
   _FalsoIo({required this.discos, required this.fallaNvmeEn, required this.bus});
 
   @override
   int abrir(String ruta, {int acceso = 0}) {
+    if (ruta.startsWith(r'\\.\PhysicalDrive') &&ausentes.contains(int.parse(ruta.substring(17)))) return -1;
     final h = _sig++;
     _rutas[h] = ruta;
     return h;
@@ -76,6 +79,7 @@ class _FalsoIo implements Dispositivos {
     switch (codigo) {
       case 0x2D1080:
         numeroConsultas++;
+        if (fallaNumero) return null;
         return _u32([0x07, n, 1]);
       case 0x70020:
         final t = _ticks[n] = (_ticks[n] ?? 0) + 1;
@@ -200,6 +204,53 @@ void main() {
     expect(io.numeroConsultas, 1);
     l.leer(t0.add(const Duration(minutes: 10)));
     expect(io.numeroConsultas, 2);
+  });
+
+  test('si al renovar las letras falla la consulta, se conserva la asignación y se reintenta en la próxima renovación', () {
+    final io = _FalsoIo(discos: 1, fallaNvmeEn: {}, bus: {0: 17});
+    final l = LectorDiscos(io: io, letras: () => ['C']);
+    final t0 = DateTime(2026, 12, 8, 10);
+    expect(l.leer(t0).single.letras, ['C']);
+    io.fallaNumero = true;
+    final d = l.leer(t0.add(const Duration(minutes: 10)));
+    expect(d, hasLength(1), reason: 'el disco no desaparece por un tick');
+    expect(d.single.letras, ['C']);
+    expect(io.numeroConsultas, 2);
+    for (var i = 1; i <= 5; i++) {
+      expect(l.leer(t0.add(Duration(minutes: 10, seconds: 2 * i))).single.letras, ['C']);
+    }
+    expect(io.numeroConsultas, 2, reason: 'una letra que sigue fallando no fuerza una renovación en cada tick');
+    io.fallaNumero = false;
+    l.leer(t0.add(const Duration(minutes: 20)));
+    expect(io.numeroConsultas, 3);
+  });
+
+  test('una letra nueva que no se resuelve se reintenta cada 30 s, no en cada tick', () {
+    final io = _FalsoIo(discos: 1, fallaNvmeEn: {}, bus: {0: 17})..fallaNumero = true;
+    final l = LectorDiscos(io: io, letras: () => ['C']);
+    final t0 = DateTime(2026, 12, 8, 10);
+    expect(l.leer(t0), isEmpty);
+    expect(l.leer(t0.add(const Duration(seconds: 2))), isEmpty);
+    expect(io.numeroConsultas, 1);
+    io.fallaNumero = false;
+    expect(l.leer(t0.add(const Duration(seconds: 30))).single.letras, ['C']);
+    expect(io.numeroConsultas, 2);
+  });
+
+  test('un disco que se quitó (USB) deja de leerse y su estado se descarta a los pocos ticks', () {
+    var letras = ['C', 'D'];
+    final io = _FalsoIo(discos: 2, fallaNvmeEn: {}, bus: {0: 17, 1: 7});
+    final l = LectorDiscos(io: io, letras: () => letras);
+    final t0 = DateTime(2026, 12, 8, 10);
+    expect(l.leer(t0), hasLength(2));
+    expect(l.estados, 2);
+    letras = ['C'];
+    io.ausentes.add(1);
+    for (var i = 1; i <= LectorDiscos.ticksParaOlvidar; i++) {
+      expect(l.leer(t0.add(Duration(seconds: 2 * i))), hasLength(1));
+    }
+    expect(l.estados, 1);
+    expect(io.abiertos, 0);
   });
 
   test('contadores de 32 bits que dan la vuelta no producen operaciones negativas', () {

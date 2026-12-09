@@ -11,8 +11,8 @@
 # rechaza y sale el globo, sin mostrar un toast real. Con -ConAccesoDirecto usa el acceso directo real del menú Inicio
 # si existe (la app instalada por Velopack): entonces aparece un toast de verdad en el escritorio.
 #
-# Lanza el exe con --minimizada (ventana oculta desde el arranque), USERPROFILE en una carpeta vacía (nunca abre HWiNFO
-# ni pide UAC) y MONITOR_SIMULAR=1 (incidente «memoria:» en advertencia en la primera muestra). Lee lo que anotan el
+# Lanza el exe con --minimizada (ventana oculta desde el arranque), USERPROFILE en una carpeta vacía (no toca los
+# datos del usuario; la app nunca abre HWiNFO ni pide UAC) y MONITOR_SIMULAR=1 (incidente «memoria:» en advertencia en la primera muestra). Lee lo que anotan el
 # runner y Dart con MONITOR_LOG_AVISOS y la ventana con MONITOR_LOG_VENTANA.
 # Quedan para la prueba manual: el toast real con el AUMID de la app instalada, su botón y No molestar de Windows.
 # No toca Explorer. No arranca si ya hay una ventana de la app (p. ej. la instalada) y sólo maneja ventanas de procesos

@@ -74,6 +74,11 @@ class _DiscoPantallaEstado extends State<DiscoPantalla> {
             children: [
               Row(children: [
                 Text(Tx.disco, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: p.tx)),
+                const SizedBox(width: 10),
+                Flexible(
+                  child: Text([sel.nombre, Tx.busDisco(sel.bus)].where((t) => t.isNotEmpty).join(sepPunto),
+                      maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: p.t2)),
+                ),
                 if (ds.length > 1) ...[
                   const SizedBox(width: 14),
                   Expanded(
@@ -152,7 +157,6 @@ class _DiscoPantallaEstado extends State<DiscoPantalla> {
   }
 }
 
-/// Libre, Salud y, si el disco la informa, Actividad.
 /// Selector de unidad sin scroll: muestra las que entran y un «+N» que pasa a la siguiente.
 class _SelectorDisco extends StatelessWidget {
   const _SelectorDisco({required this.etiquetas, required this.idx, required this.onCambio});
@@ -200,6 +204,7 @@ class _SelectorDisco extends StatelessWidget {
       });
 }
 
+/// Libre, Salud y, si hay rendimiento del disco, Actividad y Latencia.
 class _Tarjetas extends StatelessWidget {
   const _Tarjetas({required this.d, required this.abiertos});
   final Disco d;
@@ -240,9 +245,14 @@ class _Tarjetas extends StatelessWidget {
             borde: d.fallo || d.adv ? p.crit : null,
           ),
         ),
+        // Actividad y latencia llegan juntas del rendimiento del disco (IOCTL_DISK_PERFORMANCE).
         if (d.actividad != null) ...[
           const SizedBox(width: 10),
           Expanded(child: _TarjetaValor(etiqueta: Tx.actividad, valor: Valor('${d.actividad!.round()}', uPct), sub: '')),
+        ],
+        if (d.latenciaMs != null) ...[
+          const SizedBox(width: 10),
+          Expanded(child: _TarjetaValor(etiqueta: Tx.latencia, valor: Valor(cifraMs(d.latenciaMs!), uMs), sub: d.cola == null ? '' : Tx.enCola(d.cola!))),
         ],
       ]),
     );

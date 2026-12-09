@@ -79,6 +79,28 @@ void main() {
     expect(io.abiertos, 0);
   });
 
+  test('sin batería: no vuelve a enumerar en cada lectura; revisa cada 5 minutos', () {
+    final io = _FalsoIoBateria();
+    var enumeraciones = 0;
+    var rutas = <String>[];
+    var ahora = DateTime(2026, 12, 8, 10);
+    final l = LectorBateria(io: io, interfaces: (_) {
+      enumeraciones++;
+      return rutas;
+    }, reloj: () => ahora);
+    expect(l.leer(), isNull);
+    for (var i = 0; i < 10; i++) {
+      ahora = ahora.add(const Duration(seconds: 2));
+      expect(l.leer(), isNull);
+    }
+    expect(enumeraciones, 1);
+    rutas = ['ruta1']; // se conecta una batería (p. ej. una base con batería)
+    ahora = DateTime(2026, 12, 8, 10, 5);
+    expect(l.leer(), isNotNull);
+    expect(enumeraciones, 2);
+    expect(io.abiertos, 0);
+  });
+
   test('lector real de batería no revienta', () {
     leerBateria(); // null en un equipo sin batería
   }, tags: ['nativo']);

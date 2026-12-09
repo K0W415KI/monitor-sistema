@@ -4,8 +4,8 @@
 # Uso: pwsh -File tool/medir_oculta.ps1 [-Exe ruta\monitor_sistema.exe] [-Minutos 5] [-Calentar 60]
 # Antes: flutter.bat build windows --release
 #
-# Lanza el exe con --minimizada, con USERPROFILE en una carpeta vacía (así nunca abre HWiNFO ni pide UAC) y SIN
-# MONITOR_SIMULAR (lecturas reales; por eso no hay datos de HWiNFO). No arranca si ya hay una ventana de la app.
+# Lanza el exe con --minimizada, con USERPROFILE en una carpeta vacía (no toca los datos del usuario; la app
+# nunca abre HWiNFO ni pide UAC) y SIN MONITOR_SIMULAR (lecturas reales con los sensores nativos). No arranca si ya hay una ventana de la app.
 # Espera -Calentar segundos, mide -Minutos y escribe una línea de resumen (también en medir_oculta.txt junto al
 # script). Al terminar sale por «Salir» de la bandeja (si no, Stop-Process) y restaura HKCU\Software\MonitorDelSistema.
 param(
@@ -75,7 +75,7 @@ try {
   $pct = ($cpu1 - $cpu0).TotalSeconds / $seg / $nucleos * 100
   $priv = $p.PrivateMemorySize64 / 1MB
   $ws = $p.WorkingSet64 / 1MB
-  $resumen = ("{0:yyyy-MM-dd HH:mm} CPU medio {1:N3} % del total ({2:N2} s de CPU en {3:N0} s, {4} núcleos lógicos); memoria privada {5:N1} MB; working set {6:N1} MB; sin datos de HWiNFO." -f (Get-Date), $pct, ($cpu1 - $cpu0).TotalSeconds, $seg, $nucleos, $priv, $ws)
+  $resumen = ("{0:yyyy-MM-dd HH:mm} CPU medio {1:N3} % del total ({2:N2} s de CPU en {3:N0} s, {4} núcleos lógicos); memoria privada {5:N1} MB; working set {6:N1} MB; sensores nativos." -f (Get-Date), $pct, ($cpu1 - $cpu0).TotalSeconds, $seg, $nucleos, $priv, $ws)
   Write-Host $resumen
   Set-Content (Join-Path $PSScriptRoot 'medir_oculta.txt') $resumen -Encoding utf8
 }

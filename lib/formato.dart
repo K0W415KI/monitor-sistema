@@ -4,7 +4,7 @@ import 'dart:ui' show FontFeature;
 const tabulares = [FontFeature.tabularFigures()];
 
 /// Unidades y separador de las cifras (formato, no prosa).
-const uPct = '%', uGrados = '°C', uVatios = 'W', uMhz = 'MHz', uGhz = 'GHz', uGrado = '°', uRpm = 'RPM', uWh = 'Wh', uGb = 'GB', uTb = 'TB', sepPunto = ' · ';
+const uPct = '%', uGrados = '°C', uVatios = 'W', uMhz = 'MHz', uGhz = 'GHz', uGrado = '°', uRpm = 'RPM', uWh = 'Wh', uGb = 'GB', uTb = 'TB', uMs = 'ms', sepPunto = ' · ';
 
 /// Valor ausente en tablas y filas de datos.
 const sinDato = '—';
@@ -18,6 +18,9 @@ String pct(num v) => '${v.round()} $uPct';
 String grados(num v) => '${v.round()} $uGrados';
 
 String vatios(num v) => '${f1(v)} $uVatios';
+
+/// Cifra de una latencia en ms: dos decimales por debajo de 1 ms, uno hasta 10 ms y entera desde ahí.
+String cifraMs(num v) => (v < 1 ? v.toStringAsFixed(2) : v < 10 ? v.toStringAsFixed(1) : v.round().toString()).replaceAll('.', ',');
 
 String _dos(int n) => n.toString().padLeft(2, '0');
 

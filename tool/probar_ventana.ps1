@@ -5,7 +5,7 @@
 # Uso: pwsh -File tool/probar_ventana.ps1 [-Exe ruta\monitor_sistema.exe]
 # Antes: flutter.bat build windows --debug
 #
-# Lanza el exe con USERPROFILE en una carpeta vacía (así nunca abre HWiNFO ni pide UAC) y con
+# Lanza el exe con USERPROFILE en una carpeta vacía (no toca los datos del usuario; la app nunca abre HWiNFO) y con
 # MONITOR_SIMULAR=1. No arranca si ya hay una ventana de la app (p. ej. la instalada) y sólo maneja ventanas de
 # procesos que lanzó. Respalda y restaura HKCU\Software\MonitorDelSistema\{Ventana, AvisoCerrar}; si la
 # clave no existía, la borra al terminar.

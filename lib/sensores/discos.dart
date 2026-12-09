@@ -25,6 +25,9 @@ const saludVigencia = Duration(seconds: 60);
 /// La asignación letra → disco se vuelve a resolver cada tanto (cambian con discos externos o volúmenes nuevos).
 const letrasCada = Duration(minutes: 10);
 
+/// Una letra nueva que no se pudo resolver se reintenta con esta pausa (no en cada tick).
+const letraNuevaCada = Duration(seconds: 30);
+
 class SaludNvme {
   /// Null si el controlador informa 0 K (sin dato).
   final double? tempC;
@@ -145,29 +148,56 @@ class _EstadoDisco {
 }
 
 class LectorDiscos {
+  /// Ticks seguidos sin aparecer tras los que se descarta el estado de un disco (p. ej. un USB que se quitó).
+  static const ticksParaOlvidar = 3;
   final Dispositivos io;
   final List<String> Function() letras;
   final _letraDisco = <String, int>{};
   final _discos = <int, _EstadoDisco>{};
+  final _faltas = <int, int>{};
+  final _letraFallida = <String, DateTime>{};
   DateTime? _letrasEn;
 
   LectorDiscos({this.io = const DispositivosWin(), this.letras = unidadesFijas});
 
+  /// Discos físicos con estado guardado (para pruebas).
+  int get estados => _discos.length;
+
   /// Lee cada disco físico que tiene alguna letra fija. Un error en un dato lo deja en null y sigue con el resto.
   List<DiscoFisico> leer(DateTime ahora) {
-    if (_letrasEn == null || ahora.difference(_letrasEn!) >= letrasCada) {
-      _letraDisco.clear();
-      _letrasEn = ahora;
-    }
+    final renovar = _letrasEn == null || ahora.difference(_letrasEn!) >= letrasCada;
+    if (renovar) _letrasEn = ahora;
+    final actuales = letras();
+    // Una unidad que ya no está (un USB que se quitó) se olvida.
+    _letraDisco.removeWhere((l, _) => !actuales.contains(l));
+    _letraFallida.removeWhere((l, _) => !actuales.contains(l));
     final porDisco = <int, List<String>>{};
-    for (final l in letras()) {
-      final n = _letraDisco[l] ??= _numeroDe(l) ?? -1;
-      if (n >= 0) porDisco.putIfAbsent(n, () => []).add(l);
+    for (final l in actuales) {
+      var n = _letraDisco[l];
+      // Al renovar, si la consulta falla se conserva la asignación anterior (el disco no desaparece) y se vuelve a
+      // intentar en la próxima renovación. Una letra nueva que no se resuelve se reintenta cada [letraNuevaCada].
+      final fallo = _letraFallida[l];
+      if (renovar || (n == null && (fallo == null || ahora.difference(fallo) >= letraNuevaCada))) {
+        final nuevo = _numeroDe(l);
+        if (nuevo != null) {
+          n = _letraDisco[l] = nuevo;
+          _letraFallida.remove(l);
+        } else if (n == null) {
+          _letraFallida[l] = ahora;
+        }
+      }
+      if (n != null) porDisco.putIfAbsent(n, () => []).add(l);
     }
-    // Una letra que no se pudo resolver se vuelve a intentar en el próximo tick.
-    _letraDisco.removeWhere((_, n) => n < 0);
+    for (final n in _discos.keys.where((n) => !porDisco.containsKey(n)).toList()) {
+      final f = _faltas[n] = (_faltas[n] ?? 0) + 1;
+      if (f >= ticksParaOlvidar) {
+        _discos.remove(n);
+        _faltas.remove(n);
+      }
+    }
     final out = <DiscoFisico>[];
     for (final n in porDisco.keys.toList()..sort()) {
+      _faltas.remove(n);
       final e = _discos.putIfAbsent(n, _EstadoDisco.new);
       _actualizar(n, e, ahora);
       out.add(DiscoFisico(numero: n, modelo: e.modelo, bus: e.bus, letras: porDisco[n]!, salud: e.salud, rend: e.rend, tempC: e.tempC));

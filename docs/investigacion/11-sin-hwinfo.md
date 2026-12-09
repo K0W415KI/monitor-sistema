@@ -121,6 +121,19 @@ la Driver Policy en enforcement.
 **Pendiente de probar:** Energy Meter en Ryzen, `D3DKMT_ADAPTER_PERFDATA` en dGPU NVIDIA/AMD, NVMe detrás de VMD,
 temperatura SATA con handle de acceso 0, ACL de `\Device\PawnIO` sin admin.
 
+## 6. Verificación en otros equipos (1.S4)
+
+Cada fila sale de `dart run tool/probar_sensores.dart` sin HWiNFO abierto. Sólo se anota el tipo de equipo, nunca el modelo ni datos que lo identifiquen (la herramienta sólo detecta HWiNFO y PawnIO;
+nunca lanza nada). «Lector» es la mediana de `Lector.leer()` con la ventana visible (GPU Engine cada 2 ticks) y oculta
+(GPU Engine cada 5 ticks); batería y cola del procesador se leen cada 5 ticks en los dos casos.
+
+| Equipo | CPU | Energy Meter | % Performance Limit | Temp. GPU | NVMe (bus) | Temp. SATA | Resultado |
+|---|---|---|---|---|---|---|---|
+| Portátil Intel 12.ª gen. serie U, iGPU Intel, NVMe, Windows 11 | Intel 12.ª gen. (híbrida) | Sí | Sí | No (la iGPU Intel devuelve 0 en D3DKMT; el reloj tampoco) | Sí (`nvme`: temperatura y salud) | No aplica (sin disco SATA) | Bien. Sin zona térmica ACPI. Batería: capacidad de diseño y desgaste sí, ciclos «no informado». PawnIO no detectado. Lector (mediana de 10 lecturas, 4 corridas): oculta 12-15 ms, visible 13-18 ms |
+| Ryzen (pendiente) | | | | | | | |
+| dGPU NVIDIA / AMD (pendiente) | | | | | | | |
+| SATA (pendiente) | | | | | | | |
+
 ## Fuentes
 
 - Windows (APIs nativas): [Energy Meter Interface](https://learn.microsoft.com/en-us/windows-hardware/drivers/powermeter/energy-meter-interface),

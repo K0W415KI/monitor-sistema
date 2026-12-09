@@ -1,11 +1,13 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:monitor_sistema/estado.dart';
+import 'package:monitor_sistema/formato.dart';
 import 'package:monitor_sistema/incidentes.dart';
 import 'package:monitor_sistema/modelo.dart';
 import 'package:monitor_sistema/paleta.dart';
 import 'package:monitor_sistema/reglas.dart';
 import 'package:monitor_sistema/textos.dart';
+import 'package:monitor_sistema/ui/comunes.dart';
 import 'package:monitor_sistema/ui/disco.dart';
 
 import '../ayudas.dart';
@@ -85,10 +87,18 @@ void main() {
     expect(find.textContaining('1,0 TB escritos'), findsOneWidget);
   });
 
-  testWidgets('Actividad aparece sólo si el disco la informa', (t) async {
-    await _montar(t, _estado(ReglasDePiso(), [discoMap(actividad: 12)]));
+  testWidgets('con rendimiento (rend) aparecen Actividad y Latencia', (t) async {
+    await _montar(t, _estado(ReglasDePiso(), [discoMap(actividad: 12, latenciaMs: 0.42)]));
     expect(find.text(Tx.actividad.toUpperCase()), findsOneWidget);
-    expect(find.text(Tx.latencia.toUpperCase()), findsNothing);
+    expect(find.text(Tx.latencia.toUpperCase()), findsOneWidget);
+    expect(find.byWidgetPredicate((w) => w is Valor && w.numero == '12'), findsOneWidget);
+    expect(find.byWidgetPredicate((w) => w is Valor && w.numero == '0,42'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('modelo y bus del disco elegido en el encabezado', (t) async {
+    await _montar(t, _estado(ReglasDePiso(), [discoMap(nombre: 'Samsung SSD 980', bus: 'nvme')]));
+    expect(find.text('Samsung SSD 980$sepPunto${Tx.busDisco('nvme')}'), findsOneWidget);
   });
 
   testWidgets('sin botones de la tanda 3', (t) async {

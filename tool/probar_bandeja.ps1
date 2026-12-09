@@ -7,7 +7,7 @@
 # Uso: pwsh -File tool/probar_bandeja.ps1 [-Exe ruta\monitor_sistema.exe]
 # Antes: flutter.bat build windows --debug
 #
-# Lanza el exe con USERPROFILE en una carpeta vacía (nunca abre HWiNFO ni pide UAC) y MONITOR_SIMULAR=1 (incidente de
+# Lanza el exe con USERPROFILE en una carpeta vacía (no toca los datos del usuario; la app nunca abre HWiNFO) y MONITOR_SIMULAR=1 (incidente de
 # memoria en advertencia). Lee lo que anota el runner con MONITOR_LOG_BANDEJA y Dart con MONITOR_LOG_VENTANA.
 # No toca Explorer: TaskbarCreated se manda directo a la ventana de la app. Lo visual (tooltip, color del punto, menú) y
 # el reinicio real de Explorer quedan para la prueba manual.

@@ -25,11 +25,11 @@ EstadoApp _estado(ProveedorIncidentes prov, {int n = 5, double ramPct = 40, doub
   return e;
 }
 
-Future<void> _montar(WidgetTester t, EstadoApp e, {Paleta p = Paleta.oscura, Size tam = const Size(1100, 720), bool compacto = false, VoidCallback? hw}) async {
+Future<void> _montar(WidgetTester t, EstadoApp e, {Paleta p = Paleta.oscura, Size tam = const Size(1100, 720), bool compacto = false}) async {
   t.view.physicalSize = tam;
   t.view.devicePixelRatio = 1;
   addTearDown(t.view.reset);
-  Widget w = Resumen(estado: e, anim: const AlwaysStoppedAnimation(1.0), onAbrirHwinfo: hw);
+  Widget w = Resumen(estado: e, anim: const AlwaysStoppedAnimation(1.0));
   if (compacto) w = AlcanceModo(modo: ModoMarco.compacto, child: w);
   await t.pumpWidget(envolver(w, p: p, tam: tam));
 }
@@ -64,12 +64,28 @@ void main() {
     expect(e.incidenteSeleccionado, 'memoria:');
   });
 
-  testWidgets('sin HWiNFO la tarjeta de temperatura explica por qué y abre HWiNFO', (t) async {
-    var abierto = 0;
-    await _montar(t, _estado(ReglasDePiso(), temp: null, potencia: null), hw: () => abierto++);
-    expect(find.text(Tx.sinDatosHwinfo), findsNWidgets(2));
-    await t.tap(find.text(Tx.abrirHwinfo).first);
-    expect(abierto, 1);
+  testWidgets('sin temperatura ni potencia: explica qué falta y «Ver cómo» lleva a Ajustes', (t) async {
+    final e = _estado(ReglasDePiso(), temp: null, potencia: null);
+    await _montar(t, e);
+    expect(find.text(Tx.sinTemperaturaCpu), findsOneWidget);
+    expect(find.text(Tx.comoVerTemperatura), findsOneWidget);
+    expect(find.text(Tx.sinPotencia), findsOneWidget);
+    await t.tap(find.text(Tx.verComo));
+    expect(e.seccion, Seccion.ajustes);
+  });
+
+  testWidgets('sin temperatura ni potencia a 800 × 520 (compacto): sin excepciones y con «Ver cómo»', (t) async {
+    await _montar(t, _estado(ReglasDePiso(), temp: null, potencia: null), tam: const Size(800, 520), compacto: true);
+    expect(t.takeException(), isNull);
+    expect(find.text(Tx.sinTemperaturaCpu), findsOneWidget);
+    expect(find.text(Tx.verComo), findsOneWidget);
+  });
+
+  testWidgets('con Energy Meter la potencia se muestra aunque no haya grados', (t) async {
+    await _montar(t, _estado(ReglasDePiso(), temp: null, potencia: 9.4));
+    expect(find.text(Tx.sinPotencia), findsNothing);
+    expect(find.text(Tx.sinTemperaturaCpu), findsOneWidget);
+    expect(find.byWidgetPredicate((w) => w is Valor && w.numero == '9,4'), findsOneWidget);
   });
 
   testWidgets('con ramPct 86 el valor de memoria va en warn; CPU en tx', (t) async {

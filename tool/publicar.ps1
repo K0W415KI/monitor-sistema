@@ -5,9 +5,9 @@
 
 .DESCRIPTION
   1. flutter analyze y flutter build windows (release, ofuscado, símbolos aparte) con la versión de pubspec.yaml.
-  2. Arma la carpeta del paquete: lo compilado, el .exe renombrado, la librería de Velopack para C (actualizaciones)
-     y HWiNFO portable con su configuración. Ninguna de las dos se versiona en el repo: se bajan la primera vez a .cache\
-     y se verifican (HWiNFO por su firma de REALiX; velopack_libc, que no viene firmada, por su SHA-256 fijo).
+  2. Arma la carpeta del paquete: lo compilado, el .exe renombrado y la librería de Velopack para C (actualizaciones).
+     La librería no se versiona en el repo: se baja la primera vez a .cache\ y se verifica por su SHA-256 fijo (no viene
+     firmada). HWiNFO ya no se empaqueta: la app sólo lee sus grados si el usuario lo tiene abierto.
   3. vpk download github (para el delta, si hay una versión anterior) y vpk pack (canal win, sin portable).
   4. Con -Upload: vpk upload github con el tag v<versión>. Falla si esa versión ya existe.
   El token sale de la cuenta personal de gh (K0W415KI) y nunca se imprime.
@@ -25,7 +25,6 @@ $cuenta = 'K0W415KI'
 $repo = "https://github.com/$cuenta/monitor-sistema"
 $exe = 'MonitorDelSistema.exe'
 $versionVpk = '1.2.161'
-$hwinfoZip = 'https://www.sac.sk/download/utildiag/hwi_860.zip'
 $libcZip = "https://github.com/velopack/velopack/releases/download/$versionVpk/velopack_libc_$versionVpk.zip"
 $libcSha256 = '31DE8F2CF05A47BD5328A9F98B0C41AEC1582156F6075F1058B26941F7F17C20'
 
@@ -62,19 +61,6 @@ try {
     Copy-Item 'build\windows\x64\runner\Release' $paquete -Recurse
     Get-ChildItem $paquete -Directory -Filter hwinfo | ForEach-Object { [IO.Directory]::Delete($_.FullName, $true) }
     Move-Item (Join-Path $paquete 'monitor_sistema.exe') (Join-Path $paquete $exe)
-
-    $cache = Join-Path $raiz '.cache\hwinfo'
-    $hw = Join-Path $cache 'HWiNFO64.exe'
-    if (-not (Test-Path $hw)) {
-        New-Item -ItemType Directory -Force $cache | Out-Null
-        $zip = Join-Path $cache 'hwi.zip'
-        Invoke-WebRequest $hwinfoZip -OutFile $zip
-        Expand-Archive $zip $cache -Force
-    }
-    $firma = Get-AuthenticodeSignature $hw
-    if ($firma.Status -ne 'Valid' -or $firma.SignerCertificate.Subject -notmatch 'REALiX') { throw "HWiNFO64.exe no tiene una firma válida de REALiX ($($firma.Status))." }
-    New-Item -ItemType Directory -Force (Join-Path $paquete 'hwinfo') | Out-Null
-    Copy-Item $hw, (Join-Path $raiz 'empaquetado\HWiNFO64.INI') (Join-Path $paquete 'hwinfo')
 
     $cacheLibc = Join-Path $raiz '.cache\velopack-libc'
     $dllLibc = Join-Path $cacheLibc "lib\velopack_libc_win_x64_msvc.dll"

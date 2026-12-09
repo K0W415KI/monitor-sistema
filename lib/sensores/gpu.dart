@@ -155,14 +155,18 @@ final _abrirLuid = _gdi32.lookupFunction<Int32 Function(Pointer<Uint8>), int Fun
 final _consultar = _gdi32.lookupFunction<Int32 Function(Pointer<Uint8>), int Function(Pointer<Uint8>)>('D3DKMTQueryAdapterInfo');
 final _cerrarKmt = _gdi32.lookupFunction<Int32 Function(Pointer<Uint32>), int Function(Pointer<Uint32>)>('D3DKMTCloseAdapter');
 
-/// Cargas por LUID bajo en una sola pasada sobre las instancias de `GPU Engine`.
-Map<int, double> _cargasPorLuid(Map<String, double> motores) {
+/// Cargas por LUID bajo en una sola pasada sobre las instancias de `GPU Engine`. [cache] guarda el resultado de
+/// interpretar cada nombre de instancia (se repiten entre ticks; la expresión regular sobre cientos de nombres cuesta ~1 ms).
+Map<int, double> _cargasPorLuid(Map<String, double> motores, Map<String, (int, String)?> cache) {
+  if (cache.length > 8192) cache.clear(); // procesos que ya terminaron
   final porMotor = <int, Map<String, double>>{};
   for (final e in motores.entries) {
-    final m = _reMotor.firstMatch(e.key);
-    if (m == null) continue;
-    final luid = int.parse(m.group(2)!, radix: 16);
-    final clave = '${m.group(3)}_${m.group(4)}_${m.group(5)}';
+    final p = cache.putIfAbsent(e.key, () {
+      final m = _reMotor.firstMatch(e.key);
+      return m == null ? null : (int.parse(m.group(2)!, radix: 16), '${m.group(3)}_${m.group(4)}_${m.group(5)}');
+    });
+    if (p == null) continue;
+    final (luid, clave) = p;
     final d = porMotor.putIfAbsent(luid, () => {});
     d[clave] = (d[clave] ?? 0) + e.value;
   }
@@ -184,6 +188,7 @@ class LectorGpu {
   DateTime? _ultimaEnumeracion;
   final _cargas = <int, double>{};
   final _conDatos = <int>{}; // LUID bajos con alguna instancia PDH (motor, memoria dedicada o compartida)
+  final _nombresMotor = <String, (int, String)?>{};
   bool _cerrado = false;
   final Pointer<Uint8> _open = calloc<Uint8>(_tamOpen);
   final Pointer<Uint8> _query = calloc<Uint8>(_tamQuery);
@@ -211,7 +216,7 @@ class LectorGpu {
     final compartida = _pdh.instancias(RutasGpu.compartida);
     if (completo) {
       final motores = _pdh.instancias(RutasGpu.motores);
-      final porLuid = _cargasPorLuid(motores);
+      final porLuid = _cargasPorLuid(motores, _nombresMotor);
       _cargas
         ..clear()
         ..addAll(porLuid);

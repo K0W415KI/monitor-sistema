@@ -31,10 +31,7 @@ import 'ventana_nativa.dart';
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
-  final dirExe = File(Platform.resolvedExecutable).parent.path;
-  final candidatos = ['$dirExe\\hwinfo\\HWiNFO64.exe', '${Platform.environment['USERPROFILE']}\\monitor-sistema\\hwinfo\\HWiNFO64.exe'];
-  final hwinfo = candidatos.firstWhere((p) => File(p).existsSync(), orElse: () => candidatos.first);
-  final (datos, control) = await iniciarLector(hwinfo);
+  final (datos, control) = await iniciarLector();
   final (actualizaciones, controlAct) = await iniciarActualizador();
   const bios = r'HARDWARE\DESCRIPTION\System\BIOS';
   final fabricante = [registro(bios, 'SystemManufacturer'), registro(bios, 'SystemProductName')].whereType<String>().join(' ').replaceAll(' Inc.', '');
@@ -160,6 +157,8 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
     // cambio (seguía en resumed), onStateChange no llega.
     if (visible) _estado.enfocada = WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
     _vigilarAtraso(visible);
+    // Con la ventana oculta el lector lee GPU Engine (la consulta más cara) cada 5 ticks.
+    widget.control.send(visible ? 'visible' : 'oculta');
     _anotar('${visible ? 'visible' : 'oculta'} ($motivo)');
   }
 
@@ -271,7 +270,7 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
       };
 
   Map<Seccion, WidgetBuilder> get _secciones => {
-        Seccion.resumen: (_) => Resumen(estado: _estado, anim: _anim, onAbrirHwinfo: () => widget.control.send('hwinfo')),
+        Seccion.resumen: (_) => Resumen(estado: _estado, anim: _anim),
         Seccion.rendimiento: (_) => Rendimiento(estado: _estado, anim: _anim),
         Seccion.disco: (_) => DiscoPantalla(estado: _estado, onAbrirUri: (u) => widget.control.send(u)),
         Seccion.historial: (_) => HistorialPantalla(estado: _estado),

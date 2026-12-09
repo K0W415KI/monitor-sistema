@@ -1,4 +1,4 @@
-// Vista Equipo de Rendimiento: núcleos, tarjeta gráfica y batería (portadas de la versión 1).
+// Vista Equipo de Rendimiento: núcleos, tarjeta gráfica (dedicada o integrada) y batería.
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -190,7 +190,7 @@ class _Gpu extends StatelessWidget {
             FilaDato(Tx.puntoCaliente, g.caliente == null ? sinDato : grados(g.caliente!)),
             FilaDato(Tx.potencia, g.potencia == null ? sinDato : vatios(g.potencia!)),
             FilaDato(
-                Tx.memoria,
+                g.integrada ? Tx.memoriaCompartida : Tx.memoria,
                 g.memUsadaMB == null
                     ? sinDato
                     : mem == null
@@ -225,7 +225,7 @@ class _Bateria extends StatelessWidget {
         ? Pildora(Tx.descargando, nivel: Nivel.advertencia)
         : Pildora(pc >= 100 ? Tx.enchufada : Tx.cargando);
     final llena = (m.batWh != null && pc > 0) ? m.batWh! / (pc / 100) : null;
-    final diseno = (llena != null && m.batDesgaste != null && m.batDesgaste! < 100) ? llena / (1 - m.batDesgaste! / 100) : null;
+    final diseno = m.batDisenoWh ?? ((llena != null && m.batDesgaste != null && m.batDesgaste! < 100) ? llena / (1 - m.batDesgaste! / 100) : null);
     final tasa = m.enchufada ? m.batTasaCarga : m.batTasaDescarga;
     final leyenda = !m.enchufada && m.batSeg > 0 ? duracion(Duration(seconds: m.batSeg)) : (pc >= 100 ? Tx.completa : Tx.cargando.toLowerCase());
     return Tarjeta(
@@ -255,6 +255,7 @@ class _Bateria extends StatelessWidget {
             FilaDato(Tx.salud, m.batDesgaste == null ? sinDato : pct(100 - m.batDesgaste!),
                 color: m.batDesgaste != null && m.batDesgaste! > 30 ? p.warn : null),
             FilaDato(Tx.desgaste, m.batDesgaste == null ? sinDato : '${f1(m.batDesgaste!)} $uPct'),
+            FilaDato(Tx.ciclos, m.batCiclos == null ? Tx.noInformado : '${m.batCiclos}'),
           ]),
         ),
       ),
