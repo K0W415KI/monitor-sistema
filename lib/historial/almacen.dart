@@ -262,6 +262,29 @@ Uint8List _payloadDiccionario(int id, String clave, String nombre) {
   return (id, s(), s());
 }
 
+/// [v] redondeado a dos cifras significativas (0 si no es positivo).
+double dosCifras(double v) {
+  if (!(v > 0) || !v.isFinite) return 0;
+  final p = math.pow(10, (math.log(v) / math.ln10).floor() - 1).toDouble();
+  return (v / p).round() * p;
+}
+
+Duration Function() _cronometro() {
+  final s = Stopwatch()..start();
+  return () => s.elapsed;
+}
+
+/// Decodifica un registro; un registro con CRC válido pero contenido dañado (FormatException o RangeError) da null.
+T? _probar<T>(T Function() f) {
+  try {
+    return f();
+  } on FormatException {
+    return null;
+  } on RangeError {
+    return null;
+  }
+}
+
 class _Fila {
   _Fila(this.t, this.valores, this.apps);
   final int t;
@@ -270,25 +293,41 @@ class _Fila {
 }
 
 class Almacen {
-  Almacen(this.raiz, {this.reloj = DateTime.now}) {
+  /// [monotono]: tiempo transcurrido que no salta con los cambios de hora (por omisión, un Stopwatch); sirve para no
+  /// aplicar la retención con un reloj que acaba de saltar.
+  Almacen(this.raiz, {this.reloj = DateTime.now, Duration Function()? monotono})
+      : _monotono = monotono ?? _cronometro() {
+    _refReloj = reloj();
+    _refMono = _monotono();
     _recuperar();
   }
 
   final Directory raiz;
   final DateTime Function() reloj;
+  final Duration Function() _monotono;
+
+  /// Referencia para comparar el reloj con el tiempo monótono (se renueva en cada retención).
+  late DateTime _refReloj;
+  late Duration _refMono;
+  Duration? _ultimaRetencionMono;
+  final _anotados = <String>{};
+
+  void _anotarUnaVez(String que, String texto) {
+    if (_anotados.add(que)) dev.log(texto, name: 'historial');
+  }
+
+  /// Último privado guardado de cada app (por clave), para guardar también las que cambiaron mucho de memoria.
+  final _privGuardada = <String, double>{};
 
   final _filas = <_Fila>[];
   final _escalas = <String, Columna>{};
   final _escalasNum = <String, double>{};
 
-  /// Muestras agregadas (las apps se guardan una de cada [U.appsCadaTicks]).
-  int _muestras = 0;
   final _min = Rollup(const Duration(minutes: 1));
   final _hora = Rollup(const Duration(hours: 1));
 
   /// Tiempo de la última muestra (en ms), también la del archivo al arrancar.
   int? _ultimoT;
-  DateTime? _ultimaRetencion;
 
   /// Escritor abierto por nivel: (nombre del archivo, escritor).
   final _escritores = <int, (String, EscritorSegmento)>{};
@@ -322,7 +361,9 @@ class Almacen {
       for (final f in horas.skip(horas.length > 2 ? horas.length - 2 : 0)) {
         for (final (tipo, pl) in leerSegmento(f)) {
           if (tipo != TipoRegistro.rollup) continue;
-          final (ini, paso, _) = decodificarRollup(pl);
+          final r = _probar(() => decodificarRollup(pl));
+          if (r == null) continue;
+          final (ini, paso, _) = r;
           final fin = ini.add(paso).millisecondsSinceEpoch;
           if (finHoras == null || fin > finHoras) finHoras = fin;
         }
@@ -336,7 +377,9 @@ class Almacen {
         if (fecha == null || fecha.isBefore(primerDia)) continue;
         for (final (tipo, pl) in leerSegmento(f)) {
           if (tipo != TipoRegistro.rollup) continue;
-          final (ini, _, cs) = decodificarRollup(pl);
+          final r = _probar(() => decodificarRollup(pl));
+          if (r == null) continue;
+          final (ini, _, cs) = r;
           if (ini.millisecondsSinceEpoch < desde) continue;
           _hora.agregarCubetas(ini, cs);
         }
@@ -346,21 +389,20 @@ class Almacen {
     }
   }
 
+  /// Tiempo del último registro de tiempo del archivo (en el orden escrito: tras un retroceso del reloj, el último
+  /// no es el mayor).
   int? _ultimoTiempo(File f) {
-    int? t;
-    Uint8List? ultimoCrudo;
-    for (final (tipo, pl) in leerSegmento(f)) {
-      if (tipo == TipoRegistro.crudo) ultimoCrudo = pl;
-      if (tipo == TipoRegistro.hueco) {
-        final (_, hasta) = decodificarHueco(pl);
-        if (t == null || hasta > t) t = hasta;
+    final regs = leerSegmento(f).toList();
+    for (final (tipo, pl) in regs.reversed) {
+      if (tipo == TipoRegistro.crudo) {
+        final b = _probar(() => decodificarBloque(pl));
+        if (b != null && b.tiemposMs.isNotEmpty) return b.tiemposMs.last;
+      } else if (tipo == TipoRegistro.hueco) {
+        final h = _probar(() => decodificarHueco(pl));
+        if (h != null) return h.$2;
       }
     }
-    if (ultimoCrudo != null) {
-      final b = decodificarBloque(ultimoCrudo);
-      if (b.tiemposMs.isNotEmpty && (t == null || b.tiemposMs.last > t)) t = b.tiemposMs.last;
-    }
-    return t;
+    return null;
   }
 
   EscritorSegmento _escritor(int nivel, String nombre) {
@@ -373,8 +415,8 @@ class Almacen {
       _dic.clear();
       for (final (tipo, pl) in leerSegmento(f)) {
         if (tipo != TipoRegistro.diccionario) continue;
-        final (id, clave, _) = decodificarDiccionario(pl);
-        _dic[clave] = id;
+        final r = _probar(() => decodificarDiccionario(pl));
+        if (r != null) _dic[r.$2] = r.$1;
       }
     }
     final e = EscritorSegmento(f, nivel: nivel);
@@ -386,7 +428,14 @@ class Almacen {
   void agregar(Map<String, Object?> muestra) {
     final t = muestra['t'] is int ? muestra['t'] as int : reloj().millisecondsSinceEpoch;
     final ant = _ultimoT;
-    if (ant != null && t <= ant) return; // reloj hacia atrás o muestra repetida
+    if (ant != null && t <= ant) {
+      // Repetida o un retroceso chico (ajuste de hora): se descarta. Un retroceso grande es un cambio de hora: se cierra
+      // lo abierto, se marca el hueco (hasta < desde) y se sigue desde la hora nueva.
+      if (ant - t <= U.huecoHistorial.inMilliseconds) return;
+      _anotarUnaVez('atras', 'el reloj volvió ${Duration(milliseconds: ant - t)} atrás: se marca un hueco y se sigue');
+      _reiniciarRollups();
+      _hueco(ant, t);
+    }
     final tt = DateTime.fromMillisecondsSinceEpoch(t);
     if (_filas.isNotEmpty && _dia(DateTime.fromMillisecondsSinceEpoch(_filas.first.t)) != _dia(tt)) _volcarCrudo();
     if (ant != null && t - ant > U.huecoHistorial.inMilliseconds) _hueco(ant, t);
@@ -396,11 +445,47 @@ class Almacen {
       _escalasNum.putIfAbsent(c.nombre, () => c.escala);
       valores[c.nombre] = v;
     }
-    // Las apps son la mayor parte del bloque: se guardan cada U.appsCadaTicks (10 s) para quedar bajo ~3 KB por minuto.
-    final conApps = _muestras++ % U.appsCadaTicks == 0;
-    _filas.add(_Fila(t, valores, conApps ? [for (final a in _lista(muestra['apps'])) _lista(a)] : const []));
+    _filas.add(_Fila(t, valores, _appsAGuardar(_lista(muestra['apps']))));
+    // Si no se pudo escribir por un buen rato, se descartan las filas más viejas (a lo sumo 1 h en memoria).
+    if (_filas.length > 1800) _filas.removeRange(0, _filas.length - 1800);
     _min.agregar(tt, valores);
     _ultimoT = t;
+  }
+
+  /// Apps de un tick que se guardan: las [U.appsTopHistorial] de más CPU y las que cambiaron de memoria privada en
+  /// [U.cambioPrivHistorialMB] o más desde su última fila guardada (o que todavía no tienen ninguna).
+  List<List<Object?>> _appsAGuardar(List<Object?> apps) {
+    final validas = [
+      for (final x in apps)
+        if (_lista(x) case final a when a.length >= 10 && a[0] is String) a
+    ]..sort((a, b) => (_d(b[6]) ?? 0).compareTo(_d(a[6]) ?? 0));
+    final out = <List<Object?>>[];
+    for (var i = 0; i < validas.length; i++) {
+      final a = validas[i];
+      final clave = a[0] as String;
+      final priv = (_d(a[4]) ?? 0) / _mb;
+      final ant = _privGuardada[clave];
+      if (i < U.appsTopHistorial || ant == null || (priv - ant).abs() >= U.cambioPrivHistorialMB) {
+        _privGuardada[clave] = priv;
+        out.add(a);
+      }
+    }
+    if (_privGuardada.length > 4096) _privGuardada.clear(); // acota la memoria con muchas apps distintas
+    return out;
+  }
+
+  /// Cierra todas las cubetas abiertas (cambio de hora hacia atrás): ya no se van a completar.
+  void _reiniciarRollups() {
+    _volcarCrudo();
+    _escribirMinutos(_min.cerrarTodo(), aHora: true);
+    _escribirHoras(_hora.cerrarTodo());
+  }
+
+  void _escribirHoras(List<(DateTime, Map<String, Cubeta>)> cs) {
+    for (final (ini, c) in cs) {
+      if (c.isEmpty) continue;
+      _escritor(Niveles.hora, _mes(ini)).agregar(TipoRegistro.rollup, codificarRollup(ini, _hora.paso, c, escalas: _escalasNum));
+    }
   }
 
   /// Marca un hueco (suspensión o app cerrada) en los archivos crudo, de 1 min y de 1 h.
@@ -416,7 +501,6 @@ class Almacen {
   void _volcarCrudo() {
     if (_filas.isEmpty) return;
     final filas = List.of(_filas);
-    _filas.clear();
     final e = _escritor(Niveles.crudo, _dia(DateTime.fromMillisecondsSinceEpoch(filas.first.t)));
     final nombres = <String>{for (final f in filas) ...f.valores.keys}.toList();
     final apps = <List<List<num>>>[];
@@ -430,7 +514,8 @@ class Almacen {
           id = _dic[clave] = _dic.length;
           e.agregar(TipoRegistro.diccionario, _payloadDiccionario(id, clave, a[1] is String ? a[1] as String : clave));
         }
-        ts.add([id, _d(a[6]) ?? 0, (_d(a[4]) ?? 0) / _mb, _d(a[7]) ?? 0, (_d(a[9]) ?? 0) / 1024]);
+        // Memoria en MB enteros y E/S con dos cifras significativas: el detalle fino es ruido y era la mitad del bloque.
+        ts.add([id, _d(a[6]) ?? 0, ((_d(a[4]) ?? 0) / _mb).roundToDouble(), _d(a[7]) ?? 0, dosCifras((_d(a[9]) ?? 0) / 1024)]);
       }
       apps.add(ts);
     }
@@ -442,6 +527,8 @@ class Almacen {
           valores: [for (final n in nombres) [for (final f in filas) f.valores[n]]],
           apps: apps,
         )));
+    // Recién ahora (el bloque quedó pendiente en el escritor, que lo conserva si falla el disco).
+    _filas.removeRange(0, filas.length);
   }
 
   void _escribirMinutos(List<(DateTime, Map<String, Cubeta>)> cs, {required bool aHora}) {
@@ -460,22 +547,28 @@ class Almacen {
     if (t != null) {
       final ahora = DateTime.fromMillisecondsSinceEpoch(t);
       _escribirMinutos(_min.cerrarHasta(ahora), aHora: true);
-      for (final (ini, c) in _hora.cerrarHasta(ahora)) {
-        if (c.isEmpty) continue;
-        _escritor(Niveles.hora, _mes(ini)).agregar(TipoRegistro.rollup, codificarRollup(ini, _hora.paso, c, escalas: _escalasNum));
-      }
+      _escribirHoras(_hora.cerrarHasta(ahora));
     }
     for (final (_, e) in _escritores.values) {
       e.volcar();
     }
-    final r = reloj();
-    if (_ultimaRetencion == null || r.difference(_ultimaRetencion!) >= const Duration(hours: 1)) retener();
+    final m = _monotono();
+    if (_ultimaRetencionMono == null || m - _ultimaRetencionMono! >= const Duration(hours: 1)) retener();
   }
 
-  /// Borra los archivos cuyos datos ya pasaron la retención de su nivel.
+  /// Borra los archivos cuyos datos ya pasaron la retención de su nivel. Si el reloj se apartó del tiempo monótono
+  /// en más de 5 min desde la última retención (cambio de hora o suspensión), no borra nada esta vez y toma la hora
+  /// actual como nueva referencia: un reloj que saltó hacia adelante no puede borrar el historial.
   void retener() {
-    final ahora = reloj();
-    _ultimaRetencion = ahora;
+    final ahora = reloj(), mono = _monotono();
+    _ultimaRetencionMono = mono;
+    final desvio = ahora.difference(_refReloj) - (mono - _refMono);
+    _refReloj = ahora;
+    _refMono = mono;
+    if (desvio.abs() > const Duration(minutes: 5)) {
+      dev.log('el reloj se apartó $desvio del tiempo monótono: no se aplica la retención esta vez', name: 'historial');
+      return;
+    }
     for (final (nivel, ret) in [
       (Niveles.crudo, U.retencionCrudo),
       (Niveles.minuto, U.retencionMinuto),
@@ -543,12 +636,8 @@ Future<List<PuntoHistorico>> leerSerie(Directory raiz, String columna, Periodo p
     for (final f in archivos) {
       for (final (tipo, pl) in leerSegmento(f)) {
         if (tipo != TipoRegistro.crudo) continue;
-        final BloqueCrudo b;
-        try {
-          b = decodificarBloque(pl);
-        } on FormatException {
-          continue;
-        }
+        final b = _probar(() => decodificarBloque(pl));
+        if (b == null) continue;
         final i = b.columnas.indexWhere((c) => c.nombre == columna);
         if (i < 0) continue;
         for (var k = 0; k < b.tiemposMs.length; k++) {
@@ -563,12 +652,8 @@ Future<List<PuntoHistorico>> leerSerie(Directory raiz, String columna, Periodo p
     for (final f in archivos) {
       for (final (tipo, pl) in leerSegmento(f)) {
         if (tipo != TipoRegistro.rollup) continue;
-        final (DateTime, Duration, Map<String, Cubeta>) r;
-        try {
-          r = decodificarRollup(pl);
-        } on FormatException {
-          continue;
-        }
+        final r = _probar(() => decodificarRollup(pl));
+        if (r == null) continue;
         final c = r.$3[columna];
         final t = r.$1.millisecondsSinceEpoch;
         if (c == null || c.n == 0 || t < desdeMs || t > hastaMs) continue;

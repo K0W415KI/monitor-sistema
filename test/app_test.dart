@@ -234,6 +234,50 @@ void main() {
     await t.pumpWidget(const SizedBox());
   });
 
+  testWidgets('«saliendo» del runner: vuelca el historial con 200 ms de margen y después contesta listoParaSalir', (t) async {
+    const canal = MethodChannel('monitor/ventana');
+    final orden = <String>[];
+    final mensajero = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    mensajero.setMockMethodCallHandler(canal, (c) async {
+      if (c.method == 'listoParaSalir') orden.add('listo');
+      return null;
+    });
+    addTearDown(() => mensajero.setMockMethodCallHandler(canal, null));
+    final datos = StreamController<Map<String, Object?>>();
+    final act = StreamController<EstadoAct>();
+    addTearDown(datos.close);
+    addTearDown(act.close);
+    final volcado = Completer<bool>();
+    final esperas = <Duration>[];
+    await t.pumpWidget(MonitorApp(
+      datos: datos.stream,
+      control: ReceivePort().sendPort,
+      actualizaciones: act.stream,
+      controlAct: ReceivePort().sendPort,
+      equipo: 'Equipo',
+      estado: EstadoApp(proveedor: _Variable([])),
+      temaInicial: TemaElegido.oscuro,
+      ventana: VentanaNativa(canal),
+      volcarHistorial: (espera) {
+        esperas.add(espera);
+        orden.add('volcar');
+        return volcado.future;
+      },
+    ));
+    Future<void> desdeRunner(int ms) => mensajero.handlePlatformMessage(
+        'monitor/ventana', const StandardMethodCodec().encodeMethodCall(MethodCall('saliendo', {'espera': ms})), (_) {});
+    await desdeRunner(800);
+    await t.pump();
+    expect(orden, ['volcar']); // todavía no contesta: el lector no avisó
+    volcado.complete(true);
+    await t.pump();
+    expect(orden, ['volcar', 'listo']);
+    await desdeRunner(3000); // fin de sesión: hasta 3 s
+    await t.pump();
+    expect(esperas, [const Duration(milliseconds: 600), const Duration(milliseconds: 2800)]);
+    await t.pumpWidget(const SizedBox());
+  });
+
   testWidgets('sin muestras durante más de 10 s el encabezado pasa a «Sin lecturas desde» y los puntos a t3', (t) async {
     var ahora = DateTime(2026, 12, 8, 8, 42, 16);
     final (datos, _) = await _armar(t, const Size(1100, 720), TemaElegido.oscuro, reloj: () => ahora);

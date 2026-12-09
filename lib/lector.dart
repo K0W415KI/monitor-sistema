@@ -352,23 +352,45 @@ class Lector {
 }
 
 /// Lee cada 2 s, con la ventana visible u oculta (spec §9). Mensajes de la interfaz al lector: `'visible'` y `'oculta'`
-/// (GPU Engine cada 2 ticks visible y cada 5 oculta), `'salir'` (vuelca el historial antes de cerrar la app); otro
-/// String con ':' = URI a abrir. Con [datos], cada muestra se guarda en el historial persistente de esa carpeta.
-Future<(Stream<Map<String, Object?>>, SendPort)> iniciarLector({Directory? datos}) async {
+/// (GPU Engine cada 2 ticks visible y cada 5 oculta), `'salir'` (vuelca y cierra el historial y contesta
+/// [historialCerrado] por el tercer stream); otro String con ':' = URI a abrir. Con [datos], cada muestra se guarda en
+/// el historial persistente de esa carpeta.
+Future<(Stream<Map<String, Object?>>, SendPort, Stream<String>)> iniciarLector({Directory? datos}) async {
   final entrada = ReceivePort();
   // Un error que escape del isolate (no debería: cada fuente y cada tick lo atrapan) se anota en vez de perderse.
   final errores = ReceivePort()..listen((e) => dev.log('error en el isolate del lector: $e', name: 'lector'));
   await Isolate.spawn(_principal, (entrada.sendPort, datos?.path), debugName: 'lector', onError: errores.sendPort);
   final c = StreamController<Map<String, Object?>>();
+  final avisos = StreamController<String>.broadcast();
   final control = Completer<SendPort>();
   entrada.listen((m) {
     if (m is SendPort) {
       control.complete(m);
     } else if (m is Map<String, Object?>) {
       c.add(m);
+    } else if (m is String) {
+      avisos.add(m);
     }
   });
-  return (c.stream, await control.future);
+  return (c.stream, await control.future, avisos.stream);
+}
+
+/// Aviso del lector: el historial quedó volcado y cerrado.
+const historialCerrado = 'historialCerrado';
+
+/// Le pide al lector que vuelque el historial ([control] ← `'salir'`) y espera su aviso por [avisos] hasta [espera].
+/// Devuelve false si no contestó a tiempo (se sale igual).
+Future<bool> volcarHistorial(SendPort control, Stream<String> avisos, {Duration espera = const Duration(milliseconds: 600)}) async {
+  final listo = avisos.firstWhere((m) => m == historialCerrado);
+  control.send('salir');
+  try {
+    await listo.timeout(espera);
+    return true;
+  } on TimeoutException {
+    return false;
+  } on StateError {
+    return false; // el stream se cerró sin aviso
+  }
 }
 
 /// Guarda las muestras en el historial persistente sin poner en riesgo la lectura: cada operación que lanza se anota una
@@ -447,6 +469,7 @@ void _principal((SendPort, String?) args) {
       lector.oculta = true;
     } else if (m == 'salir') {
       historial?.cerrar();
+      salida.send(historialCerrado); // aunque no haya historial: quien espera no tiene que agotar el tiempo
     } else if (m is String && m.contains(':')) {
       abrir(m, mostrar: 1);
     }

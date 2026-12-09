@@ -33,7 +33,7 @@ import 'ventana_nativa.dart';
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   final carpeta = carpetaDatos(Platform.environment);
-  final (datos, control) = await iniciarLector(datos: carpeta);
+  final (datos, control, avisosLector) = await iniciarLector(datos: carpeta);
   final (actualizaciones, controlAct) = await iniciarActualizador();
   const bios = r'HARDWARE\DESCRIPTION\System\BIOS';
   final fabricante = [registro(bios, 'SystemManufacturer'), registro(bios, 'SystemProductName')].whereType<String>().join(' ').replaceAll(' Inc.', '');
@@ -50,6 +50,7 @@ Future<void> main(List<String> args) async {
     control: control,
     actualizaciones: actualizaciones,
     controlAct: controlAct,
+    volcarHistorial: (espera) => volcarHistorial(control, avisosLector, espera: espera),
     equipo: [fabricante, cpu].where((s) => s.isNotEmpty).join(' · '),
     estado: estado,
     ventana: VentanaNativa(),
@@ -106,6 +107,7 @@ class MonitorApp extends StatefulWidget {
     this.temaInicial,
     this.ventana,
     this.minimizada = false,
+    this.volcarHistorial,
   });
 
   final Stream<Map<String, Object?>> datos;
@@ -125,6 +127,10 @@ class MonitorApp extends StatefulWidget {
 
   /// Arrancó con --minimizada: la ventana no se muestra (queda en la bandeja).
   final bool minimizada;
+
+  /// Pide al lector que vuelque el historial y espera su aviso hasta el tiempo dado (true = avisó). Por omisión sólo
+  /// manda `'salir'` por [control], sin esperar.
+  final Future<bool> Function(Duration espera)? volcarHistorial;
 
   @override
   State<MonitorApp> createState() => _MonitorAppEstado();
@@ -147,11 +153,28 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
   /// Revisa cada segundo si la lectura se atrasó (sólo con la ventana visible).
   Timer? _vigia;
 
-  /// Sale por el runner (saca el ícono y guarda la posición); antes le pide al lector que vuelque el historial.
+  /// Vuelca el historial del lector y espera su aviso, como mucho [espera].
+  Future<void> _volcarHistorial(Duration espera) async {
+    final f = widget.volcarHistorial;
+    if (f == null) {
+      widget.control.send('salir');
+      return;
+    }
+    await f(espera);
+  }
+
+  /// Sale por el runner (saca el ícono y guarda la posición); antes el lector vuelca el historial (hasta 600 ms).
   Future<void> _salir() async {
-    widget.control.send('salir');
-    await Future<void>.delayed(const Duration(milliseconds: 200));
+    await _volcarHistorial(const Duration(milliseconds: 600));
     await _ventana.salir();
+  }
+
+  /// El runner va a salir por su cuenta (menú «Salir» o fin de sesión) y espera [espera]: se vuelca el historial dejando
+  /// 200 ms de margen y se le contesta.
+  Future<void> _alSalirElRunner(Duration espera) async {
+    final margen = espera - const Duration(milliseconds: 200);
+    await _volcarHistorial(margen < const Duration(milliseconds: 100) ? const Duration(milliseconds: 100) : margen);
+    await _ventana.listoParaSalir();
   }
 
   EstadoApp get _estado => widget.estado;
@@ -257,6 +280,9 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
           _anotar('pausar avisos'); // la pausa la maneja Avisos
         case ClicNotificacion():
           break; // lo maneja Avisos
+        case Saliendo(:final espera):
+          _anotar('saliendo');
+          unawaited(_alSalirElRunner(espera));
       }
     }));
     // Diagnóstico: con MONITOR_SALIR_A_LOS=segundos sale por el runner, como «Salir» del menú.

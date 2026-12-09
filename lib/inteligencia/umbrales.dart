@@ -18,8 +18,10 @@ abstract final class U {
   static const retencionHora = Duration(days: 365);
   static const bloqueTicks = 30;
 
-  /// Las apps del bloque crudo se guardan una muestra de cada tantas (10 s): son la mayor parte del tamaño.
-  static const appsCadaTicks = 5;
+  /// Apps que se guardan en cada tick del bloque crudo: las de más CPU, más las que cambiaron de memoria privada en
+  /// esta cantidad de MB o más desde su última fila guardada.
+  static const appsTopHistorial = 10;
+  static const cambioPrivHistorialMB = 32;
 
   /// Más que esto entre dos muestras es un hueco (suspensión, app cerrada).
   static const huecoHistorial = Duration(seconds: 10);

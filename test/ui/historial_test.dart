@@ -106,6 +106,17 @@ void main() {
     expect(pedidos.length, 2);
   });
 
+  testWidgets('un período largo sin datos lo dice en vez de mostrar la tarjeta vacía', (t) async {
+    final e = EstadoApp(proveedor: ReglasDePiso(), leerHistorico: (c, p) async => const <PuntoHistorico>[]);
+    e.recibir(muestra());
+    await _montar(t, e);
+    expect(find.text(Tx.sinDatosPeriodo), findsNothing);
+    await t.tap(find.text(Tx.periodo24h));
+    await t.pump();
+    await t.pump();
+    expect(find.text(Tx.sinDatosPeriodo), findsOneWidget);
+  });
+
   testWidgets('el selector de métrica cambia el gráfico', (t) async {
     await _montar(t, _estado(ReglasDePiso()));
     expect(find.byKey(const ValueKey('hist:cpu:false')), findsOneWidget);

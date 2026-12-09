@@ -54,6 +54,10 @@ class FlutterWindow : public Win32Window {
   // Único lugar que oculta: guarda la posición y avisa «cerrada» a Dart.
   void Ocultar();
   void Salir();
+  // Salida que no pidió Dart (menú «Salir», fin de sesión): avisa «saliendo» a
+  // Dart y espera hasta |espera_ms| (procesando mensajes) a que conteste
+  // «listoParaSalir» después de guardar el historial; después sale igual.
+  void SalirAvisando(DWORD espera_ms);
   // Avisa a Dart el clic en un aviso ('notificacion' con id y botón; botón
   // vacío = cuerpo). Sólo desde el hilo de la ventana.
   void ClicNotificacion(const std::wstring& id, const std::wstring& boton);
@@ -68,6 +72,10 @@ class FlutterWindow : public Win32Window {
 
   // La salida es de verdad (no ocultar).
   bool saliendo_ = false;
+
+  // SalirAvisando en curso, y si Dart ya contestó «listoParaSalir».
+  bool avisando_salida_ = false;
+  bool listo_para_salir_ = false;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

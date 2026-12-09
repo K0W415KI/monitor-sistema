@@ -37,6 +37,13 @@ final class Mostrada extends EventoVentana {
   const Mostrada();
 }
 
+/// El runner va a terminar el proceso (menú «Salir» del ícono o fin de la sesión de Windows) y espera hasta [espera]
+/// a que Dart conteste [VentanaNativa.listoParaSalir] para guardar lo pendiente.
+final class Saliendo extends EventoVentana {
+  const Saliendo(this.espera);
+  final Duration espera;
+}
+
 /// Qué pasó con un toast.
 enum ResultadoToast {
   mostrado,
@@ -65,6 +72,7 @@ class VentanaNativa {
       'pausarAvisos' => const PausarAvisos(),
       'notificacion' => ClicNotificacion('${a['id'] ?? ''}', '${a['boton'] ?? ''}'),
       'mostrada' => const Mostrada(),
+      'saliendo' => Saliendo(Duration(milliseconds: a['espera'] is int ? a['espera'] as int : 800)),
       _ => null,
     };
     if (evento != null) _eventos.add(evento);
@@ -86,6 +94,9 @@ class VentanaNativa {
 
   /// Única forma de terminar la app: el runner saca el ícono, guarda la posición y destruye la ventana.
   Future<void> salir() => _llamar('salir');
+
+  /// Respuesta a [Saliendo]: lo pendiente ya se guardó (o se acabó el tiempo) y el runner puede terminar.
+  Future<void> listoParaSalir() => _llamar('listoParaSalir');
 
   /// [nivel]: '', 'advertencia' o 'critico'.
   Future<void> bandeja({required String tooltip, String nivel = ''}) => _llamar('bandeja', {'tooltip': tooltip, 'nivel': nivel});

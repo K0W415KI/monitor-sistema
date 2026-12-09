@@ -205,9 +205,11 @@ class _HistorialEstado extends State<HistorialPantalla> {
       etiqueta: '$nombre$sepPunto${_texto(periodo)}',
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
       child: Expanded(
-        child: puntos == null || puntos.every((x) => x.hueco)
+        child: puntos == null
             ? const SizedBox.expand()
-            : CustomPaint(
+            : puntos.every((x) => x.hueco)
+                ? Center(child: Text(Tx.sinDatosPeriodo, style: TextStyle(fontSize: 12, color: p.t3)))
+                : CustomPaint(
                 key: ValueKey('hist:${m.name}:${periodo.name}'),
                 size: Size.infinite,
                 painter: _BandaPainter(

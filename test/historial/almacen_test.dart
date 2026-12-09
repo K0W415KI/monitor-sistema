@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:monitor_sistema/historial/almacen.dart';
@@ -128,12 +129,14 @@ void main() {
 
   test('retener a las 49 h borra el crudo del primer día y deja el de 1 min', () {
     var ahora = DateTime(2026, 12, 8, 23, 0);
-    final a = Almacen(dir, reloj: () => ahora);
+    var mono = Duration.zero;
+    final a = Almacen(dir, reloj: () => ahora, monotono: () => mono);
     _llenar(a, ahora, 60);
     _llenar(a, DateTime(2026, 12, 9, 10, 0), 30);
     a.volcar();
     expect(_f(dir, 'crudo', '2026-12-08').existsSync(), isTrue);
     ahora = ahora.add(const Duration(hours: 49));
+    mono += const Duration(hours: 49);
     a.retener();
     expect(_f(dir, 'crudo', '2026-12-08').existsSync(), isFalse);
     expect(_f(dir, 'crudo', '2026-12-09').existsSync(), isTrue);
@@ -214,15 +217,121 @@ void main() {
     }
   });
 
-  test('las apps se guardan una muestra de cada U.appsCadaTicks', () {
+  test('dosCifras', () {
+    expect(dosCifras(1234), 1200);
+    expect(dosCifras(0.0567), closeTo(0.057, 1e-12));
+    expect(dosCifras(0), 0);
+    expect(dosCifras(-3), 0);
+  });
+
+  test('apps en cada tick: las U.appsTopHistorial de más CPU y las que cambiaron 32 MB o más de privada', () {
     final a = Almacen(dir, reloj: () => DateTime(2026, 12, 8, 10, 5));
     final t0 = DateTime(2026, 12, 8, 10, 0);
-    for (var i = 0; i < 30; i++) {
-      a.agregar(_m(t0.add(Duration(seconds: 2 * i)), apps: [_app('a')]));
+    List<Object?> app(String c, double cpu, int privMB) => [c, '$c.exe', null, 1, privMB << 20, 0, cpu, 0.0, 0.0, 0.0, 0.0, false];
+    for (var i = 0; i < 3; i++) {
+      a.agregar(_m(t0.add(Duration(seconds: 2 * i)), apps: [
+        for (var k = 0; k < 15; k++) app('top$k', 50.0 - k, 100), // top0..top9 por CPU
+        app('quieta', 0, 100),
+        app('crece', 0, 100 + 40 * i), // +40 MB por tick
+        app('poco', 0, 100 + 10 * i), // +10 MB por tick: no alcanza
+      ]));
     }
     a.cerrar();
-    final pl = [for (final (t, pl) in leerSegmento(_f(dir, 'crudo', '2026-12-08'))) if (t == TipoRegistro.crudo) pl].single;
-    expect([for (final x in decodificarBloque(pl).apps) x.length], [for (var i = 0; i < 30; i++) i % U.appsCadaTicks == 0 ? 1 : 0]);
+    final regs = leerSegmento(_f(dir, 'crudo', '2026-12-08')).toList();
+    final dic = {for (final (t, pl) in regs) if (t == TipoRegistro.diccionario) decodificarDiccionario(pl).$1: decodificarDiccionario(pl).$2};
+    final b = decodificarBloque([for (final (t, pl) in regs) if (t == TipoRegistro.crudo) pl].single);
+    Set<String> claves(int tick) => {for (final f in b.apps[tick]) dic[f[0].toInt()]!};
+    expect(claves(0).length, 18); // la primera vez entran todas
+    expect(claves(1), {for (var k = 0; k < 10; k++) 'top$k', 'crece'});
+    expect(claves(2), {for (var k = 0; k < 10; k++) 'top$k', 'crece'});
+    expect(U.appsTopHistorial, 10);
+  });
+
+  test('un retroceso grande del reloj es un reinicio: hueco y se sigue; uno chico se descarta', () {
+    final a = Almacen(dir, reloj: () => DateTime(2026, 12, 8, 10, 5));
+    final t0 = DateTime(2026, 12, 8, 10, 0);
+    _llenar(a, t0, 30); // hasta 10:00:58
+    a.agregar(_m(t0.add(const Duration(seconds: 55)))); // 3 s atrás: repetida, se descarta
+    final atras = DateTime(2026, 12, 8, 9, 0);
+    _llenar(a, atras, 30); // una hora atrás
+    a.cerrar();
+    final regs = leerSegmento(_f(dir, 'crudo', '2026-12-08')).toList();
+    final huecos = [for (final (t, pl) in regs) if (t == TipoRegistro.hueco) decodificarHueco(pl)];
+    expect(huecos.single, (t0.add(const Duration(seconds: 58)).millisecondsSinceEpoch, atras.millisecondsSinceEpoch));
+    final ticks = [for (final (t, pl) in regs) if (t == TipoRegistro.crudo) ...decodificarBloque(pl).tiemposMs];
+    expect(ticks.length, 60);
+    final minutos = [
+      for (final (t, pl) in leerSegmento(_f(dir, 'minuto', '2026-12-08')))
+        if (t == TipoRegistro.rollup) decodificarRollup(pl).$1
+    ];
+    expect(minutos, containsAll([t0, atras]));
+    // La hora de las 10 se cerró al retroceder (ya no se va a completar).
+    final horas = [
+      for (final (t, pl) in leerSegmento(_f(dir, 'hora', '2026-12')))
+        if (t == TipoRegistro.rollup) decodificarRollup(pl).$1
+    ];
+    expect(horas, [DateTime(2026, 12, 8, 10)]);
+    // Al volver a arrancar, el último tiempo es el de después del retroceso (no el mayor del archivo).
+    final b = Almacen(dir, reloj: () => DateTime(2026, 12, 8, 9, 5));
+    b.agregar(_m(atras.add(const Duration(seconds: 62))));
+    b.cerrar();
+    final huecos2 = [
+      for (final (t, pl) in leerSegmento(_f(dir, 'crudo', '2026-12-08')))
+        if (t == TipoRegistro.hueco) decodificarHueco(pl)
+    ];
+    expect(huecos2.length, 1); // 2 s después del último: sin hueco nuevo
+  });
+
+  test('un salto del reloj hacia adelante no aplica la retención', () {
+    var ahora = DateTime(2026, 12, 8, 23, 0);
+    var mono = Duration.zero;
+    final a = Almacen(dir, reloj: () => ahora, monotono: () => mono);
+    _llenar(a, ahora, 30);
+    _llenar(a, DateTime(2026, 12, 9, 10, 0), 30); // el archivo abierto pasa a ser el del 9
+    ahora = ahora.add(const Duration(hours: 49)); // el reloj saltó; el tiempo monótono, no
+    mono += const Duration(minutes: 1);
+    a.retener();
+    expect(_f(dir, 'crudo', '2026-12-08').existsSync(), isTrue);
+    ahora = ahora.add(const Duration(hours: 1)); // desde la nueva referencia, coherente
+    mono += const Duration(hours: 1);
+    a.retener();
+    expect(_f(dir, 'crudo', '2026-12-08').existsSync(), isFalse);
+    a.cerrar();
+  });
+
+  test('si no se puede escribir, las filas se conservan y salen en el próximo volcado', () {
+    final ocupado = File('${dir.path}/ocupado')..writeAsStringSync('x');
+    final raiz = Directory('${ocupado.path}/historial');
+    final a = Almacen(raiz, reloj: () => DateTime(2026, 12, 8, 10, 5));
+    final t0 = DateTime(2026, 12, 8, 10, 0);
+    for (var i = 0; i < 30; i++) {
+      a.agregar(_m(t0.add(Duration(seconds: 2 * i))));
+    }
+    expect(a.volcar, throwsA(isA<FileSystemException>()));
+    ocupado.deleteSync();
+    a.volcar();
+    a.cerrar();
+    final ticks = [
+      for (final (t, pl) in leerSegmento(File('${raiz.path}/crudo/2026-12-08.seg')))
+        if (t == TipoRegistro.crudo) ...decodificarBloque(pl).tiemposMs
+    ];
+    expect(ticks.length, 30);
+  });
+
+  test('leerSerie salta un registro con CRC válido y contenido dañado (RangeError)', () async {
+    final a = Almacen(dir, reloj: () => DateTime(2026, 12, 8, 10, 5));
+    _llenar(a, DateTime(2026, 12, 8, 10, 0), 30);
+    a.cerrar();
+    final o = BytesBuilder();
+    for (final v in [1, 1, 200]) {
+      escribirVarint(o, v); // un tick, una columna, nombre de 200 bytes que no están
+    }
+    final malo = ZLibCodec().encode(o.toBytes());
+    expect(() => decodificarBloque(Uint8List.fromList(malo)), throwsA(isA<RangeError>()));
+    final e = EscritorSegmento(_f(dir, 'crudo', '2026-12-08'), nivel: 0)..agregar(TipoRegistro.crudo, malo);
+    e.cerrar();
+    final s = await leerSerie(dir, 'cpu', Periodo.hora1, ahora: DateTime(2026, 12, 8, 10, 5));
+    expect(s.length, 30);
   });
 
   test('los scripts de prueba fijan MONITOR_DATOS en la carpeta temporal', () {
