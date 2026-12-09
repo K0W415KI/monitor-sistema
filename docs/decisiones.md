@@ -2,16 +2,39 @@
 
 Cada entrada: fecha, decisión, motivo. Las más nuevas arriba.
 
+## 2026-12-09 — Versión 2.0.0
+
+1. **HWiNFO deja de empaquetarse.** La 2.0.0 ya no trae la carpeta `hwinfo` de la v1 y la app nunca lo abre. Si el
+   usuario lo tiene abierto con memoria compartida, se usan sólo sus grados del procesador.
+   *Motivo:* pedía administrador en cada arranque y todo lo demás tiene fuente nativa (decisión 1 de «Sensores»).
+2. **El lector de PawnIO es un helper propio, `monitor_sensores.exe`, con manifiesto `asInvoker`.** Se eleva con
+   `runas` sólo cuando el usuario elige habilitar o quitar la lectura en Ajustes. Al habilitar se copia a
+   `%ProgramFiles%\MonitorDelSistema\Sensores` y registra la tarea programada `\MonitorDelSistema\Sensores`, que lo
+   arranca elevado al iniciar sesión, sin volver a pedir UAC. La app lo verifica por SHA-256 antes de lanzarlo y lee
+   los grados por una memoria compartida en un espacio de nombres privado; la app sigue sin administrador.
+   *Motivo:* una copia en `%ProgramFiles%` no la puede reemplazar un usuario sin administrador, y una tarea programada
+   evita un servicio y un UAC en cada arranque.
+3. **Los módulos de PawnIO se empaquetan, fijados.** `IntelMSR.bin` y `AMDFamily17.bin` de PawnIO.Modules 0.2.12,
+   sin modificar, en `pawnio-modulos\` con `COPYING` (LGPL 2.1) y `LEEME.txt` (origen y SHA-256). El build, el script de
+   publicación y el helper comprueban el SHA-256; el helper sólo carga un módulo que coincide. El controlador PawnIO
+   sigue sin empaquetarse: el usuario lo instala desde pawnio.eu. El dueño aprobó descargarlos y distribuirlos.
+   *Motivo:* con los módulos en el paquete, la lectura funciona con sólo instalar el controlador, sin depender de que
+   los módulos ya estén en el equipo ni de una descarga en tiempo de ejecución. Fijarlos por hash evita cargar en el
+   controlador un bytecode distinto del revisado.
+4. **La 2.0.0 sale con los umbrales calibrados con días sintéticos** (tarea 1.17). La calibración con días reales sigue
+   después de la release con `tool/replay.dart`, que sólo edita `lib/inteligencia/umbrales.dart`.
+
 ## 2026-12-08 — Sensores
 
 1. **Dejar de depender de HWiNFO.** Todo lo que Windows da sin administrador se lee directo (ver
    [investigación 11](investigacion/11-sin-hwinfo.md)); HWiNFO queda opcional y la app no lo abre sola.
    *Motivo:* pide administrador en cada arranque, es una dependencia externa y la mayoría de sus datos tienen fuente
    nativa.
-2. **Los grados del procesador se leen con PawnIO, como opción** (tarea 1.S5). La app no lo empaqueta ni lo instala:
-   si el usuario ya lo tiene, lo usa; si no, ofrece el enlace. Esto precisa la decisión 6 de la v2: «sin dependencias
-   nativas de terceros» significa sin empaquetarlas; usar un componente que el usuario instaló por su cuenta está
-   permitido.
+2. **Los grados del procesador se leen con PawnIO, como opción** (tarea 1.S5). La app no empaqueta ni instala el
+   controlador PawnIO: si el usuario ya lo tiene, lo usa; si no, ofrece el enlace. Esto precisa la decisión 6 de la v2:
+   «sin dependencias nativas de terceros» significa sin empaquetarlas; usar un componente que el usuario instaló por su
+   cuenta está permitido. Los módulos de PawnIO (bytecode LGPL, no código nativo) sí se empaquetan, fijados por SHA-256
+   (ver la entrada del 2026-12-09).
    *Motivo:* ninguna API de usuario da los grados; un driver propio exige un certificado EV y una cuenta de Partner
    Center con costo anual, inviable para un proyecto personal sin presupuesto. El driver propio queda como idea
    (tarea 4.10).

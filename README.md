@@ -1,35 +1,92 @@
 # Monitor del sistema
 
-App de escritorio para Windows que muestra, en un solo tablero, cómo viene la máquina: CPU, memoria,
-temperaturas, potencia del procesador, batería y salud de los discos.
+App de escritorio para Windows que muestra cómo viene la máquina (CPU, memoria, temperatura, potencia, placa de video,
+batería y discos), aprende qué es lo normal en ese equipo, avisa cuando algo se sale de lo normal, dice quién lo está
+causando y proyecta cuándo se va a llenar un disco o agotar la memoria.
 
-![Tablero](docs/diseno/captura-normal.png)
+![Diseño de la ventana (maqueta)](docs/diseno/v2/paleta-resumen.png)
+
+## Novedades de la 2.0.0
+
+- **Ventana nueva y bandeja.** Una sola ventana redimensionable, sin scroll, con menú lateral (Resumen, Rendimiento,
+  Disco, Historial, Ajustes), barra de estado siempre visible abajo y tema claro u oscuro que sigue al de Windows. Al
+  cerrarla, la app queda junto al reloj; una sola instancia.
+- **Notificaciones de Windows** con el botón **Ver detalles**, que abre la ventana en el incidente. Nivel mínimo y «No
+  molestar en pantalla completa» se eligen en Ajustes; desde la bandeja se pausan los avisos por 1 h.
+- **Detección con culpables y confianza.** Durante los primeros días la app aprende lo normal de cada equipo, por hora
+  del día y por contexto (en uso, con batería, pantalla completa). Después avisa sobrecargas de CPU, presión de memoria,
+  calor y potencia fuera de lo normal; nombra la app que lo causa, cuánto pesa, si empezó antes que el resto y cómo
+  estaría el equipo sin ella, con una confianza alta, media o baja. Si nadie domina dice «carga repartida»; las cargas
+  conocidas (Windows Update, Defender, indexación, compilación) se marcan como esperadas. Las reglas fijas de siempre
+  (disco casi lleno, batería baja, fallas del disco, freno térmico) siguen como piso.
+- **Proyecciones con rango:** cuándo se llena cada disco, si la memoria comprometida va a llegar al límite, apps con
+  fuga de memoria, riesgo de freno térmico, años de vida del SSD al ritmo actual y salud y autonomía de la batería. Cada
+  noche la app compara sus proyecciones con lo que pasó y oculta las que no le ganan a «todo sigue igual».
+- **Sensores sin HWiNFO.** Todo lo que Windows da sin administrador se lee directo. HWiNFO deja de venir incluido y es
+  opcional.
+- **Temperatura del procesador con PawnIO, opcional.** Ver más abajo.
+- **Historial local** de hasta un año, que se puede exportar o borrar.
 
 ## Qué muestra
 
-- **CPU**: uso total, frecuencia del núcleo más rápido y la base, uso y temperatura de cada núcleo.
-- **Memoria**: usada, comprometida y lo que ocupa WSL.
-- **Temperaturas**: procesador (máximo de la sesión) y de cada núcleo.
-- **Potencia**: consumo del procesador y el límite sostenido. Avisa cuando el fabricante lo recorta.
-- **Placa de video** dedicada (NVIDIA / AMD): carga, temperatura y punto caliente, potencia, memoria, reloj y ventilador.
-- **Batería** (sólo si el equipo tiene): carga, tiempo restante, salud y desgaste.
-- **Discos**: cada disco físico con sus unidades, espacio libre, vida restante, temperatura y actividad (S.M.A.R.T.).
-- **Procesos**: los cinco que más CPU y más memoria usan.
-- **Avisos**: disco casi lleno, freno térmico, potencia recortada, batería baja, fallas S.M.A.R.T.
-- Historial de 2 minutos, 15 minutos y 1 hora.
+- **CPU**: uso total, por núcleo y frecuencia.
+- **Potencia del procesador**, con el Energy Meter de Windows.
+- **Temperatura del procesador**: con PawnIO (opcional) o con HWiNFO si ya está abierto. Sin ninguno, la app muestra la
+  **presión térmica** (normal, elevada o frenando) a partir del límite de rendimiento, la potencia y la zona térmica
+  ACPI cuando existe.
+- **Memoria**: usada y comprometida.
+- **Placa de video** (integrada y dedicada): carga, memoria y frecuencia; temperatura y ventilador si el adaptador los
+  informa.
+- **Batería** (sólo si el equipo tiene): carga, tiempo restante, salud, desgaste y ciclos.
+- **Discos**: cada disco físico con sus unidades, espacio libre, actividad, latencia y cola; en NVMe, vida restante,
+  temperatura y alertas de salud, leídas sin permiso de administrador.
+- **Apps**: las que más CPU y memoria usan, agrupadas por programa (WSL y las máquinas virtuales aparecen como una
+  más), con «en aumento» cuando crecen sobre su propio normal.
+- **Historial**: 1 h, 24 h, 7 días y 30 días.
 
-## Hacia la versión 2
+Otras lecturas no se muestran como cifra pero alimentan la presión térmica y la detección: límite de rendimiento,
+cola del procesador, fallos de página y memoria comprimida (contadores de rendimiento de Windows).
 
-La próxima versión suma una capa de inteligencia (detecta sobrecargas, nombra culpables y proyecta), acciones sobre
-procesos que decide el usuario, análisis y limpieza de disco, y una ventana nueva que vive en la bandeja. El plan, las
-decisiones y la investigación que lo sostiene están en [`docs/`](docs/README.md).
+### Temperatura del procesador con PawnIO (opcional)
 
-### Uso
+Windows no da la temperatura del procesador a un programa común. Para leerla, la app usa
+[PawnIO](https://pawnio.eu), un controlador gratuito de código abierto que el usuario instala por su cuenta: la app no
+lo incluye ni lo instala.
+
+Con PawnIO instalado, en *Ajustes → Sensores* se activa la lectura. Eso pide permiso de administrador **una sola vez**:
+copia el lector de la app (`monitor_sensores.exe`) a `%ProgramFiles%\MonitorDelSistema\Sensores` y crea una tarea
+programada que lo arranca, elevado, al iniciar sesión, sin volver a pedir permiso. La app sigue sin administrador y
+lee los grados por una memoria compartida. Desde el mismo lugar se quita (otra vez con permiso de administrador). Funciona con Intel y con AMD Ryzen
+(familias 17h a 1Ah). Algunos juegos con antitrampas pueden rechazar PawnIO.
+
+Si HWiNFO está abierto con memoria compartida, la app usa sus grados del procesador. Nunca lo abre ni pide permiso de
+administrador por su cuenta.
+
+### Historial y privacidad
+
+- Todo queda en el equipo, en `%LOCALAPPDATA%\MonitorDelSistema\historial`: cada 2 s durante 48 h, por minuto durante
+  30 días y por hora durante un año. Ocupa unos 4 KB por minuto.
+- De cada proceso se guarda sólo el nombre del programa y una huella de su ruta. Nunca líneas de comando, títulos de
+  ventana ni el usuario.
+- En *Ajustes → Privacidad*: **Abrir carpeta**, **Exportar historial** (un CSV en Descargas) y **Borrar historial**
+  (pide confirmación; la app vuelve a aprender lo normal).
+- Al desinstalar la app se borra el historial.
+
+### Límites conocidos
+
+- La detección se calibró con días sintéticos (1,5 falsas alarmas por día, precisión 0,63). La calibración con días
+  reales sigue después de esta versión.
+- Un salto sostenido de la CPU se confirma en alrededor de un minuto, para no avisar por picos cortos.
+- Una subida lenta de la memoria comprometida que se frena antes del límite no genera aviso.
+- Las primeras 24 a 72 h la app está «aprendiendo»: sólo avisan las reglas fijas.
+- Falta probar la lectura nativa en más equipos: potencia en Ryzen, temperatura de placas de video dedicadas NVIDIA y
+  AMD, NVMe detrás de VMD y temperatura de discos SATA.
+
+## Uso
 
 - Al cerrar la ventana, la app sigue funcionando junto al reloj. Con clic derecho en su ícono se elige **Abrir**,
   **Pausar avisos 1 h** o **Salir**.
-- El tema (claro u oscuro) sigue al de Windows por defecto; se puede fijar en *Ajustes → Apariencia* de la app.
-- Cada notificación incluye el botón **Ver detalles**, que abre la ventana en el incidente correspondiente.
+- El tema (claro u oscuro) sigue al de Windows por defecto; se puede fijar en *Ajustes → Apariencia*.
 
 ## Instalar
 
@@ -45,35 +102,42 @@ Si hay una, la descarga en segundo plano y muestra **«Versión X lista · Reini
 reinicia actualizada. Si no se toca, se aplica la próxima vez que se abra. En **Ajustes** está la versión instalada,
 el botón *Buscar ahora* y el interruptor para desactivar la búsqueda automática.
 
-La potencia del procesador, la tarjeta gráfica, la batería y la salud de los discos NVMe se leen con APIs de Windows,
-sin permiso de administrador. Windows no ofrece la temperatura del procesador: si [HWiNFO](https://www.hwinfo.com/)
-está abierto con memoria compartida, se usan sus grados. La app nunca lo abre ni lo incluye.
-
 ## Cómo está hecha
 
-Flutter para la interfaz y `dart:ffi` directo contra la API de Windows, sin paquetes nativos de terceros.
+Flutter para la interfaz y `dart:ffi` directo contra la API de Windows, sin paquetes nativos de terceros. El runner y el
+lector de sensores están en C++.
 
 | Archivo | Qué hace |
 |---|---|
-| `lib/nativo.dart` | Llamadas a Windows: tiempos de CPU, memoria, procesos (`NtQuerySystemInformation`), energía, disco, registro y la memoria compartida de HWiNFO (sólo si ya está abierto). |
-| `lib/lector.dart` | Lee todo cada 2 s en un *isolate* aparte y manda una muestra a la interfaz. |
-| `lib/modelo.dart` | La muestra y el historial (1 h). |
-| `lib/graficos.dart` | Curvas suaves con degradado, dibujadas a mano y cacheadas. |
-| `lib/inicio.dart` | Inicio con Windows (`HKCU\...\Run`) y el ajuste de actualizaciones. |
+| `lib/lector.dart` | Lee todo cada 2 s en un *isolate* aparte, guarda el historial y manda una muestra a la interfaz. |
+| `lib/nativo.dart` | Llamadas a Windows: tiempos de CPU, memoria, procesos (`NtQuerySystemInformation`), energía, registro y la memoria compartida de HWiNFO (sólo si ya está abierto). |
+| `lib/sensores/` | Fuentes nativas: contadores de rendimiento (`pdh.dart`), placa de video (`gpu.dart`), batería, discos y NVMe, apps agrupadas por programa, presión térmica y la lectura de PawnIO. |
+| `lib/historial/` | Formato propio del historial (columnar, zlib y CRC), resúmenes por minuto y por hora, exportar y borrar. |
+| `lib/inteligencia/` | Señales derivadas, líneas base, detección, culpables, proyecciones, autoevaluación nocturna y el *replay* para calibrar. Todos los umbrales están en `umbrales.dart`. |
+| `lib/reglas.dart` | Las reglas fijas que funcionan como piso de los avisos. |
+| `lib/ui/` | Las pantallas: Resumen, Rendimiento, Disco, Historial, Ajustes y la barra inferior. |
+| `lib/textos.dart`, `lib/paleta.dart`, `lib/formato.dart` | Todos los textos, los colores de los dos temas y el formato de números y unidades. |
 | `lib/actualizador.dart` | Actualizaciones con la librería en C de Velopack (`velopack_libc`), en otro *isolate*. |
-| `windows/runner/main.cpp` | Atiende los avisos `--veloapp-*` del instalador sin abrir la ventana. |
-| `lib/main.dart` | El tablero. |
+| `windows/runner/` | Ventana, bandeja, notificaciones y los avisos `--veloapp-*` del instalador. |
+| `windows/runner/sensores/` | `monitor_sensores.exe`, el lector de PawnIO: corre con permisos normales salvo al activarlo o quitarlo, y publica los grados en una memoria compartida. |
 
 ### Rendimiento
 
-- Entre una lectura y otra no se dibuja nada: no hay animaciones en bucle.
-- La curva se calcula una vez por dato; durante el deslizamiento se mueve una imagen, no el vector.
-- Minimizada no dibuja y lee cada 10 s.
-- Por **Escritorio remoto** Windows dibuja sin placa de video: la app lo detecta y apaga las animaciones.
-  Medido así: 0,3-0,5 % de CPU y ~240 MB de RAM (Flutter vacío ya usa ~150 MB).
+- Con la ventana oculta usa entre 0,13 % y 0,22 % de CPU del total y unos 200–220 MB de memoria.
+- La detección cuesta menos de 1 ms por lectura (mediana).
+- Entre una lectura y otra no se dibuja nada: no hay animaciones en bucle. Por **Escritorio remoto** apaga las
+  animaciones.
 
-Para diagnosticar: `MONITOR_PERF=1` escribe el costo de cada cuadro en `%TEMP%\monitor-cuadros.txt`,
-y `MONITOR_CAPTURA=ruta.png` guarda una imagen de la ventana a los 12 s.
+Para diagnosticar: `MONITOR_PERF=1` escribe el costo de cada cuadro y de la detección en `%TEMP%\monitor-cuadros.txt`,
+y `MONITOR_CAPTURA=ruta.png` guarda una imagen de la ventana a los 12 s. `tool/replay.dart` reproduce un historial
+grabado (o días sintéticos) con el mismo código de detección.
+
+## Licencias de terceros
+
+El paquete incluye, sin modificar, dos módulos de [PawnIO.Modules](https://github.com/namazso/PawnIO.Modules)
+0.2.12 (`IntelMSR.bin` y `AMDFamily17.bin`), con licencia **GNU LGPL 2.1**. Están en `pawnio-modulos\` junto con el
+texto de la licencia (`COPYING`) y un `LEEME.txt` con el origen y su SHA-256; el lector sólo carga los que coinciden con
+ese SHA-256. El controlador PawnIO no se incluye.
 
 ## Compilar y publicar
 
@@ -89,6 +153,8 @@ flutter run -d windows            # desarrollo
 La versión sale de `pubspec.yaml`. `velopack_libc` no se guarda en el repo: el script la baja la primera vez a
 `.cache\` y la verifica por su SHA-256 fijo.
 
-Para probar una actualización sin publicar: `.\tool\publicar.ps1 -VersionPrueba 1.2.0-prueba.1`, instalar ese
+Para probar una actualización sin publicar: `.\tool\publicar.ps1 -VersionPrueba 2.0.0-prueba.1`, instalar ese
 Setup, armar otra versión de prueba en una carpeta y abrir la app con `MONITOR_ACTUALIZAR_DESDE=<carpeta>`
 (con `MONITOR_ACTUALIZAR_APLICAR=1` la aplica sola apenas la baja).
+
+El plan, las decisiones y la investigación que sostienen la versión 2 están en [`docs/`](docs/README.md).
