@@ -166,13 +166,14 @@ abstract final class U {
   static const huecoHistorial = Duration(seconds: 10);
 
   /// Proyecciones (investigación 07). Escalones del uso de disco (un juego de 80 GB es un escalón, no una tendencia):
-  /// una diferencia horaria a más de k·MAD de las diferencias pasadas típicas (hacen falta [escalonPasadoMin] de ellas)
+  /// una diferencia horaria a más de k·MAD de las diferencias pasadas típicas (con la historia que haya, desde
+  /// [escalonPasadoMin] diferencias)
   /// y mayor que max([escalonMinGB], [escalonMinFraccion] del disco) [propuesta]. Si hay [escalonesRecurrentes] o más y
   /// explican más de [escalonesCrecimiento] del crecimiento de la ventana, son la tendencia y no se quitan [propuesta].
   static const saltoMad = 5.0;
   static const escalonMinGB = 5.0;
   static const escalonMinFraccion = 0.01;
-  static const escalonPasadoMin = 24;
+  static const escalonPasadoMin = 2;
   static const escalonesRecurrentes = 3;
   static const escalonesCrecimiento = 0.5;
 
@@ -187,6 +188,9 @@ abstract final class U {
   static const erroresMin = 20;
   static const toleranciaHorizonte = Duration(hours: 1);
   static const puntosSenDisco = 120;
+
+  /// Por debajo de esto libre (GB, la resolución de la columna) el disco está lleno: «sin espacio libre».
+  static const libreMinGB = 0.01;
 
   /// Ancho mínimo de la banda del disco sin calibrar: p10 ≤ 0,7·mediana y p90 ≥ 1,5·mediana [propuesta].
   static const anchoMinP10 = 0.7;
@@ -243,6 +247,10 @@ abstract final class U {
   /// Muestras con que se mide que la temperatura viene subiendo antes de pedir un incidente térmico [propuesta].
   static const ventanaPendienteTermica = 15;
 
+  /// Grados por debajo del freno desde los que «sin riesgo» vale aunque el modelo térmico no se pueda ajustar
+  /// [propuesta].
+  static const margenSinRiesgoTermico = 20;
+
   /// Freno: ventana de la frecuencia de episodios.
   static const ventanaFrenos = Duration(hours: 24);
 
@@ -266,6 +274,10 @@ abstract final class U {
   /// [propuesta].
   static const aplicarAnalisisTras = Duration(minutes: 1);
 
-  /// Tope de bandas pendientes de verificar para ACI (por id y horizonte).
-  static const pendientesAciMax = 5000;
+  /// Bandas pendientes de verificar para ACI por clave (id y horizonte): como mucho una cada horizonte / esto y nunca
+  /// más que esto [propuesta].
+  static const pendientesPorClave = 100;
+
+  /// Con una lectura horaria todavía en curso, cuándo se vuelve a intentar (tiempo de las muestras).
+  static const reintentoRecarga = Duration(minutes: 1);
 }

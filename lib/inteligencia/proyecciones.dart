@@ -155,16 +155,13 @@ class Escalones {
   final int cuantos;
 }
 
-/// Quita los escalones (instalaciones, borrados) de una serie de uso (x en días, y en GB). Causal: cada salto se juzga
-/// contra los saltos anteriores, así un prefijo de la serie limpia es la limpieza de ese prefijo. Un salto es escalón
+/// Marca los saltos que son escalones (instalaciones, borrados) en una serie de uso (x en días, y en GB). Causal: cada
+/// salto se juzga contra los anteriores (con la historia que haya, desde U.escalonPasadoMin diferencias). Es escalón
 /// si su apartamiento del ritmo típico pasado supera U.saltoMad·MAD de los apartamientos pasados y además [minimoGB].
-/// Si hay U.escalonesRecurrentes o más y los positivos explican más de U.escalonesCrecimiento del crecimiento, son la
-/// tendencia: no se quita ninguno.
-Escalones quitarEscalones(List<double> x, List<double> y, {required double minimoGB}) {
+List<bool> marcarEscalones(List<double> x, List<double> y, {required double minimoGB}) {
   final n = math.min(x.length, y.length);
-  final ys = y.sublist(0, n);
-  if (n < 3) return Escalones(ys, 0, 0);
-  final d = [for (var i = 1; i < n; i++) ys[i] - ys[i - 1]];
+  if (n < 2) return const [];
+  final d = [for (var i = 1; i < n; i++) y[i] - y[i - 1]];
   final dx = [for (var i = 1; i < n; i++) x[i] - x[i - 1]];
   final esEscalon = List.filled(d.length, false);
   final ritmosPasados = <double>[];
@@ -179,23 +176,38 @@ Escalones quitarEscalones(List<double> x, List<double> y, {required double minim
     }
     if (!esEscalon[i] && dx[i] > 0) ritmosPasados.add(d[i] / dx[i]);
   }
+  return esEscalon;
+}
+
+/// Quita de los primeros [n] puntos los escalones marcados (cada uno se descuenta del resto). Si hay
+/// U.escalonesRecurrentes o más y los positivos explican más de U.escalonesCrecimiento del crecimiento de esos puntos,
+/// son la tendencia: no se quita ninguno. Sólo mira esos [n] puntos (en el backtest, sólo el pasado del origen).
+Escalones limpiarEscalones(List<double> y, List<bool> marcas, int n) {
+  final ys = y.sublist(0, n);
   var positivos = 0.0, cuantos = 0;
-  for (var i = 0; i < d.length; i++) {
-    if (!esEscalon[i]) continue;
+  for (var i = 0; i + 1 < n && i < marcas.length; i++) {
+    if (!marcas[i]) continue;
     cuantos++;
-    if (d[i] > 0) positivos += d[i];
+    final d = ys[i + 1] - ys[i];
+    if (d > 0) positivos += d;
   }
-  final crecimiento = ys.last - ys.first;
+  final crecimiento = n == 0 ? 0.0 : ys.last - ys.first;
   if (cuantos == 0 || (cuantos >= U.escalonesRecurrentes && crecimiento > 0 && positivos > U.escalonesCrecimiento * crecimiento)) {
     return Escalones(ys, 0, 0);
   }
-  final out = [ys[0]];
+  final out = <double>[if (n > 0) ys[0]];
   var corrimiento = 0.0;
   for (var i = 1; i < n; i++) {
-    if (esEscalon[i - 1]) corrimiento += d[i - 1];
+    if (marcas[i - 1]) corrimiento += ys[i] - ys[i - 1];
     out.add(ys[i] - corrimiento);
   }
   return Escalones(out, positivos, cuantos);
+}
+
+/// Quita los escalones de toda la serie ([marcarEscalones] + [limpiarEscalones]).
+Escalones quitarEscalones(List<double> x, List<double> y, {required double minimoGB}) {
+  final n = math.min(x.length, y.length);
+  return limpiarEscalones(y, marcarEscalones(x, y, minimoGB: minimoGB), n);
 }
 
 /// Pendiente de Sen sobre a lo sumo U.puntosSenDisco puntos parejos (siempre con el último).
@@ -226,7 +238,8 @@ ModeloDisco? modeloDisco(List<double> x, List<double> y, {double? totalGB}) {
   final n = math.min(x.length, y.length);
   if (n < 3) return null;
   final minimo = math.max(U.escalonMinGB, U.escalonMinFraccion * (totalGB ?? 0));
-  final esc = quitarEscalones(x, y, minimoGB: minimo);
+  final marcas = marcarEscalones(x, y, minimoGB: minimo);
+  final esc = limpiarEscalones(y, marcas, n);
   final t = tendencia(x, esc.limpia);
   if (t == null) return null;
   // Backtest de origen móvil: pronóstico ingenuo con tendencia desde cada origen, error contra la serie cruda.
@@ -236,7 +249,8 @@ ModeloDisco? modeloDisco(List<double> x, List<double> y, {double? totalGB}) {
   for (var o = 0; o < n; o++) {
     if (x[o] < proximo) continue;
     proximo = x[o] + cada;
-    final b = _senDelgado(x, esc.limpia, o + 1);
+    // Sólo con lo que se sabía en el origen (también la excepción de escalones recurrentes).
+    final b = _senDelgado(x, limpiarEscalones(y, marcas, o + 1).limpia, o + 1);
     for (final h in U.horizontesDisco) {
       final objetivo = x[o] + h;
       if (objetivo > x[n - 1] + tol) break;
@@ -421,6 +435,12 @@ class FuenteProyecciones {
 
   int get version => _version;
 
+  /// Hay una lectura en curso.
+  bool get leyendo => _enCurso != null;
+
+  /// Espera la lectura en curso (si hay).
+  Future<void> esperarAnalisis() => _enCurso ?? Future.value();
+
   /// Aplica el análisis leído si ya toca para la hora [t] y devuelve el vigente.
   AnalisisHorario? tomar(DateTime t) {
     final l = _listo;
@@ -510,7 +530,7 @@ List<Proyeccion> proyectar(DatosProyeccion d, Map<String, ResultadoEvaluacion> e
 
 List<_Entrada> _entradas(List<Muestra> l) => [for (final m in [...l]..sort((x, y) => x.hora.compareTo(y.hora))) _Entrada(m)];
 
-String _entre(double p10, double p90) => Tx.entreDias('${p10.round()}', '${p90.round()}');
+String _entre(double p10, double p90) => p90.round() == 0 ? Tx.enMenosDeUnDia : Tx.entreDias('${p10.round()}', '${p90.round()}');
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Disco.
@@ -617,19 +637,47 @@ List<Proyeccion> _discos(AnalisisHorario a, _Entrada ult, Map<String, double> es
     final titulo = Tx.discoSeLlena(letra);
     final m = a.discos[letras];
     final t = m?.tendencia;
-    if (m == null || t == null || t.dias < U.diasMinimos || t.p >= U.pTendenciaDisco || m.pendiente <= 0) {
+    if (m == null || t == null || t.dias < U.diasMinimos) {
       filas.add(Proyeccion(id: id, titulo: titulo, valor: Tx.sinTendencia, mostrar: mostrar(id)));
       continue;
     }
     final libre = math.max(0.0, total - usado);
-    final medF = libre / m.pendiente;
-    if (medF > cap) {
-      filas.add(Proyeccion(id: id, titulo: titulo, valor: Tx.masDeUnAnio, mostrar: mostrar(id)));
+    if (libre < U.libreMinGB) {
+      filas.add(Proyeccion(
+          id: id, titulo: titulo, valor: Tx.sinEspacio, nivel: Nivel.advertencia, mostrar: mostrar(id), p10Dias: 0, medianaDias: 0, p90Dias: 0));
       continue;
     }
-    // Sin calibrar: pesimista = cota alta de Sen + ritmo de los escalones quitados; optimista = cota baja; ancho mínimo.
+    // Pesimista sin calibrar = cota alta de Sen + ritmo de los escalones quitados; calibrada = cruce de la curva q90 del
+    // backtest (cuantil τ del valor ↔ 1 − τ de los días). Se calculan antes de decidir «sin tendencia» o «más de un año».
+    final hs = m.calibrados;
+    double esc(double h) => _escala(escalas, '$id@${h.round()}');
+    double? diasC(double tau) => hs.isEmpty ? null : _cruce(_curva(m, hs, usado, 1 - tau, esc), total);
     final sAlta = t.pendienteEn(_z80) + m.ritmoEscalones, sBaja = t.pendienteEn(-_z80);
-    final p10F = math.min(sAlta > 0 ? libre / sAlta : cap, U.anchoMinP10 * medF);
+    final p10Pesimista = sAlta > 0 ? libre / sAlta : double.infinity;
+    final p10C = diasC(0.1);
+    // El cruce calibrado sólo cuenta para decidir si cae dentro de los horizontes calibrados (más allá es extrapolación).
+    final p10Bruto = math.min(p10Pesimista, p10C != null && p10C <= hs.last ? p10C : double.infinity);
+    final hayTendencia = t.p < U.pTendenciaDisco && m.pendiente > 0;
+    final medF = hayTendencia ? libre / m.pendiente : double.infinity;
+    if (medF > cap) {
+      if (p10Bruto > cap) {
+        // Ni el borde pesimista llega a llenarlo dentro del tope.
+        filas.add(Proyeccion(id: id, titulo: titulo, valor: hayTendencia ? Tx.masDeUnAnio : Tx.sinTendencia, mostrar: mostrar(id)));
+      } else {
+        // Sin mediana dentro del tope pero con un riesgo temprano: sólo el p10.
+        filas.add(Proyeccion(
+          id: id,
+          titulo: titulo,
+          valor: Tx.enMasDeDias('${p10Bruto.round()}'),
+          nivel: p10Bruto <= U.p10Incidente ? Nivel.advertencia : null,
+          mostrar: mostrar(id),
+          p10Dias: p10Bruto,
+        ));
+      }
+      continue;
+    }
+    // Sin calibrar: ancho mínimo alrededor de la mediana.
+    final p10F = math.min(p10Pesimista, U.anchoMinP10 * medF);
     final p90Crudo = math.max(sBaja > 0 ? libre / sBaja : double.infinity, U.anchoMinP90 * medF);
     final double? p90F = p90Crudo > cap ? null : p90Crudo;
     double? diasF(double tau) {
@@ -640,15 +688,11 @@ List<Proyeccion> _discos(AnalisisHorario a, _Entrada ult, Map<String, double> es
       return v > cap ? null : v.toDouble();
     }
 
-    // Calibrada: cruces de las curvas de los errores del backtest (cuantil τ del valor ↔ 1 − τ de los días).
-    final hs = m.calibrados;
-    double esc(double h) => _escala(escalas, '$id@${h.round()}');
-    double? diasC(double tau) => hs.isEmpty ? null : _cruce(_curva(m, hs, usado, 1 - tau, esc), total);
     final medC = diasC(0.5);
     final calibrada = hs.isNotEmpty && medC != null && medC <= hs.last;
     final med = calibrada ? medC : medF;
     // La banda nunca es más angosta que la de sin calibrar.
-    final p10C = diasC(0.1), p90C = diasC(0.9);
+    final p90C = diasC(0.9);
     final p10 = math.min(p10F, p10C ?? double.infinity);
     final double? p90 = p90F == null || (hs.isNotEmpty && p90C == null) ? null : math.max(p90F, p90C ?? 0);
     List<double>? cuantiles = [];
@@ -766,19 +810,34 @@ Proyeccion? _commit(List<_Entrada> rec, Map<String, double> escalas, bool Functi
     if (temprano == null && f + w >= 100) temprano = h;
     if (tarde == null && f - w >= 100) tarde = h;
   }
-  if (med == null) return Proyeccion(id: id, titulo: Tx.memoriaComprometidaProy, valor: Tx.sinRiesgo, mostrar: mostrar(id));
+  String dur(int min) => duracion(Duration(minutes: min));
+  // «Sin riesgo» sólo si ni el borde alto de la banda llega al 100 % dentro del horizonte.
+  if (temprano == null) return Proyeccion(id: id, titulo: Tx.memoriaComprometidaProy, valor: Tx.sinRiesgo, mostrar: mostrar(id));
+  if (med == null || tarde == null) {
+    // Sólo la banda (o la mediana sin la cota baja) llega: posible, con confianza baja.
+    return Proyeccion(
+      id: id,
+      titulo: Tx.memoriaComprometidaProy,
+      valor: Tx.posibleEn(dur(temprano)),
+      nivel: med == null ? null : Nivel.advertencia,
+      mostrar: mostrar(id),
+      confianza: Confianza.baja,
+      medianaDias: med == null ? null : med / 1440,
+      p10Dias: temprano / 1440,
+    );
+  }
   return Proyeccion(
     id: id,
     titulo: Tx.memoriaComprometidaProy,
-    valor: Tx.limiteEn(duracion(Duration(minutes: med))),
+    valor: temprano == tarde ? Tx.limiteEn(dur(med)) : Tx.limiteEntre(dur(temprano), dur(tarde)),
     nivel: Nivel.advertencia,
     mostrar: mostrar(id),
-    confianza: tarde != null ? Confianza.media : Confianza.baja,
+    confianza: Confianza.media,
     medianaDias: med / 1440,
-    p10Dias: (temprano ?? med) / 1440,
-    p90Dias: tarde == null ? null : tarde / 1440,
+    p10Dias: temprano / 1440,
+    p90Dias: tarde / 1440,
     // El límite queda a menos de 30 min y la cota baja de la banda lo confirma.
-    pideIncidente: tarde != null,
+    pideIncidente: true,
   );
 }
 
@@ -792,11 +851,22 @@ List<(String clave, String nombre, List<double> x, List<double> y, TendenciaSeri
   final fin = mins.last.$1, desde = fin - (U.puntosMaxFuga - 1);
   final primerMin = mins.firstWhere((e) => e.$1 >= desde).$1;
   final xs = <String, List<double>>{}, ys = <String, List<double>>{}, nombres = <String, String>{}, vista = <String, int>{};
-  for (final (k, m) in mins) {
+  final ultimaVez = <String, int>{}; // índice en mins de la última muestra con la app
+  for (var i = 0; i < mins.length; i++) {
+    final (k, m) = mins[i];
     if (k < desde) continue;
     m.apps.forEach((clave, a) {
-      vista.putIfAbsent(clave, () => k);
-      // Una app que aparece dentro de la ventana arranca: sus primeros minutos no cuentan.
+      // Una app que aparece (o reaparece tras faltar en algún minuto: se volvió a abrir) dentro de la ventana arranca:
+      // su serie empieza de nuevo y sus primeros minutos no cuentan.
+      final previa = ultimaVez[clave];
+      ultimaVez[clave] = i;
+      if (previa == null) {
+        vista[clave] = k;
+      } else if (previa != i - 1) {
+        vista[clave] = k;
+        xs.remove(clave);
+        ys.remove(clave);
+      }
       final v = vista[clave]!;
       if (v > primerMin && k < v + U.fugaIgnorarInicio.inMinutes) return;
       xs.putIfAbsent(clave, () => []).add((k - fin).toDouble());
@@ -885,39 +955,41 @@ List<_Entrada> _colaTermica(List<_Entrada> rec) {
   return cola.reversed.toList();
 }
 
-/// Segundos hasta el freno según el modelo RC T[k+1] = a·T[k] + b·P[k] + c (RLS) con la potencia actual; null si no
-/// llega en U.horizonteTermico o si el ajuste no es creíble (0 < a < 1, b ≥ 0, mejor que la persistencia a un paso y
-/// temperatura subiendo).
-int? _segundosAlFreno(List<_Entrada> serie, double umbral) {
-  if (serie.length <= U.paresMinTermica) return null;
+/// Segundos hasta el freno según el modelo RC T[k+1] = a·T[k] + b·P[k] + c (RLS) con la potencia actual. [creible]:
+/// hay datos suficientes y el ajuste es físico (0 < a < 1, b ≥ 0) y mejor que la persistencia a un paso; [segundos]:
+/// null si no llega en U.horizonteTermico o si la temperatura no viene subiendo.
+({bool creible, int? segundos}) _segundosAlFreno(List<_Entrada> serie, double umbral) {
+  const no = (creible: false, segundos: null);
+  if (serie.length <= U.paresMinTermica) return no;
   final temp = [for (final m in serie) m.v['temp']!], pot = [for (final m in serie) m.v['potencia']!];
-  if (temp.last >= umbral) return null;
+  if (temp.last >= umbral) return no;
   final rls = Rls(3);
   for (var k = 0; k + 1 < serie.length; k++) {
     rls.agregar([temp[k], pot[k], 1], temp[k + 1]);
   }
   final th = rls.theta;
-  if (!(th[0] > 0 && th[0] < 1) || !(th[1] >= 0)) return null;
+  if (!(th[0] > 0 && th[0] < 1) || !(th[1] >= 0)) return no;
   var errModelo = 0.0, errPersistencia = 0.0;
   for (var k = 0; k + 1 < serie.length; k++) {
     final e = temp[k + 1] - rls.predecir([temp[k], pot[k], 1]), p = temp[k + 1] - temp[k];
     errModelo += e * e;
     errPersistencia += p * p;
   }
-  if (!(errModelo < errPersistencia)) return null;
+  if (!(errModelo < errPersistencia)) return no;
+  const sinFreno = (creible: true, segundos: null);
   final n0 = math.max(0, serie.length - U.ventanaPendienteTermica);
   final seg = [for (var i = n0; i < serie.length; i++) serie[i].hora.difference(serie[n0].hora).inMilliseconds / 1000];
-  if (!(regresion(seg, temp.sublist(n0)).pendiente > 0)) return null;
+  if (!(regresion(seg, temp.sublist(n0)).pendiente > 0)) return sinFreno;
   final dt = serie.last.hora.difference(serie.first.hora).inMilliseconds / 1000 / (serie.length - 1);
-  if (!(dt > 0)) return null;
+  if (!(dt > 0)) return no;
   final pasos = (U.horizonteTermico.inMilliseconds / 1000 / dt).round();
   var t = temp.last;
   for (var j = 1; j <= pasos; j++) {
     t = rls.predecir([t, pot.last, 1]);
-    if (!t.isFinite) return null;
-    if (t >= umbral) return (j * dt).round();
+    if (!t.isFinite) return no;
+    if (t >= umbral) return (creible: true, segundos: (j * dt).round());
   }
-  return null;
+  return sinFreno;
 }
 
 /// Freno térmico: con grados, modelo RC con RLS y predicción a U.horizonteTermico con la potencia actual (si cruza
@@ -930,7 +1002,11 @@ Proyeccion? _freno(List<_Entrada> rec, AnalisisHorario? a, bool Function(String)
   final hayEpisodios = (a?.episodiosFreno ?? const []).isNotEmpty;
   if (!hayEpisodios && rec.every((m) => m.v['temp'] == null && (m.v['presion'] ?? 0) == 0)) return null; // sin señal
   final cola = _colaTermica(rec);
-  final segundos = cola.isEmpty ? null : _segundosAlFreno(cola, umbral);
+  final ajuste = cola.isEmpty ? (creible: false, segundos: null) : _segundosAlFreno(cola, umbral);
+  final segundos = ajuste.segundos;
+  // Con grados, «sin riesgo» sólo si el modelo es creíble o si los grados están lejos del freno.
+  final lejos = cola.isNotEmpty && cola.every((m) => m.v['temp']! < umbral - U.margenSinRiesgoTermico);
+  final conGrados = ult.v['temp'] != null;
   // Episodios: los del historial anteriores a las muestras recientes y las entradas a «frenando» de las recientes.
   final desde = ult.hora.subtract(U.ventanaFrenos), primera = rec.first.hora;
   var veces = 0;
@@ -953,7 +1029,9 @@ Proyeccion? _freno(List<_Entrada> rec, AnalisisHorario? a, bool Function(String)
     return Proyeccion(
         id: id, titulo: Tx.frenoTemperatura, valor: Tx.frenoEn(segundos), nivel: Nivel.advertencia, mostrar: ver, pideIncidente: true);
   }
-  return Proyeccion(id: id, titulo: Tx.frenoTemperatura, valor: veces == 0 ? Tx.sinRiesgo : Tx.vecesHoy(veces), mostrar: ver);
+  if (veces > 0) return Proyeccion(id: id, titulo: Tx.frenoTemperatura, valor: Tx.vecesHoy(veces), mostrar: ver);
+  if (conGrados && !ajuste.creible && !lejos) return null; // ajuste rechazado cerca del freno: no se afirma nada
+  return Proyeccion(id: id, titulo: Tx.frenoTemperatura, valor: Tx.sinRiesgo, mostrar: ver);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1057,7 +1135,11 @@ List<Incidente> incidentesDe(List<Proyeccion> l, DateTime t, List<Muestra> recie
     final dentro = p.p10Dias != null && p.p10Dias! <= U.p10Incidente;
     if (p.id.startsWith('espacio:') && dentro) {
       final u = p.id.substring('espacio:'.length);
-      final letras = [for (final k in ult?.v.keys ?? const <String>[]) if (k.startsWith('usado:$u')) k.substring('usado:'.length)].firstOrNull;
+      // Columna exacta del disco cuya primera letra es la de la proyección.
+      final letras = [
+        for (final k in ult?.v.keys ?? const <String>[])
+          if (k.startsWith('usado:') && k.length > 'usado:'.length && k['usado:'.length] == u) k.substring('usado:'.length)
+      ].firstOrNull;
       out.add(Incidente(
         id: p.id,
         tipo: TipoIncidente.espacio,

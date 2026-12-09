@@ -136,6 +136,10 @@ abstract final class Tx {
   static String enDias(String d) => 'en ≈ $d días';
   static String enMasDeDias(String d) => 'en más de $d días';
   static const masDeUnAnio = 'más de un año';
+  static const sinEspacio = 'sin espacio libre';
+  static const enMenosDeUnDia = 'en menos de un día';
+  static String posibleEn(String d) => 'posible en $d';
+  static String limiteEntre(String a, String b) => 'llega al límite en $a a $b';
   static String vidaSsdDisco(int n) => 'Vida del disco $n al ritmo actual';
   static String masDeAnios(int n) => 'más de $n años';
   static String vecesHoy(int n) => n == 1 ? '1 vez en las últimas 24 h' : '$n veces en las últimas 24 h';

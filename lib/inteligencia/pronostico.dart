@@ -79,6 +79,21 @@ class Aci {
     if (_errores.length > tamBuffer) _errores.removeAt(0);
   }
 
+  Map<String, Object> toJson() => {'a': _alfa, 'e': [for (final e in _errores) e ? 1 : 0]};
+
+  /// Null si [j] no tiene la forma de [toJson].
+  static Aci? deJson(Object? j) {
+    if (j is! Map) return null;
+    final a = j['a'], e = j['e'];
+    if (a is! num || !a.isFinite || e is! List) return null;
+    final x = Aci().._alfa = a.toDouble();
+    for (final v in e) {
+      if (v is num) x._errores.add(v != 0);
+    }
+    if (x._errores.length > x.tamBuffer) x._errores.removeRange(0, x._errores.length - x.tamBuffer);
+    return x;
+  }
+
   /// Cobertura empírica de los últimos [tamBuffer] registros (null sin registros).
   double? get cobertura => _errores.isEmpty ? null : _errores.where((e) => !e).length / _errores.length;
 

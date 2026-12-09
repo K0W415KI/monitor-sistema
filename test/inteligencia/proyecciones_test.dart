@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -7,6 +8,7 @@ import 'package:monitor_sistema/incidentes.dart';
 import 'package:monitor_sistema/inteligencia/autoevaluacion.dart';
 import 'package:monitor_sistema/inteligencia/motor.dart';
 import 'package:monitor_sistema/inteligencia/proyecciones.dart';
+import 'package:monitor_sistema/inteligencia/umbrales.dart';
 import 'package:monitor_sistema/modelo.dart';
 import 'package:monitor_sistema/textos.dart';
 
@@ -122,6 +124,27 @@ void main() {
       expect(c.valor, Tx.enMasDeDias('${c.p10Dias!.round()}'));
     });
 
+    test('0,1 GB/día y dos saltos reales de 40 GB en 30 días con 60 GB libres: p10 ≈ 22 días, no «más de un año»', () {
+      final r = math.Random(8);
+      final pts = [
+        for (var h = 0; h < 30 * 24; h++)
+          () {
+            final v = 300 + 0.1 * h / 24 + (h >= 9 * 24 ? 40 : 0) + (h >= 21 * 24 ? 40 : 0) + 0.05 * _normal(r);
+            return PuntoHistorico(_fin.subtract(Duration(hours: 30 * 24 - 1 - h)), v, v, v);
+          }(),
+      ];
+      final c = _id(proyectar(DatosProyeccion(horarias: {'usado:C': pts}, recientes: [_conDisco(libre: 60 * _gb)]), const {}), 'espacio:C');
+      expect(c.valor, isNot(Tx.masDeUnAnio));
+      expect(c.valor, isNot(Tx.sinTendencia));
+      // Pesimista sin calibrar ≈ 60 / (0,1 + 80/30) ≈ 22 días; el backtest (los saltos están en sus errores) lo adelanta.
+      expect(c.p10Dias, inInclusiveRange(5, 22.5));
+    });
+
+    test('disco lleno: «sin espacio libre», no «entre 0 y 0 días»', () {
+      final c = _id(proyectar(DatosProyeccion(horarias: {'usado:C': _usoHorario(10)}, recientes: [_conDisco(libre: 0)]), const {}), 'espacio:C');
+      expect(c.valor, Tx.sinEspacio);
+    });
+
     test('con 2 días de datos: sin tendencia y sin días', () {
       final l = proyectar(DatosProyeccion(horarias: {'usado:C': _usoHorario(2)}, recientes: [_conDisco(libre: 30 * _gb)]), const {});
       final c = _id(l, 'espacio:C');
@@ -185,6 +208,22 @@ void main() {
           }),
       ];
 
+  test('una app que se vuelve a abrir dentro de la ventana empieza de nuevo su arranque', () {
+    // Crece 40 MB/h los 120 min, pero falta en el minuto 70: tras reabrirse quedan 49 puntos (< 60) → no se confirma.
+    final mb = [for (var i = 0; i < 120; i++) 500 + 40 * i / 60];
+    final recientes = [
+      for (var i = 0; i < mb.length; i++)
+        Muestra.desde({
+          ...mapaMuestra(hora: _fin.add(Duration(minutes: i))),
+          'apps': [
+            if (i != 70) ['x', 'X', null, 1, (mb[i] * _mb).round(), 0, 1.0, 0.0, 0.0, 0.0, 1.0, false],
+          ],
+        }),
+    ];
+    expect(proyectar(DatosProyeccion(recientes: recientes), const {}).where((p) => p.id == 'fuga:x'), isEmpty);
+    expect(proyectar(DatosProyeccion(recientes: unaApp(mb)), const {}).where((p) => p.id == 'fuga:x'), hasLength(1));
+  });
+
   test('un paseo al azar no es una fuga (20 semillas)', () {
     for (var semilla = 1; semilla <= 20; semilla++) {
       final r = math.Random(semilla);
@@ -222,6 +261,21 @@ void main() {
     expect(c.medianaDias! * 1440, lessThan(30));
   });
 
+  test('commit que sólo alcanza el límite por el borde alto de la banda: «posible en…», confianza baja, sin incidente', () {
+    final r = math.Random(5);
+    final recientes = [
+      for (var i = 0; i < 30; i++)
+        Muestra.desde({
+          ...mapaMuestra(hora: _fin.add(Duration(minutes: i))),
+          'com': [((0.80 + 0.002 * i + 0.02 * _normal(r)) * 24 * _gb).round(), 24 * _gb],
+        }),
+    ];
+    final c = _id(proyectar(DatosProyeccion(recientes: recientes), const {}), 'commit');
+    expect(c.valor, startsWith(Tx.posibleEn('').trim()));
+    expect(c.confianza, Confianza.baja);
+    expect(c.pideIncidente, isFalse);
+  });
+
   test('commit estable: sin riesgo', () {
     final recientes = [for (var i = 0; i < 20; i++) Muestra.desde(mapaMuestra(hora: _fin.add(Duration(minutes: i))))];
     final c = _id(proyectar(DatosProyeccion(horarias: const {}, recientes: recientes), const {}), 'commit');
@@ -244,14 +298,13 @@ void main() {
       expect(f.valor, startsWith(Tx.frenoEn(0).split('0').first));
     });
 
-    test('grados enteros con ruido a potencia constante: no pide incidente', () {
+    test('grados enteros con ruido a potencia constante cerca del freno: ajuste rechazado, no se muestra nada', () {
       final r = math.Random(21);
       final recientes = [
         for (var k = 0; k < 150; k++)
           Muestra.desde(mapaMuestra(hora: _fin.add(Duration(seconds: 2 * k)), temp: (86 + 1.5 * _normal(r)).roundToDouble(), potencia: 30)),
       ];
-      final f = _id(proyectar(DatosProyeccion(recientes: recientes), const {}), 'freno');
-      expect(f.pideIncidente, isFalse);
+      expect(proyectar(DatosProyeccion(recientes: recientes), const {}).where((p) => p.id == 'freno'), isEmpty);
     });
 
     test('un ajuste con a ≥ 1 (inestable) no pide incidente', () {
@@ -263,8 +316,8 @@ void main() {
         recientes.add(Muestra.desde(mapaMuestra(hora: _fin.add(Duration(seconds: 2 * k)), temp: t, potencia: p)));
         t = 1.01 * t - 0.5;
       }
-      final f = _id(proyectar(DatosProyeccion(recientes: recientes), const {}), 'freno');
-      expect(f.pideIncidente, isFalse);
+      final f = proyectar(DatosProyeccion(recientes: recientes), const {}).where((p) => p.id == 'freno');
+      expect(f.where((p) => p.pideIncidente || p.valor == Tx.sinRiesgo), isEmpty);
     });
 
     test('sin ninguna señal térmica: no hay proyección de freno', () {
@@ -313,6 +366,51 @@ void main() {
     expect(mo.proyecciones.firstWhere((p) => p.id == 'espacio:C').p10Dias, lessThan(3));
   });
 
+  test('ACI: con 3 discos y un reinicio en el medio, el horizonte de 30 días se sigue verificando', () async {
+    final dir = Directory.systemTemp.createTempSync('aci');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final an = AnalisisHorario(discos: {'C': _modeloCalibrado(), 'D': _modeloCalibrado(), 'E': _modeloCalibrado()});
+    FuenteProyecciones fuente() => FuenteProyecciones(leer: (_, _) async => an);
+    final discos = [for (final l in ['C', 'D', 'E']) discoMap(letras: [l], libre: 500 * _gb, total: 1000 * _gb)];
+    var mo = MotorInteligente(datos: dir, fuente: fuente(), reloj: () => _fin);
+    await mo.cargar();
+    for (var k = 0; k <= 32 * 48; k++) {
+      final t = _fin.add(Duration(minutes: 30 * k));
+      if (k == 15 * 48) {
+        await mo.guardar();
+        mo = MotorInteligente(datos: dir, fuente: fuente(), reloj: () => t);
+        await mo.cargar();
+      }
+      mo.actualizar(Muestra.desde(mapaMuestra(hora: t, discos: discos)));
+    }
+    for (final l in ['C', 'D', 'E']) {
+      expect(mo.aci['espacio:$l@30']?.cobertura, isNotNull, reason: l);
+    }
+  });
+
+  test('replay: con una lectura horaria lenta en curso no se avanza la recarga y se puede esperar', () async {
+    final dir = Directory.systemTemp.createTempSync('lenta');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final llamadas = <DateTime>[];
+    final lista = Completer<AnalisisHorario>();
+    final an = AnalisisHorario(discos: {'C': _modeloCalibrado()});
+    final f = FuenteProyecciones(leer: (_, ahora) {
+      llamadas.add(ahora);
+      return lista.future;
+    });
+    final mo = MotorInteligente(datos: dir, fuente: f, reloj: () => _fin);
+    Muestra m(int min) => Muestra.desde(mapaMuestra(hora: _fin.add(Duration(minutes: min)), discos: [discoMap(libre: 20 * _gb, total: 1000 * _gb)]));
+    mo.actualizar(m(0));
+    mo.actualizar(m(61)); // la primera lectura sigue en curso: no se pide otra
+    expect(llamadas, [_fin]);
+    lista.complete(an);
+    await mo.esperarAnalisis();
+    mo.actualizar(m(62)); // reintento al minuto; el análisis leído para _fin ya se aplica
+    expect(llamadas, [_fin, _fin.add(const Duration(minutes: 62))]);
+    expect(identical(f.analisis, an), isTrue);
+    expect(mo.proyecciones.firstWhere((p) => p.id == 'espacio:C').medianaDias, isNotNull);
+  });
+
   test('FuenteProyecciones lee las series horarias de una carpeta (vacía: sin series)', () async {
     final dir = Directory.systemTemp.createTempSync('proy');
     addTearDown(() => dir.deleteSync(recursive: true));
@@ -345,4 +443,18 @@ void main() {
       expect(vivo.containsKey(k), isTrue, reason: k);
     }
   });
+}
+
+/// Modelo de disco calibrado a mano en todos los horizontes (30 errores por horizonte, ±0,5 GB por día de horizonte).
+ModeloDisco _modeloCalibrado() {
+  final x = [for (var i = 0; i < 240; i++) i / 24];
+  final y = [for (var i = 0; i < 240; i++) 400 + x[i] + 0.1 * math.sin(i.toDouble())];
+  return ModeloDisco(
+    tendencia: tendencia(x, y)!,
+    pendiente: 1,
+    ritmoEscalones: 0,
+    errores: {
+      for (final h in U.horizontesDisco) h: [for (var i = 0; i < 30; i++) (i - 14.5) / 14.5 * 0.5 * h]
+    },
+  );
 }

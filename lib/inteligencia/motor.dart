@@ -143,8 +143,10 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
   /// ACI por clave de banda (`commit`, `espacio:<letra>@<días>`), entre llamadas: cada banda emitida se verifica
   /// cuando vence su horizonte (la tarea 16 puede ajustarlos).
   final aci = <String, Aci>{};
-  final _pendientesAci = <(String, DateTime, double, double)>[];
-  DateTime? _tBandasDisco;
+  /// Bandas pendientes por clave (en orden de vencimiento) y última emisión por clave. Se guardan en motor.json, así los
+  /// horizontes largos (hasta 30 días) sobreviven a un reinicio.
+  final _pendientesAci = <String, List<(DateTime, double, double)>>{};
+  final _ultimaBanda = <String, DateTime>{};
 
   /// Ids de los incidentes que vienen de una proyección (con el piso, empatando en nivel, gana el texto del piso).
   Set<String> _idsProyeccion = const {};
@@ -244,21 +246,25 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
     final f = _fuente, d = datos;
     bool vencido(DateTime? desde, Duration cada) => desde == null || t.isBefore(desde) || t.difference(desde) >= cada;
     if (f != null && d != null && vencido(_tRecarga, U.recargaHorarias)) {
-      if (!(_tRecarga == null && _recargada)) unawaited(f.recargar(d, ahora: t));
-      _tRecarga = t;
+      if (f.leyendo) {
+        // Una lectura sigue en curso: no se avanza; se reintenta en un minuto (de tiempo de las muestras).
+        _tRecarga = t.subtract(U.recargaHorarias).add(U.reintentoRecarga);
+      } else {
+        if (!(_tRecarga == null && _recargada)) unawaited(f.recargar(d, ahora: t));
+        _tRecarga = t;
+      }
     }
     // El análisis leído se aplica en un tick que depende sólo de la hora de las muestras.
     final analisis = f?.tomar(t) ?? const AnalisisHorario();
     final version = f?.version ?? 0;
     final recientes = _recientes.lista;
     if (vencido(_tProyeccion, U.proyeccionCada) || version != _versionAnalisis) {
-      final nuevoAnalisis = version != _versionAnalisis;
       _tProyeccion = _tTermica = t;
       _versionAnalisis = version;
       _verificarBandas(t, recientes.last);
       final escalas = {for (final e in aci.entries) e.key: e.value.escala};
       _proyecciones = proyectar(DatosProyeccion(recientes: recientes, analisis: analisis, escalas: escalas), evaluaciones);
-      _emitirBandas(t, recientes, analisis, escalas, discos: nuevoAnalisis || vencido(_tBandasDisco, U.recargaHorarias));
+      _emitirBandas(t, recientes, analisis, escalas);
     } else if (vencido(_tTermica, U.termicaCada)) {
       _tTermica = t;
       final ev = evaluaciones;
@@ -272,27 +278,42 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
 
   /// Registra en ACI las bandas cuyo horizonte ya venció, contra el valor de esta muestra.
   void _verificarBandas(DateTime t, Muestra m) {
-    _pendientesAci.removeWhere((p) {
-      if (t.isBefore(p.$2)) return false;
-      final real = valorParaAci(p.$1, m);
-      if (real != null) aci.putIfAbsent(p.$1, Aci.new).registrar(real, p.$3, p.$4);
-      return true;
+    _pendientesAci.forEach((clave, l) {
+      final real = valorParaAci(clave, m);
+      l.removeWhere((p) {
+        if (t.isBefore(p.$1)) return false;
+        if (real != null) aci.putIfAbsent(clave, Aci.new).registrar(real, p.$2, p.$3);
+        return true;
+      });
     });
+    _pendientesAci.removeWhere((_, l) => l.isEmpty);
   }
 
-  /// Guarda las bandas a verificar: el commit a U.proyeccionCada (cada recálculo) y el disco a cada horizonte
-  /// calibrado (una vez por hora o por análisis nuevo).
-  void _emitirBandas(DateTime t, List<Muestra> recientes, AnalisisHorario a, Map<String, double> escalas, {required bool discos}) {
-    final c = bandaCommit(recientes, U.proyeccionCada.inMinutes, escalas);
-    if (c != null) _pendientesAci.add(('commit', t.add(U.proyeccionCada), c.$1, c.$2));
-    if (discos && recientes.isNotEmpty) {
-      _tBandasDisco = t;
-      for (final (clave, h, lo, hi) in bandasDisco(a, recientes.last, escalas)) {
-        _pendientesAci.add((clave, t.add(h), lo, hi));
-      }
+  /// Guarda las bandas a verificar: el commit a U.proyeccionCada y el disco a cada horizonte calibrado. Por clave, una
+  /// banda cada horizonte / U.pendientesPorClave como mucho, y nunca más de U.pendientesPorClave pendientes: si sobran,
+  /// se conservan las que vencen antes.
+  void _emitirBandas(DateTime t, List<Muestra> recientes, AnalisisHorario a, Map<String, double> escalas) {
+    void emitir(String clave, Duration h, double lo, double hi) {
+      final ultima = _ultimaBanda[clave];
+      final espacio = Duration(microseconds: h.inMicroseconds ~/ U.pendientesPorClave);
+      if (ultima != null && !t.isBefore(ultima) && t.difference(ultima) < espacio) return;
+      final l = _pendientesAci.putIfAbsent(clave, () => []);
+      if (l.length >= U.pendientesPorClave) return;
+      _ultimaBanda[clave] = t;
+      l.add((t.add(h), lo, hi));
+      l.sort((x, y) => x.$1.compareTo(y.$1));
     }
-    if (_pendientesAci.length > U.pendientesAciMax) _pendientesAci.removeRange(0, _pendientesAci.length - U.pendientesAciMax);
+
+    final c = bandaCommit(recientes, U.proyeccionCada.inMinutes, escalas);
+    if (c != null) emitir('commit', U.proyeccionCada, c.$1, c.$2);
+    if (recientes.isEmpty) return;
+    for (final (clave, h, lo, hi) in bandasDisco(a, recientes.last, escalas)) {
+      emitir(clave, h, lo, hi);
+    }
   }
+
+  /// Espera la lectura horaria en curso (para el replay: así el análisis queda listo antes del tick en que se aplica).
+  Future<void> esperarAnalisis() => _fuente?.esperarAnalisis() ?? Future.value();
 
   /// Los incidentes de las proyecciones se suman a los del motor; con el mismo id gana el del motor (nunca es de menos
   /// nivel: las proyecciones sólo abren advertencias).
@@ -465,6 +486,11 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
       'cierres': {for (final e in cierres.entries) e.key: [e.value.$1.millisecondsSinceEpoch, e.value.$2.millisecondsSinceEpoch]},
       'avisos': [for (final a in _avisosHora) a.millisecondsSinceEpoch],
       'adoptando': [for (final d in _detectores) if (d.adoptando || d.silenciada) d.serie],
+      'aci': {for (final e in aci.entries) e.key: e.value.toJson()},
+      'pendientes': {
+        for (final e in _pendientesAci.entries) e.key: [for (final p in e.value) [p.$1.millisecondsSinceEpoch, p.$2, p.$3]]
+      },
+      'ultimaBanda': {for (final e in _ultimaBanda.entries) e.key: e.value.millisecondsSinceEpoch},
     };
   }
 
@@ -479,6 +505,31 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
     _avisosHora.addAll(avisos.length > U.topeAvisosHora ? avisos.sublist(avisos.length - U.topeAvisosHora) : avisos);
     for (final d in _detectores) {
       if (adoptando.contains(d.serie)) d.silenciar();
+    }
+    // Proyecciones (opcionales: un motor.json anterior no los tiene).
+    final a = j['aci'];
+    if (a is Map) {
+      a.forEach((k, v) {
+        final x = Aci.deJson(v);
+        if (x != null) aci[k as String] = x;
+      });
+    }
+    final p = j['pendientes'];
+    if (p is Map) {
+      p.forEach((k, v) {
+        if (v is! List) return;
+        final l = [
+          for (final x in v)
+            if (x is List && x.length == 3 && x[0] is num && x[1] is num && x[2] is num) (ms(x[0]), (x[1] as num).toDouble(), (x[2] as num).toDouble())
+        ]..sort((x, y) => x.$1.compareTo(y.$1));
+        if (l.isNotEmpty) _pendientesAci[k as String] = l.length > U.pendientesPorClave ? l.sublist(0, U.pendientesPorClave) : l;
+      });
+    }
+    final u = j['ultimaBanda'];
+    if (u is Map) {
+      u.forEach((k, v) {
+        if (v is num) _ultimaBanda[k as String] = ms(v);
+      });
     }
   }
 
