@@ -114,6 +114,10 @@ class Muestra {
   final bool remoto;
   final double cpu;
   final List<double> logicos;
+
+  /// Procesadores lógicos (`nucleosLogicos` del lector; sin el campo, los de [logicos]). El historial crudo lo guarda en
+  /// la columna `nucleos`, así que el motor lo usa en vez de `logicos.length` (replay determinista).
+  final int nucleosLogicos;
   final int ramUsada, ramTotal, comUsada, comTotal, wsl;
   final List<(String, int, double)> topCpu;
   final List<(String, int, int)> topMem;
@@ -151,6 +155,7 @@ class Muestra {
     required this.remoto,
     required this.cpu,
     required this.logicos,
+    required this.nucleosLogicos,
     required this.ramUsada,
     required this.ramTotal,
     required this.comUsada,
@@ -281,6 +286,7 @@ class Muestra {
       remoto: m['remoto'] == true,
       cpu: (m['cpu'] as num).toDouble(),
       logicos: logicos,
+      nucleosLogicos: (m['nucleosLogicos'] as num?)?.toInt() ?? logicos.length,
       ramUsada: ram[0],
       ramTotal: ram[1],
       comUsada: com[0],

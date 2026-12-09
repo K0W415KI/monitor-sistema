@@ -61,6 +61,14 @@ void main() {
     expect(v['usadoPct:0'], closeTo(2, 1e-9));
   });
 
+  test('nucleos: los procesadores lógicos de la muestra (o los de logicos) se guardan en cada tick', () {
+    double? nucleos(Map<String, Object?> m) => medidasDe(m).where((x) => x.$1.nombre == 'nucleos').single.$2;
+    expect(nucleos({...mapaMuestra(), 'nucleosLogicos': 8}), 8);
+    expect(nucleos(mapaMuestra()), 4); // sin el campo: los de `logicos`
+    expect(nucleos({...mapaMuestra(), 'logicos': <double>[]}), isNull);
+    expect(columnasDe(mapaMuestra()).where((c) => c.nombre == 'nucleos').single.escala, 1);
+  });
+
   test('un bloque crudo por volcado, con diccionario de apps una sola vez', () {
     final a = Almacen(dir, reloj: () => DateTime(2026, 12, 8, 10, 5));
     final t0 = DateTime(2026, 12, 8, 10, 0);
@@ -303,6 +311,60 @@ void main() {
     expect(fila(1, 'chica'), isNull); // no es top ni cambió: se lleva el valor
     expect(fila(5, 'chica'), isNotNull); // tras terminar vuelve a guardarse aunque no sea top
     expect(fila(5, 'chica')![1], 0);
+  });
+
+  test('un tick sin apps (falló la lectura de procesos) no es instantánea ni consume la del minuto', () {
+    final a = Almacen(dir, reloj: () => DateTime(2026, 12, 8, 10, 5));
+    final t0 = DateTime(2026, 12, 8, 10, 0);
+    final apps = [for (var k = 0; k < 15; k++) _app('app$k', cpu: k.toDouble())];
+    // Ticks 0 (10:00:00) y 30 (10:01:00) sin apps: la instantánea de cada minuto pasa al tick siguiente.
+    for (var i = 0; i < 40; i++) {
+      a.agregar(_m(t0.add(Duration(seconds: 2 * i)), apps: i == 0 || i == 30 ? const [] : apps));
+    }
+    a.cerrar();
+    final b = [
+      for (final (t, pl) in leerSegmento(_f(dir, 'crudo', '2026-12-08')))
+        if (t == TipoRegistro.crudo) decodificarBloque(pl)
+    ].single;
+    final instantaneas = [
+      for (var i = 0; i < b.apps.length; i++)
+        if (b.apps[i].isNotEmpty && b.apps[i].first[0] == -1) i
+    ];
+    expect(b.apps[0], isEmpty);
+    expect(instantaneas, [1, 31]);
+    expect(b.apps[31].length, 16);
+  });
+
+  test('una app que falta en una instantánea se olvida: al volver se guarda aunque no sea top ni cambie', () {
+    final a = Almacen(dir, reloj: () => DateTime(2026, 12, 8, 10, 5));
+    final t0 = DateTime(2026, 12, 8, 10, 0);
+    final top = [for (var k = 0; k < 10; k++) _app('top$k', cpu: 50.0 - k)];
+    // «rara» está en la instantánea de las 10:00, falta en la de las 10:01 (salió de la lista) y vuelve a las 10:01:02.
+    for (var i = 0; i < 32; i++) {
+      final conRara = i < 30 || i == 31;
+      a.agregar(_m(t0.add(Duration(seconds: 2 * i)), apps: [...top, if (conRara) _app('rara', cpu: 0)]));
+    }
+    expect(a.appsRecordadas, 11);
+    a.cerrar();
+    final regs = leerSegmento(_f(dir, 'crudo', '2026-12-08')).toList();
+    final dic = {for (final (t, pl) in regs) if (t == TipoRegistro.diccionario) decodificarDiccionario(pl).$2: decodificarDiccionario(pl).$1};
+    final b = decodificarBloque([for (final (t, pl) in regs) if (t == TipoRegistro.crudo) pl].single);
+    bool tiene(int tick) => b.apps[tick].any((f) => f[0] == dic['rara']);
+    expect(tiene(0), isTrue);
+    expect(tiene(1), isFalse); // ni top ni cambió: se lleva el valor
+    expect(tiene(30), isFalse); // instantánea sin ella: su reproducción se corta
+    expect(tiene(31), isTrue); // vuelve: tiene que guardarse para reanudarla
+  });
+
+  test('el registro de privados queda acotado a las apps de la última instantánea', () {
+    final a = Almacen(dir, reloj: () => DateTime(2026, 12, 8, 10, 5));
+    final t0 = DateTime(2026, 12, 8, 10, 0);
+    // 30 apps distintas por tick durante un minuto (900 en total); en la instantánea siguiente sólo hay 30.
+    for (var i = 0; i < 31; i++) {
+      a.agregar(_m(t0.add(Duration(seconds: 2 * i)), apps: [for (var k = 0; k < 30; k++) _app('t$i-$k')]));
+    }
+    expect(a.appsRecordadas, 30);
+    a.cerrar();
   });
 
   test('tras un hueco: instantánea y sin marcas de terminadas por las apps de antes', () {

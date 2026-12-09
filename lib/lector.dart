@@ -215,7 +215,7 @@ class Lector {
       if (p.nombre.startsWith('vmmem')) wsl += p.workingSet;
       if (p.nombre == 'Memory Compression') comprimida += p.workingSet;
     }
-    _procPrev = nuevo;
+    if (procs.isNotEmpty) _procPrev = nuevo; // una lectura fallida no borra la referencia de CPU por proceso
     topCpu.sort((a, b) => (b[2] as double).compareTo(a[2] as double));
     final topMem = porNombre.entries.toList()..sort((a, b) => b.value[1].compareTo(a.value[1]));
     final (apps, eventos) =
@@ -253,6 +253,7 @@ class Lector {
       'remoto': _seguro('remoto', sesionRemota, false),
       'cpu': cpu,
       'logicos': usoLogicos,
+      'nucleosLogicos': nLog,
       'ram': m == null ? [0, 0] : [m.total - m.libre, m.total],
       'com': m == null ? [0, 0] : [m.comTotal - m.comLibre, m.comTotal],
       'wsl': wsl,

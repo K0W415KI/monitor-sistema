@@ -54,9 +54,9 @@ void main() {
   test('un proceso que vive 10 s genera un EventoProc con su CPU', () {
     var ahora = _ft(_base).add(const Duration(seconds: 10));
     final a = Agrupador(rutaDe: (_) => null, nucleos: 2, reloj: () => ahora);
-    a.agrupar([_p(5, 'corto', cpu: 3 * _s, priv: 10)], dt);
-    a.agrupar([_p(5, 'corto', cpu: 5 * _s, priv: 80)], dt);
-    final (_, ev) = a.agrupar([], dt);
+    a.agrupar([_p(5, 'corto', cpu: 3 * _s, priv: 10), _p(9, 'sigue')], dt);
+    a.agrupar([_p(5, 'corto', cpu: 5 * _s, priv: 80), _p(9, 'sigue')], dt);
+    final (_, ev) = a.agrupar([_p(9, 'sigue')], dt); // una lista vacía es una lectura fallida, no «terminaron todos»
     expect(ev, hasLength(1));
     expect(ev.single.cpuSeg, closeTo(5, 1e-9));
     expect(ev.single.picoPrivBytes, 80);
@@ -66,8 +66,9 @@ void main() {
   test('un proceso que vivió más de 30 s no genera evento', () {
     final ahora = _ft(_base).add(const Duration(minutes: 5));
     final a = Agrupador(rutaDe: (_) => null, nucleos: 2, reloj: () => ahora);
-    a.agrupar([_p(5, 'largo')], dt);
-    expect(a.agrupar([], dt).$2, isEmpty);
+    a.agrupar([_p(5, 'largo'), _p(9, 'sigue')], dt);
+    expect(a.agrupar([_p(9, 'sigue')], dt).$2, isEmpty);
+    expect(a.tamCache, 1); // sí se purgó
   });
 
   test('5000 procesos cortos en 100 ticks no inflan la caché', () {
@@ -105,6 +106,22 @@ void main() {
     final (apps, _) = a.agrupar([for (final p in muchas) _p(p.pid, p.nombre, cpu: p.cpu100ns + (p.pid % 7) * _s)], dt);
     expect(apps.length, lessThan(300));
     expect(a.terminadas, isEmpty);
+  });
+
+  test('un tick sin procesos (falló la lectura) no borra el estado ni marca terminadas', () {
+    final a = Agrupador(rutaDe: (_) => null, nucleos: 1);
+    a.agrupar([_p(1, 'editor', cpu: 0), _p(2, 'juego', cpu: 0)], dt);
+    final (apps, eventos) = a.agrupar(const [], dt);
+    expect(apps, isEmpty);
+    expect(eventos, isEmpty);
+    expect(a.terminadas, isEmpty);
+    expect(a.tamCache, 2);
+    // El tick siguiente sigue con los contadores de antes: hay delta sobre los 4 s y nada terminó.
+    final (otra, _) = a.agrupar([_p(1, 'editor', cpu: 2 * _s), _p(2, 'juego', cpu: 0)], dt);
+    expect(a.terminadas, isEmpty);
+    expect(otra.firstWhere((x) => x.nombre == 'editor').cpuPct, closeTo(50, 1e-9));
+    a.agrupar([_p(2, 'juego', cpu: 0)], dt);
+    expect(a.terminadas, [claveApp('editor', null)]);
   });
 
   test('la clave no contiene \\ ni :', () {

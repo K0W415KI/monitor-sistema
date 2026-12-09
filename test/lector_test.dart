@@ -99,7 +99,11 @@ void main() {
     final pdh = _PdhFalso()..mw = 7000;
     final l = Lector(pdh: pdh, gpu: LectorGpu(pdh, enumerar: () => const []), discos: _DiscosRotos(), anotar: (_, _) {});
     try {
-      expect(l.leer()['appsFin'], isA<List<String>>()); // el historial marca el fin de una app con esto
+      final primera = l.leer();
+      expect(primera['appsFin'], isA<List<String>>()); // el historial marca el fin de una app con esto
+      // Procesadores lógicos en cada muestra (aunque falle la lectura por núcleo): el motor los toma de acá y el
+      // historial los guarda, así el replay usa los mismos.
+      expect(primera['nucleosLogicos'], isA<int>().having((n) => n, 'n', greaterThan(0)));
       double? pot() => (l.leer()['sen'] as Map)['potencia'] as double?;
       expect(pot(), 7);
       pdh.mw = null;

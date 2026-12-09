@@ -150,7 +150,7 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
     final corte = ult != null && (delta.isNegative || delta > U.huecoDeteccion);
     final dt = corte ? _nominal : delta;
     _ultima = t;
-    final s = (_calc ??= CalculadorSenales(nucleos: math.max(1, m.logicos.length))).calcular(m);
+    final s = (_calc ??= CalculadorSenales(nucleos: math.max(1, m.nucleosLogicos))).calcular(m);
     if (corte && (delta.isNegative || delta > U.huecoMaxBase)) {
       _presion.reiniciar();
       _sobrecarga.reiniciar();

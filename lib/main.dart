@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:developer' as dev;
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:ui' as ui;
@@ -59,13 +60,32 @@ Future<void> main(List<String> args) async {
     control: control,
     actualizaciones: actualizaciones,
     controlAct: controlAct,
-    volcarHistorial: (espera) => volcarHistorial(control, avisosLector, espera: espera),
+    guardarAlSalir: (espera) => guardarPendiente(espera,
+        volcar: (e) => volcarHistorial(control, avisosLector, espera: e),
+        guardarMotor: proveedor is MotorInteligente ? proveedor.guardar : null),
     equipo: [fabricante, cpu].where((s) => s.isNotEmpty).join(' · '),
     estado: estado,
     ventana: VentanaNativa(),
     minimizada: args.contains('--minimizada'),
-    alSalir: proveedor is MotorInteligente ? proveedor.guardar : null,
   ));
+}
+
+/// Antes de salir: el lector vuelca el historial y el motor guarda sus líneas base, a la vez y como mucho [espera]
+/// cada uno. Un fallo (o un tiempo agotado) de uno no frena al otro; nunca lanza.
+Future<void> guardarPendiente(Duration espera,
+    {Future<bool> Function(Duration espera)? volcar, Future<void> Function()? guardarMotor}) async {
+  Future<void> seguro(String que, Future<Object?> Function() f) async {
+    try {
+      await f().timeout(espera);
+    } catch (e) {
+      dev.log('al salir no se pudo $que: $e', name: 'salida');
+    }
+  }
+
+  await Future.wait([
+    if (volcar != null) seguro('volcar el historial', () => volcar(espera)),
+    if (guardarMotor != null) seguro('guardar el motor', guardarMotor),
+  ]);
 }
 
 /// Los períodos largos se leen de los archivos en otro isolate: la interfaz nunca espera al disco. Función de nivel
@@ -117,8 +137,7 @@ class MonitorApp extends StatefulWidget {
     this.temaInicial,
     this.ventana,
     this.minimizada = false,
-    this.alSalir,
-    this.volcarHistorial,
+    this.guardarAlSalir,
   });
 
   final Stream<Map<String, Object?>> datos;
@@ -139,12 +158,9 @@ class MonitorApp extends StatefulWidget {
   /// Arrancó con --minimizada: la ventana no se muestra (queda en la bandeja).
   final bool minimizada;
 
-  /// Se espera antes de salir por el runner (guarda las líneas base).
-  final Future<void> Function()? alSalir;
-
-  /// Pide al lector que vuelque el historial y espera su aviso hasta el tiempo dado (true = avisó). Por omisión sólo
-  /// manda `'salir'` por [control], sin esperar.
-  final Future<bool> Function(Duration espera)? volcarHistorial;
+  /// Guarda lo pendiente antes de salir (historial del lector y motor, ver [guardarPendiente]) como mucho el tiempo
+  /// dado. Por omisión sólo manda `'salir'` por [control], sin esperar.
+  final Future<void> Function(Duration espera)? guardarAlSalir;
 
   @override
   State<MonitorApp> createState() => _MonitorAppEstado();
@@ -170,29 +186,38 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
   /// Revisa cada segundo si la lectura se atrasó (sólo con la ventana visible).
   Timer? _vigia;
 
-  /// Vuelca el historial del lector y espera su aviso, como mucho [espera].
-  Future<void> _volcarHistorial(Duration espera) async {
-    final f = widget.volcarHistorial;
+  /// Guarda el historial y el motor, como mucho [espera]; nunca lanza.
+  Future<void> _guardarPendiente(Duration espera) async {
+    final f = widget.guardarAlSalir;
     if (f == null) {
       widget.control.send('salir');
       return;
     }
-    await f(espera);
+    try {
+      await f(espera);
+    } catch (e) {
+      dev.log('al salir no se pudo guardar: $e', name: 'salida');
+    }
   }
 
-  /// Sale por el runner (saca el ícono y guarda la posición); antes el lector vuelca el historial (hasta 600 ms).
+  /// Sale por el runner (saca el ícono y guarda la posición) después de guardar lo pendiente (hasta 600 ms).
   Future<void> _salir() async {
-    await _volcarHistorial(const Duration(milliseconds: 600));
-    await widget.alSalir?.call().timeout(const Duration(seconds: 2), onTimeout: () {});
-    await _ventana.salir();
+    try {
+      await _guardarPendiente(const Duration(milliseconds: 600));
+    } finally {
+      await _ventana.salir();
+    }
   }
 
-  /// El runner va a salir por su cuenta (menú «Salir» o fin de sesión) y espera [espera]: se vuelca el historial dejando
-  /// 200 ms de margen y se le contesta.
+  /// El runner va a salir por su cuenta (menú «Salir» con 800 ms o fin de sesión con 3 s) y espera [espera]: se guarda
+  /// lo pendiente dejando 200 ms de margen y se le contesta.
   Future<void> _alSalirElRunner(Duration espera) async {
     final margen = espera - const Duration(milliseconds: 200);
-    await _volcarHistorial(margen < const Duration(milliseconds: 100) ? const Duration(milliseconds: 100) : margen);
-    await _ventana.listoParaSalir();
+    try {
+      await _guardarPendiente(margen < const Duration(milliseconds: 100) ? const Duration(milliseconds: 100) : margen);
+    } finally {
+      await _ventana.listoParaSalir();
+    }
   }
 
   EstadoApp get _estado => widget.estado;

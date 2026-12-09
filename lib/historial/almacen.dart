@@ -78,6 +78,9 @@ List<(Columna, double?)> medidasDe(Map<String, Object?> m) {
   c('cola', 1, _d(sen['cola']));
   c('cpuMaxNucleo', 1, logicos.isEmpty ? null : maxNucleo);
   c('nucleosSat', 1, logicos.isEmpty ? null : saturados.toDouble());
+  // Procesadores lógicos: el motor los usa (cola por núcleo); se guardan para que el replay dé lo mismo.
+  final nLog = _d(m['nucleosLogicos']) ?? (logicos.isEmpty ? null : logicos.length.toDouble());
+  c('nucleos', 1, nLog);
   c('temp', 0.1, hw['ok'] == true ? _d(hw['cpuTemp']) : null);
   c('potencia', 0.1, _d(sen['potencia']));
   c('limite', 1, _d(sen['limiteRend']));
@@ -346,8 +349,11 @@ class Almacen {
   }
 
   /// Último privado guardado de cada app (por clave), para guardar también las que cambiaron mucho de memoria. Se
-  /// borra la entrada cuando la app termina.
+  /// borra la entrada cuando la app termina o falta en una instantánea.
   final _privGuardada = <String, double>{};
+
+  /// Apps cuyo último privado se recuerda (para pruebas: acotado a las de la última instantánea más las vistas desde).
+  int get appsRecordadas => _privGuardada.length;
 
   /// Minuto (ms ~/ 60000) de la última instantánea completa de apps; null = la próxima es instantánea (al arrancar,
   /// tras un hueco o un archivo nuevo).
@@ -498,8 +504,16 @@ class Almacen {
         if (_lista(x) case final a when a.length >= 10 && a[0] is String) a
     ]..sort((a, b) => (_d(b[6]) ?? 0).compareTo(_d(a[6]) ?? 0));
     final minuto = t ~/ 60000;
-    final instantanea = _minutoInstantanea != minuto;
-    if (instantanea) _minutoInstantanea = minuto;
+    // Sin apps (falló la lectura de procesos) no hay instantánea: no se marca ni se gasta la del minuto, que pasa al
+    // próximo tick con apps.
+    final instantanea = validas.isNotEmpty && _minutoInstantanea != minuto;
+    if (instantanea) {
+      _minutoInstantanea = minuto;
+      // Una app que no está en la instantánea corta su reproducción: se olvida su privado, así que al volver se guarda.
+      // Esto además acota el registro a las apps de la última instantánea más las vistas desde entonces.
+      final presentes = {for (final a in validas) a[0] as String};
+      _privGuardada.removeWhere((k, _) => !presentes.contains(k));
+    }
     final out = <List<Object?>>[];
     for (var i = 0; i < validas.length; i++) {
       final a = validas[i];

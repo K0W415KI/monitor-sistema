@@ -62,8 +62,20 @@ class Agrupador {
   /// Procesos con identidad conocida (ruta y contadores): se purga con los que desaparecen.
   int get tamCache => _vivos.length;
 
+  /// Tiempo de los ticks sin procesos (lectura fallida): se suma al intervalo del próximo tick con procesos, porque sus
+  /// deltas cubren también ese tiempo.
+  Duration _dtPendiente = Duration.zero;
+
   (List<App>, List<EventoProc>) agrupar(List<Proc> procs, Duration dt, {int? pidPrimerPlano}) {
     terminadas = const []; // si algo lanza más abajo, no queda la lista del tick anterior
+    if (procs.isEmpty) {
+      // Falló la lectura de procesos (una máquina viva siempre tiene alguno): se conserva el estado anterior; nada
+      // terminó ni desapareció por eso.
+      _dtPendiente += dt;
+      return (const <App>[], const <EventoProc>[]);
+    }
+    dt += _dtPendiente;
+    _dtPendiente = Duration.zero;
     final ahora = reloj();
     final seg = dt.inMicroseconds / 1e6, dt100 = dt.inMicroseconds * 10;
     final grupos = <String, _Grupo>{};

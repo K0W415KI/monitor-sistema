@@ -64,6 +64,11 @@ Future<MotorInteligente> _aprendido() async {
   return mo;
 }
 
+class _SinPiso extends ReglasDePiso {
+  @override
+  List<Incidente> actualizar(Muestra m) => const [];
+}
+
 /// Reloj de muestras: cada `tick` avanza 2 s (o lo que se pida) y procesa una muestra.
 class _Guion {
   final MotorInteligente motor;
@@ -333,6 +338,28 @@ void main() {
     await c.cargar();
     expect(c.aprendiendo, isNull);
     expect(c.lineasBase.media('cpu'), b.lineasBase.media('cpu'));
+  });
+
+  test('núcleos del campo que guarda el historial (nucleosLogicos), no de la lista por núcleo', () {
+    // Cola 6 con 4 lógicos = 1,5 por núcleo (sin saturación); si el motor contara los de `logicos` (vacía: 1) vería 6
+    // por núcleo y, con el p90 de CPU en 95 %, saturación: abriría `cpu:` a los 30 s. La media (≈ 78 %) no llega a la
+    // sobrecarga por EWMA (85 %).
+    // Sin el piso (que avisa por el 95 % sostenido) para ver sólo la sobrecarga del motor.
+    final mo = MotorInteligente(piso: _SinPiso(), reloj: () => _t0);
+    var t = _t0;
+    List<Incidente> ultimo = const [];
+    for (var i = 0; i < 25; i++) {
+      t = t.add(_paso);
+      final m = mapaMuestra(cpu: i % 3 == 0 ? 95 : 70, hora: t, temp: 50, potencia: 10);
+      m['logicos'] = <double>[];
+      m['nucleosLogicos'] = 4;
+      (m['sen'] as Map)['cola'] = 6.0;
+      m['ctx'] = {'activo': true, 'pantallaCompleta': false};
+      ultimo = mo.actualizar(Muestra.desde(m));
+    }
+    expect(ultimo.where((x) => x.id.startsWith('cpu:')), isEmpty);
+    expect(Muestra.desde({...mapaMuestra(), 'nucleosLogicos': 12}).nucleosLogicos, 12);
+    expect(Muestra.desde(mapaMuestra()).nucleosLogicos, 4); // sin el campo: los de `logicos`
   });
 
   test('costo por tick: mediana bajo 1 ms', () async {
