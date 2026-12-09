@@ -9,6 +9,7 @@ import 'package:monitor_sistema/incidentes.dart';
 import 'package:monitor_sistema/paleta.dart';
 import 'package:monitor_sistema/preferencias.dart';
 import 'package:monitor_sistema/sensores/pawnio.dart';
+import 'package:monitor_sistema/sensores/pawnio_control.dart';
 import 'package:monitor_sistema/textos.dart';
 import 'package:monitor_sistema/ui/ajustes.dart';
 import 'package:monitor_sistema/ui/comunes.dart';

@@ -12,6 +12,7 @@ import '../incidentes.dart';
 import '../paleta.dart';
 import '../preferencias.dart';
 import '../sensores/pawnio.dart';
+import '../sensores/pawnio_control.dart';
 import '../textos.dart';
 import 'comunes.dart';
 import 'marco.dart';

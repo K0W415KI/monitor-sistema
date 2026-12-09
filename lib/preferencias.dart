@@ -3,7 +3,7 @@
 // [AlmacenPref] opcional para poder probarlas en memoria.
 import 'dart:io';
 
-import 'incidentes.dart';
+import 'incidentes_base.dart';
 import 'nativo.dart';
 
 /// Dónde se guardan las preferencias: pares nombre → texto.

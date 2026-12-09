@@ -9,7 +9,7 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'historial/almacen.dart';
-import 'historial/exportar.dart' show borrarHistorial;
+import 'historial/privacidad_datos.dart' show borrarHistorial;
 import 'inteligencia/umbrales.dart';
 import 'modelo.dart' show App, EventoProc;
 import 'nativo.dart';

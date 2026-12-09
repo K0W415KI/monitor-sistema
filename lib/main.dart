@@ -24,7 +24,7 @@ import 'modelo.dart';
 import 'nativo.dart' show registro;
 import 'paleta.dart';
 import 'preferencias.dart';
-import 'sensores/pawnio.dart';
+import 'sensores/pawnio_control.dart';
 import 'simulacion.dart';
 import 'textos.dart';
 import 'ui/ajustes.dart';

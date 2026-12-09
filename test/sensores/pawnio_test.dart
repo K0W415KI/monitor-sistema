@@ -7,6 +7,7 @@ import 'package:monitor_sistema/modelo.dart';
 import 'package:monitor_sistema/nativo.dart';
 import 'package:monitor_sistema/preferencias.dart';
 import 'package:monitor_sistema/sensores/pawnio.dart';
+import 'package:monitor_sistema/sensores/pawnio_control.dart';
 
 import '../ayudas.dart';
 
