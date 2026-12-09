@@ -168,10 +168,10 @@ void main() {
     expect(s.saturacionCpu, isFalse);
   });
 
-  test('totales en cero no dividen por cero', () {
+  test('totales en cero dan null (sin dato)', () {
     final s = CalculadorSenales(nucleos: 4).calcular(_m(sinTotales: true));
-    expect(s.commitRatio, 0);
-    expect(s.availRatio, 0);
+    expect(s.commitRatio, isNull);
+    expect(s.availRatio, isNull);
   });
 
   test('bus sata sin latencia usa 0,5 ms', () {
@@ -200,5 +200,40 @@ void main() {
     }
     expect(s.colaPorCpu, 0);
     expect(s.saturacionCpu, isFalse);
+  });
+
+  test('una muestra duplicada (dt 0) no cambia R_i', () {
+    List<List<Object?>> apps() => [_app('a', cpuSeg: 0.05, duros: 250)];
+    final d = [discoMap(latenciaMs: 2)];
+    final c1 = CalculadorSenales(nucleos: 4);
+    final r1 = c1.calcular(_m(discos: d, apps: apps())).rPorApp['a']!;
+    final c2 = CalculadorSenales(nucleos: 4);
+    c2.calcular(_m(discos: d, apps: apps()));
+    final r2 = c2.calcular(_m(mismaHora: true, discos: d, apps: [_app('a', cpuSeg: 0.5, duros: 10)])).rPorApp['a']!;
+    expect(r2, r1);
+  });
+
+  test('S = 0: sin espera, R = 0 aun sin CPU; S > 0 sin CPU da rMax', () {
+    final m = _m(apps: [_app('z', cpuSeg: 0, duros: 10)]);
+    expect(CalculadorSenales.rPorAppDe([m], 0)['z'], 0);
+    expect(CalculadorSenales.rPorAppDe([m], 0.002)['z'], U.rMax);
+  });
+
+  test('entradas NaN no se propagan', () {
+    final m = mapaMuestra(hora: _hora = _hora.add(const Duration(seconds: 2)));
+    (m['sen'] as Map)
+      ..['hardRate'] = double.nan
+      ..['softRate'] = double.nan
+      ..['cola'] = double.nan;
+    m['apps'] = [_app('n', cpuSeg: double.nan, duros: 10), _app('ok', cpuSeg: 0.05, duros: 250)];
+    m['discos'] = [discoMap(latenciaMs: double.nan)];
+    final s = CalculadorSenales(nucleos: 4).calcular(Muestra.desde(m));
+    expect(s.hardRate, 0);
+    expect(s.softRate, 0);
+    expect(s.memStall, 0);
+    expect(s.colaPorCpu, 0);
+    expect(s.rPorApp.containsKey('n'), isFalse);
+    expect(s.rPorApp['ok']!.isFinite, isTrue);
+    expect(s.compGrowth.isNaN, isFalse);
   });
 }

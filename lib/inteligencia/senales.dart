@@ -4,7 +4,9 @@ import 'umbrales.dart';
 
 /// Señales derivadas de memoria, CPU y thrashing sobre una ventana de muestras.
 class Senales {
-  final double commitRatio, availRatio, hardRate, softRate, compGrowth, memStall, colaPorCpu, cpuP90;
+  /// Null si el total es 0 (sin dato): los consumidores lo tratan como «sin dato», no como 0.
+  final double? commitRatio, availRatio;
+  final double hardRate, softRate, compGrowth, memStall, colaPorCpu, cpuP90;
   final bool saturacionCpu;
   final int nucleosSaturados;
 
@@ -36,11 +38,13 @@ class CalculadorSenales {
   final _ventana = <Muestra>[];
   CalculadorSenales({required this.nucleos});
 
+  static double? _finito(double? x) => x == null || x.isNaN || x.isInfinite ? null : x;
+
   /// Latencia media (s) del disco de C; si falta, la típica de su bus.
   static double latenciaS(Muestra m) {
     final c = m.discos.where((d) => d.letras.contains('C')).firstOrNull ?? m.discos.firstOrNull;
     if (c == null) return U.latenciaOtroBus;
-    if (c.latenciaMs != null && c.latenciaMs! > 0) return c.latenciaMs! / 1000;
+    if (c.latenciaMs != null && c.latenciaMs!.isFinite && c.latenciaMs! > 0) return c.latenciaMs! / 1000;
     return U.latenciaPorBus[c.bus] ?? U.latenciaOtroBus;
   }
 
@@ -53,35 +57,38 @@ class CalculadorSenales {
     final comp = theilSen(tiempos, [for (final x in v) x.comprimidaBytes.toDouble()]).pendiente;
 
     final s = latenciaS(m);
-    final hard = m.hardRate ?? 0;
-    final cola = mediana([for (final x in v) if (x.cola != null) x.cola!]);
+    final hard = _finito(m.hardRate) ?? 0;
+    final cola = mediana([for (final x in v) if (_finito(x.cola) != null) x.cola!]);
     final colaCpu = nucleos > 0 ? cola / nucleos : 0.0;
-    final p90 = percentil([for (final x in v) x.cpu], 0.9);
+    final p90 = percentil([for (final x in v) if (!x.cpu.isNaN) x.cpu], 0.9);
 
     return Senales(
-      commitRatio: m.comTotal == 0 ? 0 : m.comUsada / m.comTotal,
-      availRatio: m.ramTotal == 0 ? 0 : (m.ramTotal - m.ramUsada) / m.ramTotal,
+      commitRatio: m.comTotal <= 0 ? null : m.comUsada / m.comTotal,
+      availRatio: m.ramTotal <= 0 ? null : (m.ramTotal - m.ramUsada) / m.ramTotal,
       hardRate: hard,
-      softRate: m.softRate ?? 0,
+      softRate: _finito(m.softRate) ?? 0,
       compGrowth: comp,
       memStall: (hard * s).clamp(0.0, 1.0),
       colaPorCpu: colaCpu,
       cpuP90: p90,
       saturacionCpu: colaCpu > U.colaPorCpuSatura && p90 > U.cpuP90Satura,
       nucleosSaturados: mediana([for (final x in v) x.nucleosSaturados.toDouble()]).round(),
-      rPorApp: _rPorApp(v, s),
+      rPorApp: rPorAppDe(v, s),
       churn: _churn(v),
       presion: m.presion,
     );
   }
 
   /// L_i = Σ CPU_i / Σ fallos duros_i en la ventana (los valores de App son por intervalo); R_i = S / L_i.
-  static Map<String, double> _rPorApp(List<Muestra> v, double s) {
+  static Map<String, double> rPorAppDe(List<Muestra> v, double s) {
     final cpu = <String, double>{}, duros = <String, double>{};
     for (var i = 0; i < v.length; i++) {
       // dt real entre muestras (Muestra.hora); la primera de la ventana no tiene anterior y usa los 2 s nominales.
-      final dt = i == 0 ? U.intervaloDefecto : (v[i].hora.difference(v[i - 1].hora).inMilliseconds / 1000).clamp(0.001, 3600).toDouble();
+      // Una muestra duplicada o fuera de orden (dt <= 0) no aporta: no hay intervalo que medir.
+      final dt = i == 0 ? U.intervaloDefecto : v[i].hora.difference(v[i - 1].hora).inMilliseconds / 1000;
+      if (dt <= 0) continue;
       for (final a in v[i].apps) {
+        if (a.cpuSeg.isNaN || a.fallosDurosSeg.isNaN || a.cpuSeg.isInfinite || a.fallosDurosSeg.isInfinite) continue;
         cpu[a.clave] = (cpu[a.clave] ?? 0) + a.cpuSeg;
         duros[a.clave] = (duros[a.clave] ?? 0) + a.fallosDurosSeg * dt;
       }
@@ -90,8 +97,8 @@ class CalculadorSenales {
     duros.forEach((k, d) {
       if (d <= 0) return;
       final c = cpu[k] ?? 0;
-      // Sin CPU consumida, L = 0: espera pura; R se acota en U.rMax para que siga siendo finito.
-      r[k] = c <= 0 ? U.rMax : (s / (c / d)).clamp(0.0, U.rMax).toDouble();
+      // Sin CPU consumida, L = 0: espera pura (R = rMax) sólo si hay latencia; sin ella no hay espera (R = 0).
+      r[k] = c <= 0 ? (s > 0 ? U.rMax : 0.0) : (s / (c / d)).clamp(0.0, U.rMax).toDouble();
     });
     return r;
   }
