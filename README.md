@@ -74,7 +74,7 @@ administrador por su cuenta.
 
 ### Límites conocidos
 
-- La detección se calibró con días sintéticos (1,5 falsas alarmas por día, precisión 0,63). La calibración con días
+- La detección se calibró con días sintéticos (1,0 falsas alarmas por día, precisión 0,71). La calibración con días
   reales sigue después de esta versión.
 - Un salto sostenido de la CPU se confirma en alrededor de un minuto, para no avisar por picos cortos.
 - Una subida lenta de la memoria comprometida que se frena antes del límite no genera aviso.
