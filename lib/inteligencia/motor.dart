@@ -143,10 +143,9 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
   /// ACI por clave de banda (`commit`, `espacio:<letra>@<días>`), entre llamadas: cada banda emitida se verifica
   /// cuando vence su horizonte (la tarea 16 puede ajustarlos).
   final aci = <String, Aci>{};
-  /// Bandas pendientes por clave (en orden de vencimiento) y última emisión por clave. Se guardan en motor.json, así los
+  /// Bandas pendientes por clave (en orden de vencimiento). Se guardan en motor.json, así los
   /// horizontes largos (hasta 30 días) sobreviven a un reinicio.
   final _pendientesAci = <String, List<(DateTime, double, double)>>{};
-  final _ultimaBanda = <String, DateTime>{};
 
   /// Ids de los incidentes que vienen de una proyección (con el piso, empatando en nivel, gana el texto del piso).
   Set<String> _idsProyeccion = const {};
@@ -259,12 +258,13 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
     final version = f?.version ?? 0;
     final recientes = _recientes.lista;
     if (vencido(_tProyeccion, U.proyeccionCada) || version != _versionAnalisis) {
+      final versionAnterior = _versionAnalisis;
       _tProyeccion = _tTermica = t;
       _versionAnalisis = version;
       _verificarBandas(t, recientes.last);
       final escalas = {for (final e in aci.entries) e.key: e.value.escala};
       _proyecciones = proyectar(DatosProyeccion(recientes: recientes, analisis: analisis, escalas: escalas), evaluaciones);
-      _emitirBandas(t, recientes, analisis, escalas);
+      _emitirBandas(t, recientes, analisis, escalas, discos: version != versionAnterior);
     } else if (vencido(_tTermica, U.termicaCada)) {
       _tTermica = t;
       final ev = evaluaciones;
@@ -282,31 +282,28 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
       final real = valorParaAci(clave, m);
       l.removeWhere((p) {
         if (t.isBefore(p.$1)) return false;
-        if (real != null) aci.putIfAbsent(clave, Aci.new).registrar(real, p.$2, p.$3);
+        // Vencida hace más de la tolerancia (reinicio, suspensión): el valor de ahora no es el del horizonte; se descarta.
+        if (real != null && t.difference(p.$1) <= U.toleranciaHorizonte) aci.putIfAbsent(clave, Aci.new).registrar(real, p.$2, p.$3);
         return true;
       });
     });
     _pendientesAci.removeWhere((_, l) => l.isEmpty);
   }
 
-  /// Guarda las bandas a verificar: el commit a U.proyeccionCada y el disco a cada horizonte calibrado. Por clave, una
-  /// banda cada horizonte / U.pendientesPorClave como mucho, y nunca más de U.pendientesPorClave pendientes: si sobran,
-  /// se conservan las que vencen antes.
-  void _emitirBandas(DateTime t, List<Muestra> recientes, AnalisisHorario a, Map<String, double> escalas) {
+  /// Guarda las bandas a verificar: el commit a U.proyeccionCada en cada recálculo y el disco a cada horizonte
+  /// calibrado una vez por análisis horario nuevo (no más seguido: bandas casi iguales darían actualizaciones de ACI
+  /// autocorrelacionadas). Nunca más de U.pendientesPorClave por clave: si sobran, se conservan las que vencen antes.
+  void _emitirBandas(DateTime t, List<Muestra> recientes, AnalisisHorario a, Map<String, double> escalas, {required bool discos}) {
     void emitir(String clave, Duration h, double lo, double hi) {
-      final ultima = _ultimaBanda[clave];
-      final espacio = Duration(microseconds: h.inMicroseconds ~/ U.pendientesPorClave);
-      if (ultima != null && !t.isBefore(ultima) && t.difference(ultima) < espacio) return;
       final l = _pendientesAci.putIfAbsent(clave, () => []);
       if (l.length >= U.pendientesPorClave) return;
-      _ultimaBanda[clave] = t;
       l.add((t.add(h), lo, hi));
       l.sort((x, y) => x.$1.compareTo(y.$1));
     }
 
     final c = bandaCommit(recientes, U.proyeccionCada.inMinutes, escalas);
     if (c != null) emitir('commit', U.proyeccionCada, c.$1, c.$2);
-    if (recientes.isEmpty) return;
+    if (!discos || recientes.isEmpty) return;
     for (final (clave, h, lo, hi) in bandasDisco(a, recientes.last, escalas)) {
       emitir(clave, h, lo, hi);
     }
@@ -490,7 +487,6 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
       'pendientes': {
         for (final e in _pendientesAci.entries) e.key: [for (final p in e.value) [p.$1.millisecondsSinceEpoch, p.$2, p.$3]]
       },
-      'ultimaBanda': {for (final e in _ultimaBanda.entries) e.key: e.value.millisecondsSinceEpoch},
     };
   }
 
@@ -523,12 +519,6 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
             if (x is List && x.length == 3 && x[0] is num && x[1] is num && x[2] is num) (ms(x[0]), (x[1] as num).toDouble(), (x[2] as num).toDouble())
         ]..sort((x, y) => x.$1.compareTo(y.$1));
         if (l.isNotEmpty) _pendientesAci[k as String] = l.length > U.pendientesPorClave ? l.sublist(0, U.pendientesPorClave) : l;
-      });
-    }
-    final u = j['ultimaBanda'];
-    if (u is Map) {
-      u.forEach((k, v) {
-        if (v is num) _ultimaBanda[k as String] = ms(v);
       });
     }
   }

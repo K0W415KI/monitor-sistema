@@ -177,6 +177,9 @@ abstract final class U {
   static const escalonesRecurrentes = 3;
   static const escalonesCrecimiento = 0.5;
 
+  /// Escalones quitados que hacen falta para que su ritmo pueda, por sí solo, abrir una advertencia (ruling ronda 3).
+  static const escalonesParaAvisar = 2;
+
   /// Banda del disco: backtest de origen móvil (un origen cada [origenCada] con al menos [historiaOrigenDias] detrás;
   /// errores sobre la serie cruda, escalones incluidos, a estos horizontes en días; se guardan los últimos
   /// [erroresMax] por horizonte y un horizonte está calibrado con [erroresMin]). Tolerancia para encontrar el valor real
@@ -274,8 +277,7 @@ abstract final class U {
   /// [propuesta].
   static const aplicarAnalisisTras = Duration(minutes: 1);
 
-  /// Bandas pendientes de verificar para ACI por clave (id y horizonte): como mucho una cada horizonte / esto y nunca
-  /// más que esto [propuesta].
+  /// Bandas pendientes de verificar para ACI por clave (id y horizonte), como mucho [propuesta].
   static const pendientesPorClave = 100;
 
   /// Con una lectura horaria todavía en curso, cuándo se vuelve a intentar (tiempo de las muestras).

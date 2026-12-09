@@ -140,6 +140,44 @@ void main() {
       expect(c.p10Dias, inInclusiveRange(5, 22.5));
     });
 
+    test('una instalación de 80 GB hace 29 días y plano desde entonces, con 8 GB libres: sin advertencia ni incidente', () {
+      final r = math.Random(12);
+      final pts = [
+        for (var h = 0; h < 30 * 24; h++)
+          () {
+            final v = 300 + (h >= 24 ? 80 : 0) + 0.05 * _normal(r);
+            return PuntoHistorico(_fin.subtract(Duration(hours: 30 * 24 - 1 - h)), v, v, v);
+          }(),
+      ];
+      final a = analizar({'usado:C': pts});
+      expect(a.discos['C']!.escalones, 1);
+      final recientes = [_conDisco(libre: 8 * _gb)];
+      final l = proyectar(DatosProyeccion(analisis: a, recientes: recientes), const {});
+      final c = _id(l, 'espacio:C');
+      expect(c.nivel, isNull);
+      expect(incidentesDe(l, _fin, recientes), isEmpty);
+    });
+
+    test('«en más de N días» es informativa: nunca advertencia aunque N ≤ 3', () {
+      // Dos instalaciones de 40 GB (escalones: cuentan para avisar), sin tendencia propia, con 4 GB libres.
+      final r = math.Random(13);
+      final pts = [
+        for (var h = 0; h < 30 * 24; h++)
+          () {
+            final v = 300 + (h >= 5 * 24 ? 40 : 0) + (h >= 20 * 24 ? 40 : 0) + 0.05 * _normal(r);
+            return PuntoHistorico(_fin.subtract(Duration(hours: 30 * 24 - 1 - h)), v, v, v);
+          }(),
+      ];
+      final recientes = [_conDisco(libre: 4 * _gb)];
+      final l = proyectar(DatosProyeccion(horarias: {'usado:C': pts}, recientes: recientes), const {});
+      final c = _id(l, 'espacio:C');
+      expect(c.medianaDias, isNull);
+      expect(c.p10Dias, lessThanOrEqualTo(3));
+      expect(c.valor, Tx.enMasDeDias('${c.p10Dias!.round()}'));
+      expect(c.nivel, isNull);
+      expect(incidentesDe(l, _fin, recientes), isEmpty);
+    });
+
     test('disco lleno: «sin espacio libre», no «entre 0 y 0 días»', () {
       final c = _id(proyectar(DatosProyeccion(horarias: {'usado:C': _usoHorario(10)}, recientes: [_conDisco(libre: 0)]), const {}), 'espacio:C');
       expect(c.valor, Tx.sinEspacio);
@@ -386,6 +424,23 @@ void main() {
     for (final l in ['C', 'D', 'E']) {
       expect(mo.aci['espacio:$l@30']?.cobertura, isNotNull, reason: l);
     }
+  });
+
+  test('ACI: las bandas vencidas hace más de la tolerancia (reinicio de 3 días) se descartan sin puntuar', () async {
+    final dir = Directory.systemTemp.createTempSync('vencidas');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final an = AnalisisHorario(discos: {'C': _modeloCalibrado()});
+    final discos = [discoMap(libre: 20 * _gb, total: 1000 * _gb)];
+    var mo = MotorInteligente(datos: dir, fuente: FuenteProyecciones(leer: (_, _) async => an), reloj: () => _fin);
+    await mo.cargar();
+    mo.actualizar(Muestra.desde(mapaMuestra(hora: _fin, discos: discos)));
+    await mo.guardar();
+    final t = _fin.add(const Duration(days: 3));
+    mo = MotorInteligente(datos: dir, fuente: FuenteProyecciones(leer: (_, _) async => an), reloj: () => t);
+    await mo.cargar();
+    mo.actualizar(Muestra.desde(mapaMuestra(hora: t, discos: discos)));
+    expect(mo.aci['espacio:C@1'], isNull); // venció hace 2 días: no se puntúa
+    expect(mo.aci['espacio:C@3']?.cobertura, isNotNull); // vence justo ahora: sí
   });
 
   test('replay: con una lectura horaria lenta en curso no se avanza la recarga y se puede esperar', () async {

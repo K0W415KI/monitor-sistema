@@ -224,10 +224,13 @@ double _senDelgado(List<double> x, List<double> y, int n) {
 /// Modelo del uso de un disco: tendencia, pendiente del pronóstico, ritmo de los escalones positivos quitados y errores
 /// del backtest por horizonte (días → errores ordenados, en GB, sobre la serie cruda).
 class ModeloDisco {
-  const ModeloDisco({required this.tendencia, required this.pendiente, required this.ritmoEscalones, required this.errores});
+  const ModeloDisco({required this.tendencia, required this.pendiente, required this.ritmoEscalones, required this.errores, this.escalones = 0});
 
   final TendenciaSerie tendencia;
   final double pendiente, ritmoEscalones;
+
+  /// Escalones quitados en la ventana (con uno solo, su ritmo ensancha la banda pero no alcanza para avisar).
+  final int escalones;
   final Map<double, List<double>> errores;
 
   /// Horizontes con errores suficientes (en orden).
@@ -264,6 +267,7 @@ ModeloDisco? modeloDisco(List<double> x, List<double> y, {double? totalGB}) {
     tendencia: t,
     pendiente: _senDelgado(x, esc.limpia, n),
     ritmoEscalones: dias > 0 ? esc.positivos / dias : 0,
+    escalones: esc.cuantos,
     errores: {
       for (final e in errores.entries) e.key: (e.value.length > U.erroresMax ? e.value.sublist(e.value.length - U.erroresMax) : e.value)..sort()
     },
@@ -654,9 +658,14 @@ List<Proyeccion> _discos(AnalisisHorario a, _Entrada ult, Map<String, double> es
     double? diasC(double tau) => hs.isEmpty ? null : _cruce(_curva(m, hs, usado, 1 - tau, esc), total);
     final sAlta = t.pendienteEn(_z80) + m.ritmoEscalones, sBaja = t.pendienteEn(-_z80);
     final p10Pesimista = sAlta > 0 ? libre / sAlta : double.infinity;
-    final p10C = diasC(0.1);
-    // El cruce calibrado sólo cuenta para decidir si cae dentro de los horizontes calibrados (más allá es extrapolación).
-    final p10Bruto = math.min(p10Pesimista, p10C != null && p10C <= hs.last ? p10C : double.infinity);
+    // El cruce calibrado sólo cuenta dentro de los horizontes calibrados (más allá es extrapolación).
+    double? dentroCalibrado(double? d) => d != null && hs.isNotEmpty && d <= hs.last ? d : null;
+    final p10C = dentroCalibrado(diasC(0.1));
+    final p10Bruto = math.min(p10Pesimista, p10C ?? double.infinity);
+    // Para avisar, el ritmo de los escalones sólo cuenta con dos o más en la ventana (una instalación aislada ensancha
+    // la banda pero no abre una advertencia).
+    final sAviso = t.pendienteEn(_z80) + (m.escalones >= U.escalonesParaAvisar ? m.ritmoEscalones : 0);
+    final p10Aviso = math.min(sAviso > 0 ? libre / sAviso : double.infinity, p10C ?? double.infinity);
     final hayTendencia = t.p < U.pTendenciaDisco && m.pendiente > 0;
     final medF = hayTendencia ? libre / m.pendiente : double.infinity;
     if (medF > cap) {
@@ -668,8 +677,7 @@ List<Proyeccion> _discos(AnalisisHorario a, _Entrada ult, Map<String, double> es
         filas.add(Proyeccion(
           id: id,
           titulo: titulo,
-          valor: Tx.enMasDeDias('${p10Bruto.round()}'),
-          nivel: p10Bruto <= U.p10Incidente ? Nivel.advertencia : null,
+          valor: Tx.enMasDeDias('${p10Bruto.round()}'), // informativa: nunca advertencia
           mostrar: mostrar(id),
           p10Dias: p10Bruto,
         ));
@@ -694,13 +702,15 @@ List<Proyeccion> _discos(AnalisisHorario a, _Entrada ult, Map<String, double> es
     // La banda nunca es más angosta que la de sin calibrar.
     final p90C = diasC(0.9);
     final p10 = math.min(p10F, p10C ?? double.infinity);
+    // El mismo p10 sin el ritmo de una instalación aislada: es el que decide la advertencia.
+    final p10Alerta = math.min(p10Aviso, U.anchoMinP10 * medF);
     final double? p90 = p90F == null || (hs.isNotEmpty && p90C == null) ? null : math.max(p90F, p90C ?? 0);
     List<double>? cuantiles = [];
     for (var i = 0; i < 20; i++) {
       final tau = (i + 0.5) / 20;
       final f = diasF(tau), c = diasC(tau);
       final double? v = tau < 0.5
-          ? math.min(f!, c ?? double.infinity)
+          ? math.min(f!, dentroCalibrado(c) ?? double.infinity)
           : f == null || (hs.isNotEmpty && c == null)
               ? null
               : math.max(f, c ?? 0);
@@ -716,7 +726,7 @@ List<Proyeccion> _discos(AnalisisHorario a, _Entrada ult, Map<String, double> es
       id: id,
       titulo: titulo,
       valor: p90 == null ? Tx.enMasDeDias('${p10.round()}') : _entre(p10, p90),
-      nivel: p10 <= U.p10Incidente ? Nivel.advertencia : null,
+      nivel: p10Alerta <= U.p10Incidente ? Nivel.advertencia : null,
       mostrar: mostrar(id),
       confianza: !calibrada
           ? Confianza.baja
@@ -1120,11 +1130,13 @@ List<Proyeccion> _ssd(AnalisisHorario a, bool Function(String) mostrar) {
 // ---------------------------------------------------------------------------------------------------------------------
 // Incidentes.
 
-/// Incidentes que abren las proyecciones (spec §8): espacio y fuga con p10 dentro de U.p10Incidente días; commit y
+/// Incidentes que abren las proyecciones (spec §8): espacio y fuga con p10 dentro de U.p10Incidente días y nivel
+/// advertencia (una proyección informativa, como «en más de N días» o la de una instalación aislada, no abre); commit y
 /// freno cuando la proyección lo pide. Siempre advertencia, con la serie reciente del recurso. Las que no se muestran no
 /// abren nada.
 List<Incidente> incidentesDe(List<Proyeccion> l, DateTime t, List<Muestra> recientes) {
-  if (l.every((p) => !p.mostrar || !(p.pideIncidente || (p.p10Dias != null && p.p10Dias! <= U.p10Incidente)))) return const [];
+  bool dentroDe(Proyeccion p) => p.nivel == Nivel.advertencia && p.p10Dias != null && p.p10Dias! <= U.p10Incidente;
+  if (l.every((p) => !p.mostrar || !(p.pideIncidente || dentroDe(p)))) return const [];
   final rec = _entradas(recientes);
   final mins = [for (final (_, m) in _porMinuto(rec)) m];
   final ult = rec.isEmpty ? null : rec.last;
@@ -1132,7 +1144,7 @@ List<Incidente> incidentesDe(List<Proyeccion> l, DateTime t, List<Muestra> recie
   final out = <Incidente>[];
   for (final p in l) {
     if (!p.mostrar) continue;
-    final dentro = p.p10Dias != null && p.p10Dias! <= U.p10Incidente;
+    final dentro = dentroDe(p);
     if (p.id.startsWith('espacio:') && dentro) {
       final u = p.id.substring('espacio:'.length);
       // Columna exacta del disco cuya primera letra es la de la proyección.
