@@ -97,7 +97,7 @@ void main() {
   setUpAll(() => _aprendida = _crearAprendida());
   tearDownAll(() => _aprendida.deleteSync(recursive: true));
 
-  test('escalón sostenido de CPU 20 → 70 % con base aprendida abre un incidente cpu entre 30 y 75 s', () async {
+  test('escalón sostenido de CPU 20 → 70 % con base aprendida abre un incidente cpu entre 55 y 70 s (z tope 5, 1.17)', () async {
     final g = _Guion(await _aprendido());
     for (var i = 0; i < 30; i++) {
       expect(g.tick(), isEmpty);
@@ -108,7 +108,7 @@ void main() {
       if (g.tick(cpu: 70).any((x) => x.tipo == TipoIncidente.cpu)) abierto = g.t;
     }
     expect(abierto, isNotNull);
-    expect(abierto!.difference(inicio).inSeconds, inInclusiveRange(30, 75));
+    expect(abierto!.difference(inicio).inSeconds, inInclusiveRange(55, 70));
     final i = g.de('cpu:')!;
     expect(i.nivel, Nivel.advertencia);
     expect(i.titulo, Tx.cpuAlta);

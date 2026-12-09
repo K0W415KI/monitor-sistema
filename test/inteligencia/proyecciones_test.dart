@@ -4,6 +4,8 @@ import 'dart:math' as math;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:monitor_sistema/historial/almacen.dart';
+import 'package:monitor_sistema/historial/rollups.dart';
+import 'package:monitor_sistema/historial/segmentos.dart';
 import 'package:monitor_sistema/incidentes.dart';
 import 'package:monitor_sistema/inteligencia/autoevaluacion.dart';
 import 'package:monitor_sistema/inteligencia/motor.dart';
@@ -590,6 +592,30 @@ void main() {
     for (final k in ['usado:C', 'totalGB:C', 'usado:DE', 'totalGB:DE', 'commit', 'comTotalMB', 'batLlenaWh', 'batDisenoWh', 'batW', 'bat']) {
       expect(vivo.containsKey(k), isTrue, reason: k);
     }
+  });
+
+  test('leerHorarias toma las columnas de los archivos horarios hasta «ahora», no de los posteriores', () async {
+    final dir = Directory.systemTemp.createTempSync('horarias');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final hora = Directory('${dir.path}${Platform.pathSeparator}hora')..createSync();
+    // Octubre con el disco C; noviembre y diciembre (después de «ahora») sólo con D y F.
+    void mes(String nombre, DateTime desde, String columna) {
+      final e = EscritorSegmento(File('${hora.path}${Platform.pathSeparator}$nombre.seg'), nivel: Niveles.hora);
+      for (var h = 0; h < 72; h++) {
+        final c = Cubeta()..agregar(300 + h / 24);
+        e.agregar(TipoRegistro.rollup, codificarRollup(desde.add(Duration(hours: h)), const Duration(hours: 1), {columna: c}));
+      }
+      e.cerrar();
+    }
+
+    mes('2026-10', DateTime(2026, 10, 17), 'usado:C');
+    mes('2026-11', DateTime(2026, 11, 3), 'usado:D');
+    mes('2026-12', DateTime(2026, 12, 3), 'usado:F');
+    final h = await leerHorarias(dir, ahora: DateTime(2026, 10, 21));
+    expect(h.keys, contains('usado:C'));
+    expect(h['usado:C'], hasLength(72));
+    expect(h.keys, isNot(contains('usado:D')));
+    expect(h.keys, isNot(contains('usado:F')));
   });
 }
 

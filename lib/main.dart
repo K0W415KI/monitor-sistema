@@ -98,19 +98,21 @@ Future<void> guardarPendiente(Duration espera,
 Future<List<PuntoHistorico>> _leerAparte(String ruta, String columna, Periodo periodo) =>
     Isolate.run(() => leerSerie(Directory(ruta), columna, periodo));
 
-/// Diagnóstico: con MONITOR_PERF=1 escribe cada 10 s cuántos cuadros se dibujaron y cuánto costaron, y el p50 y p99
-/// de `ultimoTick` del motor (muestreado cada 2 s, el período del lector).
+/// Diagnóstico: con MONITOR_PERF=1 escribe cada 10 s cuántos cuadros se dibujaron y cuánto costaron (sólo cuando hay
+/// cuadros) y, con su propio temporizador (también con la ventana oculta), el p50, p99 y máximo del costo real de cada
+/// tick del motor desde la línea anterior (`MotorInteligente.costos`, memoria acotada).
 void _medirCuadros(MotorInteligente? motor) {
-  final log = File('${Directory.systemTemp.path}/monitor-cuadros.txt');
+  final ruta = '${Directory.systemTemp.path}/monitor-cuadros.txt';
+  final log = File(ruta);
   var n = 0, build = 0, raster = 0, inicio = DateTime.now();
-  final ticks = <int>[];
-  if (motor != null) Timer.periodic(const Duration(seconds: 2), (_) => ticks.add(motor.ultimoTick.inMicroseconds));
-  String costoMotor() {
-    if (ticks.isEmpty) return '';
-    final l = [...ticks]..sort();
-    ticks.clear();
-    int p(double q) => l[((l.length - 1) * q).round()];
-    return ' motor p50=${p(0.5)}µs p99=${p(0.99)}µs';
+  if (motor != null) {
+    Timer.periodic(const Duration(seconds: 10), (_) {
+      final c = motor.costos.tomar();
+      if (c == null) return;
+      final linea = '${DateTime.now().toIso8601String()} motor ticks=${c.n} p50=${c.p50}µs p99=${c.p99}µs max=${c.max}µs\n';
+      // Fuera del isolate de la interfaz.
+      unawaited(Isolate.run(() => File(ruta).writeAsStringSync(linea, mode: FileMode.append)).catchError((Object _) {}));
+    });
   }
 
   SchedulerBinding.instance.addTimingsCallback((ts) {
@@ -121,7 +123,7 @@ void _medirCuadros(MotorInteligente? motor) {
     }
     final seg = DateTime.now().difference(inicio).inMilliseconds / 1000;
     if (seg >= 10) {
-      log.writeAsStringSync('${DateTime.now().toIso8601String()} cuadros=$n (${(n / seg).toStringAsFixed(1)}/s) armado=${n == 0 ? 0 : build ~/ n}µs dibujo=${n == 0 ? 0 : raster ~/ n}µs rss=${ProcessInfo.currentRss >> 20}MB${costoMotor()}\n', mode: FileMode.append);
+      log.writeAsStringSync('${DateTime.now().toIso8601String()} cuadros=$n (${(n / seg).toStringAsFixed(1)}/s) armado=${n == 0 ? 0 : build ~/ n}µs dibujo=${n == 0 ? 0 : raster ~/ n}µs rss=${ProcessInfo.currentRss >> 20}MB\n', mode: FileMode.append);
       n = build = raster = 0;
       inicio = DateTime.now();
     }

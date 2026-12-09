@@ -614,6 +614,37 @@ void main() {
       expect(File('${archivo(dir).path}.tmp').existsSync(), isFalse);
     });
 
+    test('reiniciar («Borrar historial») olvida también ACI, las bandas pendientes y la marca de emisión del disco', () async {
+      final dir = carpeta();
+      final t1 = DateTime(2026, 12, 9, 10);
+      final mo = MotorInteligente(
+          datos: dir, reloj: () => t1, fuente: FuenteProyecciones(leer: (_, _) async => an), evaluador: (_, _, _) async => null);
+      await mo.cargar();
+      // Unos minutos de muestras: emite bandas del commit y del disco y verifica algunas.
+      for (var s = 0; s <= 20 * 60; s += 2) {
+        mo.actualizar(m(t1.add(Duration(seconds: s))));
+        await mo.esperarAnalisis();
+      }
+      mo.aci['espacio:Z@1'] = _aciCon(24, 40);
+      expect(mo.aci, isNotEmpty);
+      expect(mo.pendientesAci('espacio:C@1') + mo.pendientesAci('commit'), greaterThan(0));
+      await mo.guardar();
+      final estado = File('${dir.path}${Platform.pathSeparator}$archivoEstadoMotor');
+      final antes = jsonDecode(estado.readAsStringSync()) as Map;
+      expect(antes['aci'], isNotEmpty);
+      expect(antes.containsKey('bandasDisco'), isTrue);
+
+      await mo.reiniciar();
+      expect(mo.aci, isEmpty, reason: 'la calibración en memoria no sobrevive');
+      expect(mo.pendientesAci('espacio:C@1'), 0);
+      expect(mo.pendientesAci('commit'), 0);
+      await mo.guardar(); // el próximo guardado no escribe la calibración vieja
+      final j = jsonDecode(estado.readAsStringSync()) as Map;
+      expect(j['aci'], isEmpty);
+      expect(j['pendientes'], isEmpty);
+      expect(j.containsKey('bandasDisco'), isFalse);
+    });
+
     test('el evaluador por omisión corre en otro isolate y el motor escribe evaluacion.json en la carpeta de datos', () async {
       final dir = carpeta();
       final t1 = DateTime(2026, 12, 9, 3, 1);

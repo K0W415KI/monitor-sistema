@@ -141,6 +141,26 @@ void main() {
     expect(File('${dir.path}${Platform.pathSeparator}evaluacion.json').existsSync(), isFalse);
   }, timeout: const Timeout(Duration(minutes: 5)));
 
+  test('una rampa de commit que llega al 100 % abre un incidente de memoria antes de llegar', () async {
+    final desde = dia.add(const Duration(hours: 9)), hasta = dia.add(const Duration(hours: 10));
+    final rampa = Rampa('commit', 3, const Duration(minutes: 10), const Duration(minutes: 40));
+    // Cuándo llega al 100 % (con el commit de cada muestra, ya inyectado).
+    DateTime? lleno;
+    for (final m in muestrasDesde(dir, desde: desde, hasta: hasta)) {
+      final x = rampa.aplicar(m, m.hora.difference(desde));
+      if (x.comUsada >= x.comTotal) {
+        lleno = x.hora;
+        break;
+      }
+    }
+    expect(lleno, isNotNull, reason: 'la rampa llega al 100 %');
+    final ticks = await reproducir(muestrasDesde(dir, desde: desde, hasta: hasta), datos: dir, inyecciones: [rampa], inicio: desde);
+    final primero = ticks.firstWhere((x) => x.incidentes.any((i) => i.tipo == TipoIncidente.memoria), orElse: () => (t: hasta, incidentes: const []));
+    expect(primero.t.isBefore(lleno!), isTrue, reason: 'abre a las ${primero.t}, llega al 100 % a las $lleno');
+    final m = evaluarDeteccion(ticks, eventosDe([rampa]), hasta.difference(desde), inicio: desde);
+    expect(m.recall, 1, reason: '$m');
+  }, timeout: const Timeout(Duration(minutes: 5)));
+
   test('inyecciones: escalón, rampa y pico sólo dentro de su ventana', () {
     final m = muestra(cpu: 20, ramPct: 40);
     final e = Escalon('cpu', 50, const Duration(minutes: 1), const Duration(minutes: 2));
@@ -196,6 +216,41 @@ void main() {
     expect(m.recall, 0.5);
     expect(m.falsasPorDia, 6);
     expect(m.demoraMediana, const Duration(minutes: 1));
+  });
+
+  test('evaluarDeteccion: un episodio que ya estaba abierto antes del evento no lo detecta', () {
+    final t0 = DateTime(2026, 12, 10);
+    Incidente inc(DateTime desde) => Incidente(id: 'cpu:', tipo: TipoIncidente.cpu, nivel: Nivel.advertencia, desde: desde, titulo: '', dato: '');
+    // Abierto desde los 50 min (10 min antes del evento de la hora 1) y sigue durante el evento; otro, desde antes del
+    // inicio evaluado, sigue durante el evento de la hora 2. Ninguno cuenta: los dos eventos quedan perdidos.
+    final antes = t0.subtract(const Duration(minutes: 5));
+    final ticks = <TickReplay>[
+      for (var s = 0; s < 3 * 3600; s += 60)
+        (
+          t: t0.add(Duration(seconds: s)),
+          incidentes: [
+            if (s >= 50 * 60 && s <= 64 * 60) inc(t0.add(const Duration(minutes: 50))),
+            if (s <= 125 * 60) inc(antes),
+          ],
+        ),
+    ];
+    final m = evaluarDeteccion(
+        ticks,
+        [
+          (const Duration(hours: 1), const Duration(minutes: 2), TipoIncidente.cpu),
+          (const Duration(hours: 2), const Duration(minutes: 2), TipoIncidente.cpu),
+        ],
+        const Duration(hours: 3),
+        inicio: t0);
+    expect((m.verdaderos, m.falsos, m.perdidos), (0, 2, 2), reason: '$m');
+    // Dentro del margen (abre 4 s antes del inicio del evento, el redondeo de un tick): sí cuenta.
+    final cerca = <TickReplay>[
+      for (var s = 3596; s < 3700; s += 2)
+        (t: t0.add(Duration(seconds: s)), incidentes: [inc(t0.add(const Duration(seconds: 3596)))]),
+    ];
+    final c = evaluarDeteccion(cerca, [(const Duration(hours: 1), const Duration(minutes: 2), TipoIncidente.cpu)], const Duration(hours: 3),
+        inicio: t0);
+    expect((c.verdaderos, c.perdidos), (1, 0), reason: '$c');
   });
 
   test('un archivo viejo (sin las columnas nuevas) se reproduce con valores por omisión', () {

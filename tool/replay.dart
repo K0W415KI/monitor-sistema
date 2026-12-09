@@ -5,10 +5,13 @@
 //   dart run tool/replay.dart --datos <carpeta> [--desde AAAA-MM-DDTHH:MM] [--hasta …] [--inyectar escalon:cpu:+50:120s@3600s …]
 //   dart run tool/replay.dart --sintetico 3 [--semilla 7] --calibracion
 //
+//   dart run tool/replay.dart --help
+//
 // --datos: una carpeta de historial (sólo se lee). --sintetico N: graba N días sintéticos en una carpeta temporal (se
-// borra al final) y los reprocesa. --calibracion: 5 escalones de CPU de +50 puntos y 2 min, 3 rampas de commit de
-// +2 puntos por minuto durante 15 min y 5 picos de CPU al 100 % de 10 s, repartidos desde --evaluar-desde (por
-// omisión, 25 h: la base ya aprendió) hasta el final. Las inyecciones cuentan desde la primera muestra.
+// borra al final, también si los argumentos no sirven) y los reprocesa. --calibracion: 5 escalones de CPU de +50 puntos
+// y 2 min, 3 rampas de commit de +2 puntos por minuto durante 20 min y 5 picos de CPU al 100 % de 10 s, repartidos
+// desde --evaluar-desde (por omisión, 25 h con --sintetico: la base ya aprendió; 0 con --datos) hasta el final. Las
+// inyecciones cuentan desde la primera muestra.
 //
 // Escribe la tabla de métricas (sin tiempos de reloj: dos corridas dan la misma salida).
 import 'dart:io';
@@ -16,12 +19,20 @@ import 'dart:io';
 import 'package:monitor_sistema/inteligencia/replay.dart';
 import 'package:monitor_sistema/modelo.dart';
 
-Never _uso(String msg) {
-  stderr.writeln(msg);
-  stderr.writeln('uso: dart run tool/replay.dart (--datos <carpeta> | --sintetico <días>) [--semilla N] [--calibracion] [--detalle] '
-      '[--inyectar tipo:columna:valor:duración@inicio]… [--desde fecha] [--hasta fecha] [--evaluar-desde duración]');
-  exit(64);
+const _textoUso = 'uso: dart run tool/replay.dart (--datos <carpeta> | --sintetico <días>) [--semilla N] [--calibracion] [--detalle] '
+    '[--inyectar tipo:columna:valor:duración@inicio]… [--desde fecha] [--hasta fecha] [--evaluar-desde duración] | --help';
+
+/// Argumentos que no sirven: se informa y sale con 64 desde [main], después de borrar la carpeta temporal.
+class _Uso implements Exception {
+  const _Uso(this.mensaje);
+  final String mensaje;
 }
+
+Never _uso(String msg) => throw _Uso(msg);
+
+/// Duración de la rampa de commit de la calibración y lo que ocupa cada inyección (20 min de margen + la rampa).
+const _rampaCalibracion = Duration(minutes: 20);
+const _margenInyeccion = Duration(minutes: 20);
 
 Duration _dur(String s) {
   final m = RegExp(r'^(\d+)(s|m|h)$').firstMatch(s);
@@ -40,12 +51,16 @@ List<Inyeccion> calibracion(Duration desde, Duration fin) {
   // Orden fijo intercalado: e p r e p e p r e p e p r
   const orden = [0, 5, 10, 1, 6, 2, 7, 11, 3, 8, 4, 9, 12];
   final paso = (fin - desde - const Duration(minutes: 30)) ~/ orden.length;
+  if (paso < _margenInyeccion + _rampaCalibracion + margenEvento) {
+    _uso('--calibracion necesita al menos ${((_margenInyeccion + _rampaCalibracion + margenEvento) * orden.length + const Duration(minutes: 30)).inMinutes} min '
+        'evaluados (hay ${(fin - desde).inMinutes})');
+  }
   return [
     for (var k = 0; k < orden.length; k++)
       switch (tipos[orden[k]]) {
-        'escalon' => Escalon('cpu', 50, desde + paso * k + const Duration(minutes: 20), const Duration(minutes: 2)),
-        'pico' => Pico('cpu', 100, desde + paso * k + const Duration(minutes: 20), const Duration(seconds: 10)),
-        _ => Rampa('commit', 2, desde + paso * k + const Duration(minutes: 20), const Duration(minutes: 20)),
+        'escalon' => Escalon('cpu', 50, desde + paso * k + _margenInyeccion, const Duration(minutes: 2)),
+        'pico' => Pico('cpu', 100, desde + paso * k + _margenInyeccion, const Duration(seconds: 10)),
+        _ => Rampa('commit', 2, desde + paso * k + _margenInyeccion, _rampaCalibracion),
       }
   ];
 }
@@ -53,6 +68,25 @@ List<Inyeccion> calibracion(Duration desde, Duration fin) {
 int _bytes(Directory d) => d.existsSync() ? d.listSync(recursive: true).whereType<File>().fold(0, (s, f) => s + f.lengthSync()) : 0;
 
 Future<void> main(List<String> args) async {
+  if (args.contains('--help') || args.contains('-h')) {
+    print(_textoUso);
+    return;
+  }
+  Directory? temporal;
+  try {
+    await _correr(args, (d) => temporal = d);
+  } on _Uso catch (e) {
+    stderr.writeln(e.mensaje);
+    stderr.writeln(_textoUso);
+    exitCode = 64;
+  } finally {
+    final t = temporal;
+    if (t != null && t.existsSync()) t.deleteSync(recursive: true);
+  }
+}
+
+/// [temporal] recibe la carpeta temporal de --sintetico en cuanto se crea (la borra [main], pase lo que pase).
+Future<void> _correr(List<String> args, void Function(Directory) temporal) async {
   String? datos;
   int? dias;
   var semilla = 7;
@@ -67,6 +101,7 @@ Future<void> main(List<String> args) async {
         datos = sig();
       case '--sintetico':
         dias = int.tryParse(sig()) ?? _uso('días inválidos');
+        if (dias < 1) _uso('--sintetico necesita al menos 1 día');
       case '--semilla':
         semilla = int.tryParse(sig()) ?? _uso('semilla inválida');
       case '--calibracion':
@@ -90,12 +125,16 @@ Future<void> main(List<String> args) async {
     }
   }
   if ((datos == null) == (dias == null)) _uso('hace falta --datos o --sintetico (uno solo)');
+  final evalDesde = evaluarDesde ?? (dias != null ? const Duration(hours: 25) : Duration.zero);
+  if (dias != null && evalDesde >= Duration(days: dias)) {
+    _uso('--evaluar-desde (${evalDesde.inHours} h) tiene que ser menor que lo grabado con --sintetico $dias (${dias * 24} h)');
+  }
 
   Directory carpeta;
-  Directory? temporal;
   var bytesCrudoPorMin = 0.0, bytesTotalPorMin = 0.0;
   if (dias != null) {
-    temporal = carpeta = Directory.systemTemp.createTempSync('monitor_replay_');
+    carpeta = Directory.systemTemp.createTempSync('monitor_replay_');
+    temporal(carpeta);
     final inicio = DateTime(2026, 12, 7); // lunes
     grabar(carpeta, diasSinteticos(inicio, Duration(days: dias), semilla: semilla));
     final minutos = dias * 24 * 60;
@@ -106,7 +145,7 @@ Future<void> main(List<String> args) async {
     if (!carpeta.existsSync()) _uso('no existe la carpeta $datos');
   }
 
-  try {
+  {
     final muestras = muestrasDesde(carpeta, desde: desde, hasta: hasta);
     // Primera y última hora (una pasada liviana) para repartir las inyecciones y medir lo evaluado.
     DateTime? t0, t1;
@@ -118,7 +157,7 @@ Future<void> main(List<String> args) async {
     }
     if (t0 == null || t1 == null) _uso('no hay muestras en ${carpeta.path}');
     final total = t1.difference(t0);
-    final evalDesde = evaluarDesde ?? (dias != null ? const Duration(hours: 25) : Duration.zero);
+    if (evalDesde >= total) _uso('--evaluar-desde (${evalDesde.inMinutes} min) no deja nada para evaluar (hay ${total.inMinutes} min)');
     if (calibrar) inyecciones.addAll(calibracion(evalDesde, total));
     final soloDetector = <TickReplay>[];
     final ticks = await reproducir(muestras, datos: carpeta, inyecciones: inyecciones, inicio: t0, detector: soloDetector);
@@ -162,7 +201,5 @@ Future<void> main(List<String> args) async {
       print('crudo bytes/min      ${bytesCrudoPorMin.round()}');
       print('historial bytes/min  ${bytesTotalPorMin.round()} (crudo + minuto + hora)');
     }
-  } finally {
-    temporal?.deleteSync(recursive: true);
   }
 }

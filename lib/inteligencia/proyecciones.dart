@@ -66,16 +66,23 @@ Map<String, double> medidasProyeccion(Muestra m) {
 }
 
 /// Una muestra reducida a lo que el historial guarda: medidas y memoria privada por app (MB enteros, como las filas de
-/// apps del crudo), por clave.
+/// apps del crudo), por clave. Se arma una sola vez por muestra ([_entradaDe]); el mapa de apps, sólo si se pide (el
+/// freno y el commit no lo usan).
 class _Entrada {
   _Entrada(Muestra m)
       : hora = m.hora,
         v = medidasProyeccion(m),
-        apps = {for (final a in m.apps) a.clave: (a.nombre, (a.privBytes / _mb).roundToDouble())};
+        _m = m;
   final DateTime hora;
   final Map<String, double> v;
-  final Map<String, (String, double)> apps;
+  final Muestra _m;
+  late final Map<String, (String, double)> apps = {for (final a in _m.apps) a.clave: (a.nombre, (a.privBytes / _mb).roundToDouble())};
 }
+
+/// Entrada de cada muestra, memorizada: las muestras recientes se vuelven a proyectar cada 10 s y cada 5 min.
+final _memo = Expando<_Entrada>('entrada');
+
+_Entrada _entradaDe(Muestra m) => _memo[m] ??= _Entrada(m);
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Tendencias robustas.
@@ -414,13 +421,21 @@ Future<Map<String, List<PuntoHistorico>>> leerHorarias(Directory raiz, {required
   final out = <String, List<PuntoHistorico>>{};
   final dir = Directory('${raiz.path}${Platform.pathSeparator}hora');
   if (dir.existsSync()) {
-    final archivos = [for (final f in dir.listSync().whereType<File>()) if (f.path.endsWith('.seg')) f]..sort((a, b) => a.path.compareTo(b.path));
+    // Los dos últimos archivos mensuales hasta [ahora] (`AAAA-MM.seg`): al reprocesar días viejos, los meses posteriores
+    // no cuentan, y de esos archivos sólo las cubetas que empiezan antes de [ahora].
+    final mesAhora = '${ahora.year.toString().padLeft(4, '0')}-${ahora.month.toString().padLeft(2, '0')}';
+    final archivos = [
+      for (final f in dir.listSync().whereType<File>())
+        if (f.uri.pathSegments.last case final n when n.endsWith('.seg') && n.substring(0, math.min(n.length, 7)).compareTo(mesAhora) <= 0) f
+    ]..sort((a, b) => a.path.compareTo(b.path));
     final columnas = <String>{};
     for (final f in archivos.reversed.take(2)) {
       for (final (tipo, pl) in leerSegmento(f)) {
         if (tipo != TipoRegistro.rollup) continue;
         try {
-          columnas.addAll(decodificarRollup(pl).$3.keys.where(_columnaProyectable));
+          final (inicio, _, cubetas) = decodificarRollup(pl);
+          if (inicio.isAfter(ahora)) continue;
+          columnas.addAll(cubetas.keys.where(_columnaProyectable));
         } on FormatException {
           continue;
         } on RangeError {
@@ -559,7 +574,14 @@ List<Proyeccion> proyectar(DatosProyeccion d, Map<String, ResultadoEvaluacion> e
   ];
 }
 
-List<_Entrada> _entradas(List<Muestra> l) => [for (final m in [...l]..sort((x, y) => x.hora.compareTo(y.hora))) _Entrada(m)];
+List<_Entrada> _entradas(List<Muestra> l) {
+  var ordenada = true;
+  for (var i = 1; i < l.length && ordenada; i++) {
+    ordenada = !l[i].hora.isBefore(l[i - 1].hora);
+  }
+  final s = ordenada ? l : ([...l]..sort((x, y) => x.hora.compareTo(y.hora)));
+  return [for (final m in s) _entradaDe(m)];
+}
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Disco.

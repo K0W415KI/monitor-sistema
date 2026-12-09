@@ -169,6 +169,10 @@ Iterable<Muestra> muestrasDesde(Directory datos, {DateTime? desde, DateTime? has
 
 /// Una alteración sintética de una columna durante una ventana (desde el inicio del replay). Columnas: `cpu` (%),
 /// `ram` y `commit` (puntos de %), `temp` (°C), `potencia` (W) y `hard` (fallos duros/s).
+///
+/// Sólo cambia esa columna: una inyección de `cpu` no toca los núcleos (máximo y saturados), la CPU de las apps, la
+/// potencia ni la temperatura, así que mide la serie de la CPU total sola (no la atribución ni las señales derivadas,
+/// y la potencia no la acompaña como en un escalón real).
 sealed class Inyeccion {
   const Inyeccion(this.columna, this.inicio, this.duracion);
   final String columna;
@@ -374,6 +378,10 @@ void _anotarDetector(List<TickReplay> detector, DateTime t, Set<String> series, 
 /// Un incidente que abre a más de esto del fin del evento ya no se le atribuye.
 const margenEvento = Duration(minutes: 2);
 
+/// Un episodio abierto más de esto antes del inicio del evento (ya estaba por otra cosa) no lo detecta; el margen cubre
+/// el redondeo de unos ticks.
+const margenApertura = Duration(seconds: 10);
+
 class MetricasEvento {
   const MetricasEvento({
     required this.verdaderos,
@@ -410,12 +418,14 @@ class MetricasEvento {
       'falsas por id $falsasPorId';
 }
 
-/// Compara los incidentes de cada tick con los eventos inyectados (desde [inicio]): un episodio que se solapa con un
-/// evento de su tipo (hasta [margenEvento] después de su fin) es verdadero; demora = primer tick del episodio − inicio
-/// del evento. Sólo cuentan los ticks desde [inicio]; [total] es el tiempo evaluado (para las falsas por día).
+/// Compara los incidentes de cada tick con los eventos inyectados (desde [inicio]): un episodio que abre (su «desde» o
+/// su primer tick, lo que sea antes) desde [margenApertura] antes del inicio de un evento de su tipo hasta
+/// [margenEvento] después de su fin es verdadero; uno que ya estaba abierto antes no. Demora = primer tick del
+/// episodio − inicio del evento. Sólo cuentan los ticks desde [inicio]; [total] es el tiempo evaluado (para las falsas por día).
 MetricasEvento evaluarDeteccion(List<TickReplay> abiertosPorTick, List<Evento> eventosVerdaderos, Duration total, {required DateTime inicio}) {
-  // Episodios: (id, desde) → (tipo, primer tick, último tick).
+  // Episodios: (id, desde) → (tipo, primer tick, último tick); la apertura es la del «desde» si es anterior.
   final episodios = <(String, int), (TipoIncidente, Duration, Duration)>{};
+  final apertura = <(String, int), Duration>{};
   for (final x in abiertosPorTick) {
     if (x.t.isBefore(inicio)) continue;
     final d = x.t.difference(inicio);
@@ -423,6 +433,10 @@ MetricasEvento evaluarDeteccion(List<TickReplay> abiertosPorTick, List<Evento> e
       final k = (i.id, i.desde.millisecondsSinceEpoch);
       final e = episodios[k];
       episodios[k] = e == null ? (i.tipo, d, d) : (e.$1, e.$2, d);
+      if (e == null) {
+        final desde = i.desde.difference(inicio);
+        apertura[k] = desde < d ? desde : d;
+      }
     }
   }
   final detectado = List<Duration?>.filled(eventosVerdaderos.length, null);
@@ -431,10 +445,11 @@ MetricasEvento evaluarDeteccion(List<TickReplay> abiertosPorTick, List<Evento> e
   final lista = <(String, Duration, Duration, bool)>[];
   episodios.forEach((k, e) {
     final (tipo, a, b) = e;
+    final abre = apertura[k]!;
     var es = false;
     for (var j = 0; j < eventosVerdaderos.length; j++) {
       final (ini, dur, t) = eventosVerdaderos[j];
-      if (t != tipo || b < ini || a > ini + dur + margenEvento) continue;
+      if (t != tipo || b < ini || abre < ini - margenApertura || a > ini + dur + margenEvento) continue;
       es = true;
       final demora = a - ini;
       if (detectado[j] == null || demora < detectado[j]!) detectado[j] = demora;

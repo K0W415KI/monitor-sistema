@@ -16,6 +16,7 @@ import '../reglas.dart';
 import '../textos.dart';
 import '../historial/apps_guardadas.dart';
 import 'autoevaluacion.dart';
+import 'costo_tick.dart';
 import 'culpables.dart';
 import 'deteccion.dart';
 import 'lineas_base.dart';
@@ -153,6 +154,9 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
   /// Duración del último [actualizar].
   Duration get ultimoTick => _ultimoTick;
 
+  /// Duración de cada [actualizar] (los últimos 256), para el diagnóstico MONITOR_PERF=1.
+  final costos = CostosTick();
+
   /// Series cuyo detector estadístico tiene la alarma abierta (para el replay: recall del detector solo).
   Set<String> get seriesAbiertas => {for (final d in _detectores) if (d.abierta) d.serie};
 
@@ -210,6 +214,7 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
       return _procesar(m);
     } finally {
       _ultimoTick = sw.elapsed;
+      costos.anotar(_ultimoTick);
     }
   }
 
@@ -306,7 +311,8 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
     // El análisis leído se aplica en un tick que depende sólo de la hora de las muestras.
     final analisis = f?.tomar(t) ?? const AnalisisHorario();
     final version = f?.version ?? 0;
-    final recientes = _recientes.lista;
+    // La lista de recientes se arma sólo en los ticks que proyectan (cada 10 s), no en todos.
+    late final recientes = _recientes.lista;
     if (vencido(_tProyeccion, U.proyeccionCada) || version != _versionAnalisis) {
       final versionAnterior = _versionAnalisis;
       _tProyeccion = _tTermica = t;
@@ -594,8 +600,8 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
   }
 
   /// Olvida todo lo aprendido y vuelve a «aprendiendo» (Ajustes → Borrar historial): líneas base, detectores, cierres y
-  /// avisos recientes, y la autoevaluación ([olvidarEvaluacion]: una en curso no se aplica ni se escribe). De inmediato
-  /// en memoria; el futuro termina cuando se quitó también lo guardado (espera a que termine un guardado o una escritura
+  /// avisos recientes, ACI (escalas, bandas pendientes y la marca de emisión del disco) y la autoevaluación
+  /// ([olvidarEvaluacion]: una en curso no se aplica ni se escribe). De inmediato en memoria; el futuro termina cuando se quitó también lo guardado (espera a que termine un guardado o una escritura
   /// de evaluacion.json en curso, para que no reaparezcan) y no lanza.
   Future<void> reiniciar() {
     final escribiendo = olvidarEvaluacion();
@@ -614,6 +620,10 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
     _cierres.clear();
     _avisosHora.clear();
     _enAumento = const {};
+    // Calibración de las bandas: sin esto, el próximo guardado volvería a escribir en motor.json lo de antes de borrar.
+    aci.clear();
+    _pendientesAci.clear();
+    _tBandasDisco = null;
     final d = datos;
     final espera = _guardando;
     return () async {
