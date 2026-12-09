@@ -4,6 +4,7 @@
 import 'dart:math' as math;
 
 import 'estadistica.dart';
+import 'umbrales.dart';
 
 /// Suavizado exponencial (A,Ad,N): nivel y tendencia amortiguada por φ (Gardner y McKenzie, 1985). O(1) por dato.
 class EtsAmortiguado {
@@ -77,6 +78,13 @@ class Aci {
     _alfa += gamma * ((1 - objetivo) - (err ? 1 : 0));
     _errores.add(err);
     if (_errores.length > tamBuffer) _errores.removeAt(0);
+  }
+
+  /// Empujón de la autoevaluación nocturna: α se mueve una sola vez hacia la [cobertura] medida, a lo sumo
+  /// U.empujeAciMax (cobertura baja → α baja → banda más ancha). No toca el buffer ni reinicia nada.
+  void empujar(double cobertura) {
+    if (!cobertura.isFinite) return;
+    _alfa = (_alfa + (cobertura - objetivo).clamp(-U.empujeAciMax, U.empujeAciMax)).clamp(0.0, 1.0).toDouble();
   }
 
   Map<String, Object> toJson() => {'a': _alfa, 'e': [for (final e in _errores) e ? 1 : 0]};

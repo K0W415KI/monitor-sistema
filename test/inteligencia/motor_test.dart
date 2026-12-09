@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:monitor_sistema/incidentes.dart';
+import 'package:monitor_sistema/inteligencia/autoevaluacion.dart';
 import 'package:monitor_sistema/inteligencia/lineas_base.dart';
 import 'package:monitor_sistema/inteligencia/motor.dart';
 import 'package:monitor_sistema/inteligencia/senales.dart';
@@ -14,6 +15,9 @@ import 'package:monitor_sistema/simulacion.dart';
 import 'package:monitor_sistema/textos.dart';
 
 import '../ayudas.dart';
+
+/// Sin autoevaluación nocturna (tarea 16): estas pruebas borran su carpeta temporal al terminar.
+Future<Map<String, ResultadoEvaluacion>?> _sinEvaluar(String _, DateTime _, Map<String, double> _) async => null;
 
 const _gb = 1 << 30;
 const _paso = Duration(seconds: 2);
@@ -58,7 +62,7 @@ Future<MotorInteligente> _aprendido() async {
   _ahora = _t0;
   final dir = Directory.systemTemp.createTempSync('motor_copia_');
   File('${_aprendida.path}${Platform.pathSeparator}lineas-base.bin').copySync('${dir.path}${Platform.pathSeparator}lineas-base.bin');
-  final mo = MotorInteligente(datos: dir, reloj: () => _ahora);
+  final mo = MotorInteligente(evaluador: _sinEvaluar, datos: dir, reloj: () => _ahora);
   await mo.cargar();
   expect(mo.aprendiendo, isNull);
   return mo;
@@ -328,13 +332,13 @@ void main() {
     }
     final dir = Directory.systemTemp.createTempSync('motor_guardar_');
     addTearDown(() => dir.deleteSync(recursive: true));
-    final a = MotorInteligente(datos: dir, reloj: () => _ahora);
+    final a = MotorInteligente(evaluador: _sinEvaluar, datos: dir, reloj: () => _ahora);
     await a.cargar(); // sin archivo: aprende de cero
     expect(a.aprendiendo, isNotNull);
     final b = g.motor;
     await b.guardar();
     await b.guardar(); // reescribe sin fallar
-    final c = MotorInteligente(datos: b.datos, reloj: () => _ahora);
+    final c = MotorInteligente(evaluador: _sinEvaluar, datos: b.datos, reloj: () => _ahora);
     await c.cargar();
     expect(c.aprendiendo, isNull);
     expect(c.lineasBase.media('cpu'), b.lineasBase.media('cpu'));
@@ -511,14 +515,14 @@ void main() {
     final dir = Directory.systemTemp.createTempSync('motor_roto_');
     addTearDown(() => dir.deleteSync(recursive: true));
     File('${dir.path}${Platform.pathSeparator}$archivoLineasBase').writeAsBytesSync([2, 1, 2, 3, 4]);
-    final m = MotorInteligente(datos: dir, reloj: () => _ahora);
+    final m = MotorInteligente(evaluador: _sinEvaluar, datos: dir, reloj: () => _ahora);
     await m.cargar();
     expect(m.aprendiendo, isNotNull);
     final a = m.guardar(), b = m.guardar();
     expect(identical(a, b), isTrue);
     await Future.wait([a, b]);
     await m.guardar();
-    final c = MotorInteligente(datos: dir, reloj: () => _ahora);
+    final c = MotorInteligente(evaluador: _sinEvaluar, datos: dir, reloj: () => _ahora);
     await c.cargar();
     expect(c.aprendiendo, isNotNull);
   });
@@ -544,7 +548,7 @@ void main() {
     final dir = Directory.systemTemp.createTempSync('motor_reinicio_');
     addTearDown(() => dir.deleteSync(recursive: true));
     _ahora = _t0;
-    final a = _Guion(MotorInteligente(datos: dir, reloj: () => _ahora));
+    final a = _Guion(MotorInteligente(evaluador: _sinEvaluar, datos: dir, reloj: () => _ahora));
     for (var i = 0; i < 3; i++) {
       a.tick(commit: 0.9, hard: 800);
     }
@@ -554,7 +558,7 @@ void main() {
     final cierre = a.t;
     await a.motor.guardar();
     // Reinicia a los 3 min (fuera de la agrupación, dentro del enfriamiento): la presión vuelve y no avisa.
-    final b = _Guion(MotorInteligente(datos: dir, reloj: () => _ahora), cierre.add(const Duration(minutes: 3)));
+    final b = _Guion(MotorInteligente(evaluador: _sinEvaluar, datos: dir, reloj: () => _ahora), cierre.add(const Duration(minutes: 3)));
     await b.motor.cargar();
     for (var i = 0; i < 10; i++) {
       expect(b.tick(commit: 0.9, hard: 800), isEmpty);
@@ -576,14 +580,14 @@ void main() {
     expect(a.motor.lineasBase.congelada('commit'), isFalse);
     await a.motor.guardar();
     // Reinicio 20 min después (fuera del enfriamiento: el incidente abierto cuenta como cerrado al guardar).
-    final b = _Guion(MotorInteligente(datos: a.motor.datos, reloj: () => _ahora), a.t.add(const Duration(minutes: 20)));
+    final b = _Guion(MotorInteligente(evaluador: _sinEvaluar, datos: a.motor.datos, reloj: () => _ahora), a.t.add(const Duration(minutes: 20)));
     await b.motor.cargar();
     for (var i = 0; i < 300; i++) {
       expect(b.tick(commit: 0.80), isEmpty);
     }
     // Sin el estado del motor (sólo las líneas base), el mismo reinicio sí vuelve a avisar.
     File('${a.motor.datos!.path}${Platform.pathSeparator}$archivoEstadoMotor').deleteSync();
-    final c = _Guion(MotorInteligente(datos: a.motor.datos, reloj: () => _ahora), a.t.add(const Duration(minutes: 20)));
+    final c = _Guion(MotorInteligente(evaluador: _sinEvaluar, datos: a.motor.datos, reloj: () => _ahora), a.t.add(const Duration(minutes: 20)));
     await c.motor.cargar();
     var avisa = false;
     for (var i = 0; i < 300 && !avisa; i++) {
@@ -593,10 +597,10 @@ void main() {
   });
 
   test('si leer falla (isolate o disco), cargar no lanza y aprende de cero', () async {
-    final m = MotorInteligente(datos: _aprendida, reloj: () => _ahora, leer: (_) async => throw const FileSystemException('sin acceso'));
+    final m = MotorInteligente(evaluador: _sinEvaluar, datos: _aprendida, reloj: () => _ahora, leer: (_) async => throw const FileSystemException('sin acceso'));
     await m.cargar();
     expect(m.aprendiendo, isNotNull);
-    final n = MotorInteligente(datos: _aprendida, reloj: () => _ahora, leer: (_) async => Uint8List.fromList([1, 2, 3]));
+    final n = MotorInteligente(evaluador: _sinEvaluar, datos: _aprendida, reloj: () => _ahora, leer: (_) async => Uint8List.fromList([1, 2, 3]));
     await n.cargar(); // líneas base y estado ilegibles
     expect(n.aprendiendo, isNotNull);
   });
@@ -604,7 +608,7 @@ void main() {
   test('guardar nunca lanza (carpeta imposible)', () async {
     final archivo = File('${Directory.systemTemp.createTempSync('motor_noescribe_').path}${Platform.pathSeparator}soy_un_archivo')..writeAsStringSync('x');
     addTearDown(() => archivo.parent.deleteSync(recursive: true));
-    final m = MotorInteligente(datos: Directory(archivo.path), reloj: () => _ahora);
+    final m = MotorInteligente(evaluador: _sinEvaluar, datos: Directory(archivo.path), reloj: () => _ahora);
     await expectLater(m.guardar(), completes);
   });
 }

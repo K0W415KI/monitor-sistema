@@ -14,6 +14,9 @@ import 'package:monitor_sistema/textos.dart';
 
 import '../ayudas.dart';
 
+/// Sin autoevaluación nocturna (tarea 16): estas pruebas borran su carpeta temporal al terminar.
+Future<Map<String, ResultadoEvaluacion>?> _sinEvaluar(String _, DateTime _, Map<String, double> _) async => null;
+
 const _gb = 1 << 30, _mb = 1 << 20;
 final _fin = DateTime(2026, 12, 9, 12);
 
@@ -477,13 +480,13 @@ void main() {
     final an = AnalisisHorario(discos: {'C': _modeloCalibrado(), 'D': _modeloCalibrado(), 'E': _modeloCalibrado()});
     FuenteProyecciones fuente() => FuenteProyecciones(leer: (_, _) async => an);
     final discos = [for (final l in ['C', 'D', 'E']) discoMap(letras: [l], libre: 500 * _gb, total: 1000 * _gb)];
-    var mo = MotorInteligente(datos: dir, fuente: fuente(), reloj: () => _fin);
+    var mo = MotorInteligente(evaluador: _sinEvaluar, datos: dir, fuente: fuente(), reloj: () => _fin);
     await mo.cargar();
     for (var k = 0; k <= 32 * 48; k++) {
       final t = _fin.add(Duration(minutes: 30 * k));
       if (k == 15 * 48) {
         await mo.guardar();
-        mo = MotorInteligente(datos: dir, fuente: fuente(), reloj: () => t);
+        mo = MotorInteligente(evaluador: _sinEvaluar, datos: dir, fuente: fuente(), reloj: () => t);
         await mo.cargar();
       }
       mo.actualizar(Muestra.desde(mapaMuestra(hora: t, discos: discos)));
@@ -498,12 +501,12 @@ void main() {
     addTearDown(() => dir.deleteSync(recursive: true));
     final an = AnalisisHorario(discos: {'C': _modeloCalibrado()});
     final discos = [discoMap(libre: 20 * _gb, total: 1000 * _gb)];
-    var mo = MotorInteligente(datos: dir, fuente: FuenteProyecciones(leer: (_, _) async => an), reloj: () => _fin);
+    var mo = MotorInteligente(evaluador: _sinEvaluar, datos: dir, fuente: FuenteProyecciones(leer: (_, _) async => an), reloj: () => _fin);
     await mo.cargar();
     mo.actualizar(Muestra.desde(mapaMuestra(hora: _fin, discos: discos)));
     await mo.guardar();
     final t = _fin.add(const Duration(days: 3));
-    mo = MotorInteligente(datos: dir, fuente: FuenteProyecciones(leer: (_, _) async => an), reloj: () => t);
+    mo = MotorInteligente(evaluador: _sinEvaluar, datos: dir, fuente: FuenteProyecciones(leer: (_, _) async => an), reloj: () => t);
     await mo.cargar();
     mo.actualizar(Muestra.desde(mapaMuestra(hora: t, discos: discos)));
     expect(mo.aci['espacio:C@1'], isNull); // venció hace 2 días: no se puntúa
@@ -515,13 +518,13 @@ void main() {
     addTearDown(() => dir.deleteSync(recursive: true));
     final an = AnalisisHorario(discos: {'C': _modeloCalibrado()});
     final discos = [discoMap(libre: 20 * _gb, total: 1000 * _gb)];
-    var mo = MotorInteligente(datos: dir, fuente: FuenteProyecciones(leer: (_, _) async => an), reloj: () => _fin);
+    var mo = MotorInteligente(evaluador: _sinEvaluar, datos: dir, fuente: FuenteProyecciones(leer: (_, _) async => an), reloj: () => _fin);
     await mo.cargar();
     mo.actualizar(Muestra.desde(mapaMuestra(hora: _fin, discos: discos)));
     expect(mo.pendientesAci('espacio:C@7'), 1);
     await mo.guardar();
     final t = _fin.add(const Duration(minutes: 10));
-    mo = MotorInteligente(datos: dir, fuente: FuenteProyecciones(leer: (_, _) async => an), reloj: () => t);
+    mo = MotorInteligente(evaluador: _sinEvaluar, datos: dir, fuente: FuenteProyecciones(leer: (_, _) async => an), reloj: () => t);
     await mo.cargar();
     mo.actualizar(Muestra.desde(mapaMuestra(hora: t, discos: discos)));
     expect(mo.pendientesAci('espacio:C@7'), 1);
@@ -543,7 +546,7 @@ void main() {
       llamadas.add(ahora);
       return lista.future;
     });
-    final mo = MotorInteligente(datos: dir, fuente: f, reloj: () => _fin);
+    final mo = MotorInteligente(evaluador: _sinEvaluar, datos: dir, fuente: f, reloj: () => _fin);
     Muestra m(int min) => Muestra.desde(mapaMuestra(hora: _fin.add(Duration(minutes: min)), discos: [discoMap(libre: 20 * _gb, total: 1000 * _gb)]));
     mo.actualizar(m(0));
     mo.actualizar(m(61)); // la primera lectura sigue en curso: no se pide otra

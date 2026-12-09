@@ -282,4 +282,32 @@ abstract final class U {
 
   /// Con una lectura horaria todavía en curso, cuándo se vuelve a intentar (tiempo de las muestras).
   static const reintentoRecarga = Duration(minutes: 1);
+
+  // Autoevaluación nocturna (tarea 1.16, 07 §6).
+
+  /// Una proyección con MASE >= esto no le gana a «todo sigue igual» y no se muestra (07 §6).
+  static const maseMaxProyeccion = 1.0;
+
+  /// Cobertura aceptada de la banda p10–p90 (meta 80 %, 07 §6); fuera de este rango se empuja ACI.
+  static const coberturaMin = 0.75;
+  static const coberturaMax = 0.85;
+
+  /// Paso máximo de α de ACI que da una evaluación nocturna (un solo empujón acotado, no un reinicio) [propuesta].
+  static const empujeAciMax = 0.05;
+
+  /// La evaluación corre después de esta hora del día y con más de [entreEvaluaciones] desde la anterior (o nunca).
+  static const horaEvaluacion = 3;
+  static const entreEvaluaciones = Duration(hours: 20);
+
+  /// Una última evaluación más en el futuro que esto (el reloj volvió atrás) cuenta como nunca [propuesta].
+  static const relojAdelantadoMax = Duration(hours: 1);
+
+  /// Orígenes del backtest de origen móvil de la evaluación (uno por bloque: día o semana).
+  static const origenesEvaluacion = 7;
+
+  /// Bloques de entrenamiento mínimos antes del primer origen (Theil–Sen y la escala del MASE) [propuesta].
+  static const entrenamientoMinEvaluacion = 5;
+
+  /// Errores propios mínimos para la banda del pronosticador de la evaluación; con menos, intervalo de Sen [propuesta].
+  static const erroresMinBandaEvaluacion = 5;
 }

@@ -79,14 +79,23 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
   /// [leer] lee un archivo de la carpeta de datos (null si no existe); por omisión, en otro isolate.
   /// [fuente]: análisis de las series horarias para las proyecciones; por omisión, uno que lee [datos] (sin [datos],
   /// sólo se proyecta con las muestras recientes).
+  /// [evaluador]: autoevaluación nocturna (ruta de [datos], hora de la muestra, escalas de ACI); por omisión,
+  /// [evaluarCarpeta] en otro isolate. Null o un error: se conserva la evaluación anterior.
   MotorInteligente(
-      {ReglasDePiso? piso, this.datos, this.reloj = DateTime.now, Future<Uint8List?> Function(String ruta)? leer, FuenteProyecciones? fuente})
+      {ReglasDePiso? piso,
+      this.datos,
+      this.reloj = DateTime.now,
+      Future<Uint8List?> Function(String ruta)? leer,
+      FuenteProyecciones? fuente,
+      Evaluador? evaluador})
       : piso = piso ?? ReglasDePiso(),
         _leer = leer ?? _leerAparte,
         _lb = LineasBase(reloj: reloj),
-        _fuente = fuente ?? (datos == null ? null : FuenteProyecciones());
+        _fuente = fuente ?? (datos == null ? null : FuenteProyecciones()),
+        _evaluador = evaluador ?? _evaluarAparte;
 
   final Future<Uint8List?> Function(String ruta) _leer;
+  final Evaluador _evaluador;
 
   final ReglasDePiso piso;
 
@@ -145,6 +154,12 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
 
   /// Autoevaluación por id de proyección (tarea 16): con MASE >= 1 la proyección no se muestra.
   Map<String, ResultadoEvaluacion> evaluaciones = const {};
+
+  /// Hora (de las muestras) de la última autoevaluación, la que está en curso y la lista para aplicar (con la hora para
+  /// la que se pidió: se aplica en el primer tick con hora >= esa + U.aplicarAnalisisTras, así el replay es determinista).
+  DateTime? _ultimaEvaluacion;
+  Future<void>? _evaluando;
+  (Map<String, ResultadoEvaluacion>, DateTime)? _evaluacionLista;
 
   /// ACI por clave de banda (`commit`, `espacio:<letra>@<días>`), entre llamadas: cada banda emitida se verifica
   /// cuando vence su horizonte (la tarea 16 puede ajustarlos).
@@ -240,6 +255,7 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
     _lb.agregar(m, s, corte: corte);
     _enAumento = aprendido ? _apps(m, s) : const {};
     _recientes.agregar(m);
+    _autoevaluar(t);
     _proyectar(t);
     _crudos = _conProyecciones(_juntar(fuentes));
     return _mezclar(dePiso, _crudos, t);
@@ -280,7 +296,7 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
     } else if (vencido(_tTermica, U.termicaCada)) {
       _tTermica = t;
       final ev = evaluaciones;
-      final fr = proyeccionFreno(recientes, analisis, mostrar: (id) => !((ev[id]?.mase ?? 0) >= 1));
+      final fr = proyeccionFreno(recientes, analisis, mostrar: (id) => !(ev[id]?.oculta ?? false));
       _proyecciones = [for (final p in _proyecciones) if (p.id != 'freno') p, ?fr];
     } else {
       return;
@@ -321,8 +337,50 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
     }
   }
 
-  /// Espera la lectura horaria en curso (para el replay: así el análisis queda listo antes del tick en que se aplica).
-  Future<void> esperarAnalisis() => _fuente?.esperarAnalisis() ?? Future.value();
+  /// Espera la lectura horaria y la autoevaluación en curso (para el replay: así quedan listas antes del tick en que se
+  /// aplican).
+  Future<void> esperarAnalisis() async {
+    await _fuente?.esperarAnalisis();
+    await _evaluando;
+  }
+
+  /// Aplica la autoevaluación lista si ya toca y lanza otra si corresponde (después de las 03:00, más de 20 h desde la
+  /// anterior y ninguna en curso). Corre en otro isolate y no se espera.
+  void _autoevaluar(DateTime t) {
+    final lista = _evaluacionLista;
+    if (lista != null && !t.isBefore(lista.$2.add(U.aplicarAnalisisTras))) {
+      _evaluacionLista = null;
+      _aplicarEvaluacion(lista.$1);
+      _tProyeccion = null; // se recalculan las proyecciones en este tick
+    }
+    final d = datos;
+    if (d == null || _evaluando != null || _evaluacionLista != null || !debeEvaluar(_ultimaEvaluacion, t)) return;
+    _ultimaEvaluacion = t;
+    final escalas = {for (final e in aci.entries) e.key: e.value.escala};
+    _evaluando = () async {
+      try {
+        final r = await _evaluador(d.path, t, escalas);
+        if (r != null) _evaluacionLista = (r, t);
+      } catch (e) {
+        dev.log('No se pudo hacer la autoevaluación: $e', name: 'motor');
+      } finally {
+        _evaluando = null;
+      }
+    }();
+  }
+
+  /// Oculta lo que la evaluación dice (MASE >= 1) y, con cobertura fuera de U.coberturaMin–U.coberturaMax, da un
+  /// empujón acotado a los ACI de esa proyección (`<id>` y `<id>@<días>`).
+  void _aplicarEvaluacion(Map<String, ResultadoEvaluacion> r) {
+    evaluaciones = Map.unmodifiable(r);
+    r.forEach((id, e) {
+      final c = e.cobertura;
+      if (!e.suficiente || !c.isFinite || (c >= U.coberturaMin && c <= U.coberturaMax)) return;
+      aci.forEach((clave, a) {
+        if (clave == id || clave.startsWith('$id@')) a.empujar(c);
+      });
+    });
+  }
 
   /// Los incidentes de las proyecciones se suman a los del motor; con el mismo id gana el del motor (nunca es de menos
   /// nivel: las proyecciones sólo abren advertencias).
@@ -475,6 +533,17 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
       _recargada = true;
     }
     try {
+      // Autoevaluación anterior: roto o ilegible → se ignora y se vuelve a evaluar.
+      final bytes = await _leer('${d.path}$sep$archivoAutoevaluacion');
+      final ev = bytes == null ? null : leerEvaluacion(bytes);
+      if (ev != null) {
+        _ultimaEvaluacion = ev.$1;
+        evaluaciones = Map.unmodifiable(ev.$2);
+      }
+    } catch (e) {
+      dev.log('No se pudo leer la autoevaluación: $e', name: 'motor');
+    }
+    try {
       final bytes = await _leer('${d.path}$sep$archivoEstadoMotor');
       if (bytes != null) _cargarEstado(jsonDecode(utf8.decode(bytes)));
     } catch (e) {
@@ -556,7 +625,13 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
   }
 }
 
+/// Autoevaluación nocturna: (carpeta de datos, hora de la muestra, escalas de ACI) → resultados por id (null: nada).
+typedef Evaluador = Future<Map<String, ResultadoEvaluacion>?> Function(String ruta, DateTime ahora, Map<String, double> escalas);
+
 // Funciones de nivel superior: el cierre que viaja al isolate captura sólo sus argumentos.
+Future<Map<String, ResultadoEvaluacion>?> _evaluarAparte(String ruta, DateTime ahora, Map<String, double> escalas) =>
+    Isolate.run(() => evaluarCarpeta(ruta, ahora: ahora, escalas: escalas));
+
 Future<Uint8List?> _leerAparte(String ruta) => Isolate.run(() => _leer(ruta));
 
 Uint8List? _leer(String ruta) {

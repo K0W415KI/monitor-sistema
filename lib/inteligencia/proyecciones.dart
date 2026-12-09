@@ -348,6 +348,9 @@ class AnalisisHorario {
   );
 }
 
+/// Valores de [pts] agrupados en bloques de [bloque] (media, o mediana de las medias), para la autoevaluación.
+List<double> bloquesDe(List<PuntoHistorico> pts, Duration bloque, {bool usarMediana = false}) => _bloques(pts, bloque, usarMediana: usarMediana).$2;
+
 double _span(List<PuntoHistorico> pts) {
   final v = [for (final p in pts) if (!p.hueco) p.t];
   return v.length < 2 ? 0 : v.last.difference(v.first).inMilliseconds / _msDia;
@@ -542,11 +545,12 @@ class DatosProyeccion {
 
 double _escala(Map<String, double> e, String k) => math.max(e[k] ?? 1, Aci.escalaMin);
 
-/// Proyecciones del modelo del spec §8. [eval]: autoevaluación por id; con MASE ≥ 1 la proyección no se muestra.
+/// Proyecciones del modelo del spec §8. [eval]: autoevaluación por id; con MASE ≥ U.maseMaxProyeccion la proyección no
+/// se muestra (con «sin datos suficientes», sí).
 List<Proyeccion> proyectar(DatosProyeccion d, Map<String, ResultadoEvaluacion> eval) {
   final a = d.analisis ?? analizar(d.horarias);
   final rec = _entradas(d.recientes);
-  bool mostrar(String id) => !((eval[id]?.mase ?? 0) >= 1);
+  bool mostrar(String id) => !(eval[id]?.oculta ?? false);
   final ult = rec.isEmpty ? null : rec.last;
   return [
     if (ult != null) ..._discos(a, ult, d.escalas, mostrar),
