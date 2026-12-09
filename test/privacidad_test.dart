@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:monitor_sistema/historial/almacen.dart';
+import 'package:monitor_sistema/historial/codec.dart';
 import 'package:monitor_sistema/historial/segmentos.dart';
 import 'package:monitor_sistema/sensores/apps.dart' show claveApp;
 
@@ -46,20 +47,31 @@ void main() {
     }
     a.cerrar();
     var diccionarios = 0;
-    for (final f in dir.listSync(recursive: true).whereType<File>()) {
-      final bytes = f.readAsBytesSync();
-      for (final s in [titulo, comando, 'jonatan', 'secreto', r'C:\Users']) {
-        expect(String.fromCharCodes(bytes).contains(s), isFalse, reason: '${f.path} contiene «$s»');
-      }
-      if (!f.path.endsWith('.seg') || !f.path.contains('crudo')) continue;
+    final cadenas = <String>[]; // todo texto que sale de decodificar los registros
+    for (final f in dir.listSync(recursive: true).whereType<File>().where((f) => f.path.endsWith('.seg'))) {
       for (final (tipo, pl) in leerSegmento(f)) {
-        if (tipo != TipoRegistro.diccionario) continue;
-        diccionarios++;
-        final (id, k, nombre) = decodificarDiccionario(pl);
-        expect(id, isA<int>());
-        expect(k, clave);
-        expect(k.contains(r'\'), isFalse);
-        expect(nombre, 'Chrome.exe');
+        switch (tipo) {
+          case TipoRegistro.diccionario:
+            diccionarios++;
+            final (id, k, nombre) = decodificarDiccionario(pl);
+            expect(id, isA<int>());
+            expect(k, clave);
+            expect(k.contains(r'\'), isFalse);
+            expect(nombre, 'Chrome.exe');
+            cadenas.addAll([k, nombre]);
+          case TipoRegistro.crudo:
+            cadenas.addAll(decodificarBloque(pl).columnas.map((c) => c.nombre));
+          case TipoRegistro.rollup:
+            cadenas.addAll(decodificarRollup(pl).$3.keys);
+          default:
+            break;
+        }
+      }
+    }
+    expect(cadenas, isNotEmpty);
+    for (final c in cadenas) {
+      for (final s in [titulo, comando, 'jonatan', 'secreto', r'C:\Users', 'Banco']) {
+        expect(c.contains(s), isFalse, reason: 'una cadena grabada contiene «$s»: $c');
       }
     }
     expect(diccionarios, 1);

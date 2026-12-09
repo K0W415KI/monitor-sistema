@@ -296,6 +296,7 @@ void main() {
     testWidgets('«Abrir carpeta» abre la del historial y «Exportar historial» muestra dónde quedó', (t) async {
       final carpetas = <String>[];
       final c = ctl([], carpetas: carpetas);
+      addTearDown(c.dispose);
       await _superficie(t);
       await t.pumpWidget(_pantalla(ValueNotifier(TemaElegido.sistema), AlmacenMemoria(), AlmacenMemoria(), privacidad: c));
       expect(find.textContaining('MonitorDelSistema'), findsOneWidget);
@@ -309,11 +310,12 @@ void main() {
     for (final (tam, modo) in [
       (const Size(720, 448), ModoMarco.compacto),
       (const Size(926, 648), ModoMarco.normal),
-      (const Size(800, 520), ModoMarco.compacto)
+      (const Size(880, 568), ModoMarco.iconos) // ventana de 960x640: el área real del contenido
     ]) {
       for (final conMensaje in [false, true]) {
         testWidgets('cabe sin scroll ni recortes en ${tam.width.toInt()}x${tam.height.toInt()}${conMensaje ? ' (con resultado)' : ''}', (t) async {
           final c = ctl([]);
+          addTearDown(c.dispose);
           if (conMensaje) {
             c.borrar();
             c.recibirEvento({'evento': 'historialBorrado', 'ok': false});

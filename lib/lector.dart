@@ -509,18 +509,23 @@ class Guardador {
       return false;
     } finally {
       _almacen = null;
-      _sinAlmacen = false; // el próximo tick reabre
+      _sinAlmacen = _salio; // el próximo tick reabre, salvo que la app esté saliendo
       _ticks = 0;
       _pausado = false;
     }
   }
 
   void cerrar() {
-    if (_almacen == null) return;
-    _seguro('cerrar', (a) => a.cerrar());
+    final a = _almacen;
     _almacen = null;
     _salio = true;
-    _sinAlmacen = true; // tras cerrar ya no se escribe (la app está saliendo)
+    _sinAlmacen = true; // tras cerrar ya no se escribe (la app está saliendo), aunque haya un borrado en curso
+    if (a == null) return;
+    try {
+      a.cerrar();
+    } catch (e) {
+      if (_fallidas.add('cerrar')) _anotar('cerrar', e);
+    }
   }
 }
 

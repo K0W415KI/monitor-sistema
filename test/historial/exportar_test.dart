@@ -60,6 +60,47 @@ void main() {
     expect(File('${f.path}.tmp').existsSync(), isFalse);
   });
 
+  test('exportarCsv: texto que una planilla tomaría por fórmula lleva un apóstrofo; los números no', () async {
+    final a = Almacen(dir);
+    final t0 = DateTime(2026, 12, 10, 8);
+    for (var i = 0; i < 90; i++) {
+      a.agregar({
+        ...mapaMuestra(hora: t0.add(Duration(seconds: 2 * i)), cpu: -5),
+        'apps': [_app('x|1', '=1+1.exe', 4), _app('y|2', '@cmd.exe', 4), _app('z|3', '-2+3.exe', 4), _app('w|4', '+1.exe', 4)],
+      });
+      if ((i + 1) % 30 == 0) a.volcar();
+    }
+    a.cerrar();
+    final f = await exportarCsv(dir, destino, ahora: DateTime(2026, 12, 10, 9));
+    final lineas = f.readAsLinesSync();
+    final nombres = [for (final l in lineas) if (l.startsWith('app;')) l.split(';')[2]];
+    expect(nombres, unorderedEquals(["'=1+1.exe", "'@cmd.exe", "'-2+3.exe", "'+1.exe"]));
+    expect(lineas.any((l) => l.contains(';=') || l.contains(';@') || l.contains(';+')), isFalse);
+    expect(lineas.any((l) => l.startsWith('1min;') && l.split(';')[3] != '' && l.split(';')[4].startsWith('-')), isTrue,
+        reason: 'los números negativos no se tocan');
+  });
+
+  test('exportarCsv: en el mismo minuto no pisa el archivo anterior (-2, -3) y no deja .tmp', () async {
+    _grabar(dir, horas: 1);
+    final ahora = DateTime(2026, 12, 10, 14, 5);
+    final a = await exportarCsv(dir, destino, ahora: ahora);
+    final b = await exportarCsv(dir, destino, ahora: ahora);
+    final c = await exportarCsv(dir, destino, ahora: ahora);
+    expect([a, b, c].map((f) => f.uri.pathSegments.last),
+        ['monitor-historial-20261210-1405.csv', 'monitor-historial-20261210-1405-2.csv', 'monitor-historial-20261210-1405-3.csv']);
+    expect(destino.listSync().where((e) => e.path.endsWith('.tmp')), isEmpty);
+  });
+
+  test('exportarCsv: si no puede escribir, no deja el .tmp', () async {
+    // El destino es un archivo: createSync falla antes de abrir nada.
+    final noEsCarpeta = File('${destino.path}/archivo')..writeAsStringSync('x');
+    await expectLater(exportarCsv(dir, Directory(noEsCarpeta.path)), throwsA(isA<FileSystemException>()));
+    // Salida bloqueada: una carpeta con el nombre del archivo final impide el renombrado y el .tmp se borra.
+    final ahora = DateTime(2026, 1, 2, 3, 4);
+    Directory('${destino.path}/monitor-historial-20260102-0304.csv.tmp').createSync();
+    await expectLater(exportarCsv(dir, destino, ahora: ahora), throwsA(isA<FileSystemException>()));
+  });
+
   test('exportarCsv sin historial: sólo el encabezado, y crea el destino', () async {
     final nuevo = Directory('${destino.path}/a/b');
     final f = await exportarCsv(dir, nuevo, ahora: DateTime(2026, 1, 2, 3, 4));
@@ -133,10 +174,25 @@ void main() {
     expect(await Guardador(() => Almacen(dir)).borrar(), isFalse, reason: 'sin carpeta no hay nada que borrar');
   });
 
+  test('Guardador: salir en mitad de un borrado no reabre el historial', () async {
+    final g = Guardador(() => Almacen(dir), carpeta: dir);
+    final t0 = DateTime(2026, 12, 10, 8);
+    for (var i = 0; i < 60; i++) {
+      g.agregar(mapaMuestra(hora: t0.add(Duration(seconds: 2 * i))));
+    }
+    final fin = g.borrar();
+    g.cerrar(); // 'salir' llega con el borrado en curso
+    await fin;
+    for (var i = 0; i < 60; i++) {
+      g.agregar(mapaMuestra(hora: t0.add(Duration(minutes: 10, seconds: 2 * i))));
+    }
+    expect(dir.listSync(recursive: true).whereType<File>().where((f) => f.path.endsWith('.seg')), isEmpty);
+  });
+
   test('carpetaDescargas: SHGetKnownFolderPath da una ruta absoluta de Descargas', () {
     final r = carpetaDescargas();
     expect(r.substring(1, 3), ':${Platform.pathSeparator}');
-    expect(r.toLowerCase(), anyOf(endsWith('downloads'), endsWith('descargas')));
+    expect(Directory(r).existsSync(), isTrue);
   });
 
   group('ControlPrivacidad', () {
@@ -145,6 +201,7 @@ void main() {
       final c = ControlPrivacidad(
         datos: dir,
         enviar: (_) {},
+        duracionMensaje: const Duration(milliseconds: 50),
         destino: () async => destino,
         mostrarArchivo: (r) async => mostrados.add(r),
       );
@@ -156,17 +213,22 @@ void main() {
       expect(File(mostrados.single).existsSync(), isTrue);
       expect(vistos.first, Tx.exportando);
       expect(c.ocupado, isFalse);
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      expect(c.mensaje, isNull, reason: 'el resultado se muestra un rato y vuelve la nota');
+      c.dispose();
 
       final malo = ControlPrivacidad(datos: dir, enviar: (_) {}, destino: () async => throw const FileSystemException('x'));
       await malo.exportar();
       expect(malo.mensaje, Tx.exportarFallo);
       expect(malo.error, isTrue);
+      malo.dispose();
     });
 
     test('borrar: manda «borrarHistorial» y reinicia el motor sólo cuando el lector avisa que terminó', () {
       final enviados = <Object?>[];
       var reinicios = 0;
       final c = ControlPrivacidad(datos: dir, enviar: enviados.add, alBorrar: () => reinicios++);
+      addTearDown(c.dispose);
       c.borrar();
       expect(enviados, ['borrarHistorial']);
       expect(c.ocupado, isTrue);

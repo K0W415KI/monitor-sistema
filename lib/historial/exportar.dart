@@ -23,11 +23,25 @@ const archivoEvaluacion = 'evaluacion.json';
 
 String _dos(int n) => n.toString().padLeft(2, '0');
 String _numero(double v) => v.isFinite ? v.toStringAsFixed(4).replaceFirst(RegExp(r'\.?0+$'), '') : '';
-String _limpio(String s) => s.replaceAll(RegExp(r'[;\r\n"]'), ' ').trim();
+String _limpio(String s) {
+  final t = s.replaceAll(RegExp(r'[;\r\n"]'), ' ').trim();
+  // Una celda de texto que empieza con = + - @ o tabulación la tomaría una planilla como fórmula: se antepone '.
+  final peligrosa = (t.isNotEmpty && '=+-@\t'.contains(t[0])) || s.startsWith('\r');
+  return peligrosa ? "'$t" : t;
+}
 
 /// `monitor-historial-AAAAMMDD-HHMM.csv`.
 String nombreExportacion(DateTime t) =>
     'monitor-historial-${t.year.toString().padLeft(4, '0')}${_dos(t.month)}${_dos(t.day)}-${_dos(t.hour)}${_dos(t.minute)}.csv';
+
+/// Registros de un segmento; si el archivo desapareció o no se puede leer (la retención lo borró), ninguno.
+List<(int, Uint8List)> _leer(File f) {
+  try {
+    return leerSegmento(f).toList();
+  } on FileSystemException {
+    return const [];
+  }
+}
 
 List<File> _segs(Directory d) => !d.existsSync()
     ? const []
@@ -44,9 +58,14 @@ Future<File> exportarCsv(Directory datos, Directory destino, {DateTime? ahora}) 
 File _exportar(String datos, String destino, DateTime ahora) {
   final sep = Platform.pathSeparator;
   Directory(destino).createSync(recursive: true);
-  final salida = File('$destino$sep${nombreExportacion(ahora)}');
+  final base = nombreExportacion(ahora).replaceFirst(RegExp(r'\.csv$'), '');
+  var salida = File('$destino$sep$base.csv');
+  for (var i = 2; salida.existsSync(); i++) {
+    salida = File('$destino$sep$base-$i.csv');
+  }
   final tmp = File('${salida.path}.tmp');
   final o = tmp.openSync(mode: FileMode.write);
+  var bien = false;
   try {
     final b = StringBuffer('$encabezadoCsv\r\n');
     void vaciar() {
@@ -57,7 +76,7 @@ File _exportar(String datos, String destino, DateTime ahora) {
     String iso(DateTime t) => t.toIso8601String();
     for (final (nivel, nombre) in [('1min', 'minuto'), ('1h', 'hora')]) {
       for (final f in _segs(Directory('$datos$sep$nombre'))) {
-        for (final (tipo, pl) in leerSegmento(f)) {
+        for (final (tipo, pl) in _leer(f)) {
           if (tipo != TipoRegistro.rollup) continue;
           final DateTime inicio;
           final Map<String, Cubeta> cubetas;
@@ -81,7 +100,7 @@ File _exportar(String datos, String destino, DateTime ahora) {
     final primera = <String, int>{};
     for (final f in _segs(Directory('$datos${sep}crudo'))) {
       final nombres = <int, String>{};
-      for (final (tipo, pl) in leerSegmento(f)) {
+      for (final (tipo, pl) in _leer(f)) {
         try {
           if (tipo == TipoRegistro.diccionario) {
             final (id, _, nombre) = decodificarDiccionario(pl);
@@ -112,8 +131,16 @@ File _exportar(String datos, String destino, DateTime ahora) {
     }
     vaciar();
     o.flushSync();
+    bien = true;
   } finally {
     o.closeSync();
+    if (!bien) {
+      try {
+        tmp.deleteSync();
+      } on FileSystemException {
+        // queda el .tmp; no hay más que hacer
+      }
+    }
   }
   tmp.renameSync(salida.path);
   return salida;
@@ -159,6 +186,7 @@ class ControlPrivacidad extends ChangeNotifier {
     Future<File> Function(Directory datos, Directory destino)? exportar,
     Future<void> Function(String ruta)? abrirCarpeta,
     Future<void> Function(String ruta)? mostrarArchivo,
+    this.duracionMensaje = const Duration(seconds: 6),
   })  : _destino = destino ?? _descargas,
         _exportar = exportar ?? ((d, o) => exportarCsv(d, o)),
         _abrirCarpeta = abrirCarpeta ?? _abrirCarpetaReal,
@@ -167,6 +195,10 @@ class ControlPrivacidad extends ChangeNotifier {
   final Directory datos;
   final void Function(Object?) _enviar;
   final void Function()? alBorrar;
+
+  /// Cuánto se muestra el resultado de una acción antes de volver a la nota de privacidad.
+  final Duration duracionMensaje;
+  Timer? _vence;
   final Future<Directory> Function() _destino;
   final Future<File> Function(Directory, Directory) _exportar;
   final Future<void> Function(String) _abrirCarpeta, _mostrarArchivo;
@@ -185,6 +217,23 @@ class ControlPrivacidad extends ChangeNotifier {
 
   String get ruta => datos.path;
 
+  void _resultado(String texto, {required bool fallo}) {
+    _mensaje = texto;
+    _error = fallo;
+    _vence?.cancel();
+    _vence = Timer(duracionMensaje, () {
+      _mensaje = null;
+      _error = false;
+      notifyListeners();
+    });
+  }
+
+  @override
+  void dispose() {
+    _vence?.cancel();
+    super.dispose();
+  }
+
   void abrirCarpeta() {
     _abrirCarpeta(datos.path).catchError((Object e) => dev.log('no se pudo abrir la carpeta: $e', name: 'privacidad'));
   }
@@ -192,17 +241,17 @@ class ControlPrivacidad extends ChangeNotifier {
   Future<void> exportar() async {
     if (ocupado) return;
     _exportando = true;
+    _vence?.cancel();
     _mensaje = Tx.exportando;
     _error = false;
     notifyListeners();
     try {
       final f = await _exportar(datos, await _destino());
-      _mensaje = Tx.exportadoEn(f.path);
+      _resultado(Tx.exportadoEn(f.path), fallo: false);
       unawaited(_mostrarArchivo(f.path).catchError((Object e) => dev.log('no se pudo abrir el Explorador: $e', name: 'privacidad')));
     } catch (e) {
       dev.log('falló la exportación: $e', name: 'privacidad');
-      _mensaje = Tx.exportarFallo;
-      _error = true;
+      _resultado(Tx.exportarFallo, fallo: true);
     }
     _exportando = false;
     notifyListeners();
@@ -212,6 +261,7 @@ class ControlPrivacidad extends ChangeNotifier {
   void borrar() {
     if (ocupado) return;
     _borrando = true;
+    _vence?.cancel();
     _mensaje = Tx.borrando;
     _error = false;
     _enviar('borrarHistorial');
@@ -224,8 +274,7 @@ class ControlPrivacidad extends ChangeNotifier {
     _borrando = false;
     final ok = m['ok'] != false;
     if (ok) alBorrar?.call();
-    _error = !ok;
-    _mensaje = ok ? Tx.historialBorrado : Tx.borrarFallo;
+    _resultado(ok ? Tx.historialBorrado : Tx.borrarFallo, fallo: !ok);
     notifyListeners();
     return true;
   }

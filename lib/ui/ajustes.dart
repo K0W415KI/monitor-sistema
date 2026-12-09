@@ -89,7 +89,10 @@ class _AjustesEstado extends State<AjustesPantalla> {
   @override
   Widget build(BuildContext context) {
     final p = context.p;
-    final compacto = ModoMarco.de(context) == ModoMarco.compacto;
+    final modo = ModoMarco.de(context);
+    // En modo íconos (contenido de 880x568) las descripciones de cada ajuste no entran junto a la tarjeta Privacidad: con
+    // ella se usa la presentación compacta, que sí cabe.
+    final compacto = modo == ModoMarco.compacto || (modo == ModoMarco.iconos && widget.privacidad != null);
     // Con la tarjeta Privacidad hay una más: en cualquier modo, relleno bajo para que quepan sin scroll.
     final apretado = compacto || widget.privacidad != null;
     final pad = _relleno(apretado);
