@@ -115,3 +115,14 @@ nombra culpables con explicación y confianza, y muestra proyecciones con rango;
 | 4.8 | Perfiles de comportamiento por app con clustering diario. | [09](investigacion/09-ranking-atribucion-aprendizaje.md) |
 | 4.9 | Half-Space Trees / Spectral Residual sobre las series del sistema; Matrix Profile offline. | [06](investigacion/06-estadistica-streaming.md) |
 | 4.10 | **Driver propio para los grados del procesador** (WDM en C, un IOCTL de sólo lectura). Descartado por ahora por el costo de la firma (EV + Partner Center); revisar si aparece una vía de firma gratuita para proyectos de código abierto. | [11](investigacion/11-sin-hwinfo.md) |
+
+## Pendientes menores para la 2.0.x
+
+Encontrados en la revisión final de la 2.0. Ninguno pierde datos ni da un aviso engañoso en el uso normal.
+
+| # | Qué | Dónde |
+|---|---|---|
+| 5.1 | Si el proveedor de datos falla en un tick, los incidentes del motor se vuelven a avisar en el siguiente. | `lib/estado.dart` |
+| 5.2 | Al recuperar el historial, las horas no descartan archivos con fecha futura (la lectura normal sí). | `lib/historial/almacen.dart` |
+| 5.3 | El relanzamiento del lector cuando muere su isolate no tiene tope ni espera creciente. | `lib/lector.dart` |
+| 5.4 | `tarjeta_temperatura_test` depende de una fuente de `C:\Windows\Fonts`. | `test/ui/` |
