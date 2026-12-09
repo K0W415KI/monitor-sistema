@@ -164,4 +164,64 @@ abstract final class U {
 
   /// Más que esto entre dos muestras es un hueco (suspensión, app cerrada).
   static const huecoHistorial = Duration(seconds: 10);
+
+  /// Proyecciones (investigación 07). Saltos del uso de disco que cortan el segmento: más de k·MAD de las diferencias
+  /// horarias (un juego de 80 GB es un escalón, no una tendencia), con un piso en GB para series muy lisas [propuesta].
+  static const saltoMad = 5.0;
+  static const pisoSaltoGB = 1.0;
+
+  /// Días de historia sin los que se muestra «sin tendencia» (07, Riesgos: pocos datos).
+  static const diasMinimos = 3.0;
+
+  /// Mann–Kendall: p para dar fecha de disco y para confirmar una fuga (07 §3 y §5).
+  static const pTendenciaDisco = 0.05;
+  static const pTendenciaFuga = 0.01;
+
+  /// Una proyección de espacio o de fuga abre un incidente (advertencia) si su p10 cae dentro de estos días (spec §8).
+  static const p10Incidente = 3.0;
+
+  /// Días máximos que se muestran en una proyección (más allá, el valor se recorta) [propuesta].
+  static const diasMaxProyeccion = 365.0;
+
+  /// Confianza de una proyección de disco: alta con p menor que esto y al menos [diasConfianzaAlta] de historia; media
+  /// con p < pTendenciaFuga [propuesta].
+  static const pConfianzaAlta = 0.001;
+  static const diasConfianzaAlta = 7.0;
+
+  /// Commit: minutos de historia (ETS sobre el commit por minuto), mínimo para proyectar y horizonte del aviso (07 §3).
+  static const minutosCommit = 30;
+  static const minutosMinCommit = 10;
+  static const horizonteCommitMin = 30;
+
+  /// Fugas (07 §5, esquema RESIN): ventana del prefiltro barato (min), R² mínimo, puntos de 1 min del test caro y ritmo
+  /// mínimo para mostrarla (MB/h) [propuesta].
+  static const ventanaFugaMin = 30;
+  static const fugaR2 = 0.8;
+  static const puntosMinFuga = 30;
+  static const puntosMaxFuga = 120;
+  static const fugaMinMBHora = 10.0;
+
+  /// Térmica (07 §4): muestras de 2 s con las que se ajusta el modelo RC, mínimo de pares y horizonte de la predicción.
+  static const ventanaTermica = 150;
+  static const paresMinTermica = 30;
+  static const horizonteTermico = Duration(seconds: 60);
+
+  /// Freno: ventana de la frecuencia de episodios.
+  static const ventanaFrenos = Duration(hours: 24);
+
+  /// Batería (07 §3): EWMA doble de la descarga (rápida para la interfaz, lenta para estimar), semanas mínimas para el
+  /// desgaste y descarga mínima (W) para mostrar la autonomía [propuesta].
+  static const tauBateriaRapida = Duration(minutes: 2);
+  static const tauBateriaLenta = Duration(minutes: 30);
+  static const semanasMinBateria = 3;
+  static const descargaMinW = 0.5;
+
+  /// SSD: años máximos que se muestran (más allá, «más de N años») [propuesta].
+  static const aniosMaxSsd = 20;
+
+  /// Cada cuánto (tiempo de las muestras) se recalculan las proyecciones y la térmica, y se releen las series horarias
+  /// [propuesta].
+  static const proyeccionCada = Duration(minutes: 5);
+  static const termicaCada = Duration(seconds: 10);
+  static const recargaHorarias = Duration(hours: 1);
 }

@@ -1,6 +1,7 @@
 // Motor de detección (tarea 1.13): reglas de piso como mínimo, presión de memoria y sobrecarga de CPU absolutas, y un
 // detector estadístico (CUSUM + histéresis sobre las líneas base) por serie del sistema cuando ya aprendió lo normal.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as dev;
 import 'dart:io';
@@ -13,8 +14,10 @@ import '../incidentes.dart';
 import '../modelo.dart';
 import '../reglas.dart';
 import '../textos.dart';
+import 'autoevaluacion.dart';
 import 'deteccion.dart';
 import 'lineas_base.dart';
+import 'proyecciones.dart';
 import 'senales.dart';
 import 'umbrales.dart';
 
@@ -73,10 +76,14 @@ Incidente _copia(Incidente i, {Nivel? nivel, DateTime? desde, String? titulo, St
 /// durante «aprendiendo» sólo avisan el piso y las reglas absolutas (presión de memoria, sobrecarga de CPU).
 class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
   /// [leer] lee un archivo de la carpeta de datos (null si no existe); por omisión, en otro isolate.
-  MotorInteligente({ReglasDePiso? piso, this.datos, this.reloj = DateTime.now, Future<Uint8List?> Function(String ruta)? leer})
+  /// [fuente]: análisis de las series horarias para las proyecciones; por omisión, uno que lee [datos] (sin [datos],
+  /// sólo se proyecta con las muestras recientes).
+  MotorInteligente(
+      {ReglasDePiso? piso, this.datos, this.reloj = DateTime.now, Future<Uint8List?> Function(String ruta)? leer, FuenteProyecciones? fuente})
       : piso = piso ?? ReglasDePiso(),
         _leer = leer ?? _leerAparte,
-        _lb = LineasBase(reloj: reloj);
+        _lb = LineasBase(reloj: reloj),
+        _fuente = fuente ?? (datos == null ? null : FuenteProyecciones());
 
   final Future<Uint8List?> Function(String ruta) _leer;
 
@@ -119,8 +126,24 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
   /// Duración del último [actualizar].
   Duration get ultimoTick => _ultimoTick;
 
+  /// Proyecciones (tarea 15): se recalculan cada U.proyeccionCada de tiempo de las muestras (la térmica, cada
+  /// U.termicaCada) y cuando llega un análisis horario nuevo.
+  final FuenteProyecciones? _fuente;
+  final _recientes = MuestrasRecientes();
+  List<Proyeccion> _proyecciones = const [];
+  List<Incidente> _deProyecciones = const [];
+  DateTime? _tProyeccion, _tTermica, _tRecarga;
+  int _versionAnalisis = -1;
+  bool _recargada = false;
+
+  /// Autoevaluación por id de proyección (tarea 16): con MASE >= 1 la proyección no se muestra.
+  Map<String, ResultadoEvaluacion> evaluaciones = const {};
+
+  /// Escala de la banda por id de proyección (Aci.escala, la ajusta la tarea 16).
+  final escalas = <String, double>{};
+
   @override
-  List<Proyeccion> get proyecciones => const [];
+  List<Proyeccion> get proyecciones => _proyecciones;
 
   @override
   (int, int)? get aprendiendo => _lb.aprendiendo;
@@ -202,8 +225,44 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
     }
     _lb.agregar(m, s, corte: corte);
     _enAumento = aprendido ? _apps(m, s) : const {};
-    _crudos = _juntar(fuentes);
+    _recientes.agregar(m);
+    _proyectar(t);
+    _crudos = _conProyecciones(_juntar(fuentes));
     return _mezclar(dePiso, _crudos, t);
+  }
+
+  /// Recalcula las proyecciones si toca (por tiempo de las muestras o por un análisis horario nuevo) y relee las series
+  /// horarias cada U.recargaHorarias, en otro isolate y sin esperar.
+  void _proyectar(DateTime t) {
+    final f = _fuente, d = datos;
+    bool vencido(DateTime? desde, Duration cada) => desde == null || t.isBefore(desde) || t.difference(desde) >= cada;
+    if (f != null && d != null && vencido(_tRecarga, U.recargaHorarias)) {
+      if (!(_tRecarga == null && _recargada)) unawaited(f.recargar(d));
+      _tRecarga = t;
+    }
+    final version = f?.version ?? 0;
+    if (vencido(_tProyeccion, U.proyeccionCada) || version != _versionAnalisis) {
+      _tProyeccion = _tTermica = t;
+      _versionAnalisis = version;
+      _proyecciones = proyectar(
+          DatosProyeccion(recientes: _recientes.lista, analisis: f?.analisis ?? const AnalisisHorario(), escalas: escalas), evaluaciones);
+    } else if (vencido(_tTermica, U.termicaCada)) {
+      _tTermica = t;
+      final ev = evaluaciones;
+      final fr = proyeccionFreno(_recientes.lista, f?.analisis, mostrar: (id) => !((ev[id]?.mase ?? 0) >= 1));
+      _proyecciones = [for (final p in _proyecciones) if (p.id != 'freno') p, ?fr];
+    } else {
+      return;
+    }
+    _deProyecciones = incidentesDe(_proyecciones, t);
+  }
+
+  /// Los incidentes de las proyecciones se suman a los del motor; con el mismo id gana el del motor (nunca es de menos
+  /// nivel: las proyecciones sólo abren advertencias).
+  List<Incidente> _conProyecciones(List<Incidente> crudos) {
+    if (_deProyecciones.isEmpty) return crudos;
+    final ids = {for (final i in crudos) i.id};
+    return [...crudos, for (final i in _deProyecciones) if (!ids.contains(i.id)) i];
   }
 
   _Fuente _estadistica(DetectorSerie d, double? x, Muestra m, double? esperado, DateTime t) {
@@ -340,6 +399,11 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
     }
     for (final det in _detectores) {
       det.restaurada = _lb.congelada(det.serie);
+    }
+    final f = _fuente;
+    if (f != null) {
+      await f.recargar(d);
+      _recargada = true;
     }
     try {
       final bytes = await _leer('${d.path}$sep$archivoEstadoMotor');

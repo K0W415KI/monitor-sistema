@@ -133,6 +133,19 @@ abstract final class Tx {
   static const sinRiesgo = 'sin riesgo';
   static String anios(int n) => '≈ $n años';
   static String bateriaTasa(int pct, int porMes) => '$pct % · −$porMes %/mes';
+  static String enDias(String d) => 'en ≈ $d días';
+  static String vidaSsdDisco(int n) => 'Vida del disco $n al ritmo actual';
+  static String masDeAnios(int n) => 'más de $n años';
+  static String vecesHoy(int n) => n == 1 ? '1 vez en las últimas 24 h' : '$n veces en las últimas 24 h';
+  static String frenoEn(int s) => 'posible en $s s';
+  static String fugaRitmo(int mb) => '+$mb MB/h';
+  static const memoriaComprometidaProy = 'Memoria comprometida';
+  static String limiteEn(String d) => 'llega al límite en ≈ $d';
+  static const memoriaSeAgota = 'La memoria comprometida se agota';
+  static const riesgoFreno = 'Riesgo de freno por temperatura';
+  static String saludPct(int pct) => '$pct %';
+  static const autonomia = 'Autonomía con la batería';
+  static String autonomiaEntre(String a, String b) => 'entre $a y $b';
 
   // Disco
   static const libre = 'Libre';
