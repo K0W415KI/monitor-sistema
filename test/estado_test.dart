@@ -102,6 +102,41 @@ void main() {
     expect(vistos, ['memoria:']);
   });
 
+  test('una sola escalada por incidente aunque el nivel salte crítico ↔ advertencia', () async {
+    final prov = _Alterna();
+    final e = EstadoApp(proveedor: prov);
+    final vistos = <Nivel>[];
+    e.nuevos.listen((i) => vistos.add(i.nivel));
+    for (var i = 0; i < 10; i++) {
+      prov.nivel = i == 0 ? Nivel.advertencia : (i.isEven ? Nivel.advertencia : Nivel.critico);
+      e.recibir(muestra());
+    }
+    await Future<void>.delayed(Duration.zero);
+    expect(vistos, [Nivel.advertencia, Nivel.critico]);
+    // Se cierra y vuelve a abrir: es otro incidente, con su propia escalada.
+    prov.nivel = null;
+    e.recibir(muestra());
+    expect(e.escalado('memoria:'), isFalse);
+    prov.nivel = Nivel.advertencia;
+    e.recibir(muestra());
+    prov.nivel = Nivel.critico;
+    e.recibir(muestra());
+    await Future<void>.delayed(Duration.zero);
+    expect(vistos, [Nivel.advertencia, Nivel.critico, Nivel.advertencia, Nivel.critico]);
+  });
+
+  test('un error del proveedor se registra y siguen las reglas de piso', () {
+    final prov = _Falla();
+    final e = EstadoApp(proveedor: prov);
+    e.recibir(muestra());
+    expect(e.incidentes.map((i) => i.id), ['cpu:']);
+    expect(e.muestra, isNotNull);
+    prov.romper = true;
+    expect(() => e.recibir(muestra()), returnsNormally);
+    expect(e.incidentes.map((i) => i.id), ['cpu:']);
+    expect(e.historial.ram.version, 2);
+  });
+
   test('el incidente seleccionado se borra al cerrarse', () {
     final e = EstadoApp(proveedor: ReglasDePiso());
     for (var i = 0; i < ReglasDePiso.muestrasParaAbrir; i++) {
@@ -148,4 +183,36 @@ class _ConTendencias implements ProveedorIncidentes, TendenciasApps {
   (int, int)? get aprendiendo => null;
   @override
   Set<String> get enAumento => {'Chrome'};
+}
+
+class _Alterna implements ProveedorIncidentes {
+  Nivel? nivel;
+  @override
+  List<Incidente> actualizar(Muestra m) => [
+        if (nivel != null)
+          Incidente(id: 'memoria:', tipo: TipoIncidente.memoria, nivel: nivel!, desde: DateTime(2026), titulo: 'Presión de memoria', dato: ''),
+      ];
+  @override
+  List<Proyeccion> get proyecciones => const [];
+  @override
+  (int, int)? get aprendiendo => null;
+}
+
+/// Proveedor con piso de respaldo que puede fallar después de evaluar el piso.
+class _Falla implements ProveedorIncidentes, ConPisoDeRespaldo {
+  bool romper = false;
+  final _piso = [Incidente(id: 'cpu:', tipo: TipoIncidente.cpu, nivel: Nivel.critico, desde: DateTime(2026), titulo: 'CPU alta', dato: '')];
+  @override
+  List<Incidente> ultimoPiso = const [];
+  @override
+  List<Incidente> actualizar(Muestra m) {
+    ultimoPiso = _piso;
+    if (romper) throw StateError('falla del motor');
+    return _piso;
+  }
+
+  @override
+  List<Proyeccion> get proyecciones => const [];
+  @override
+  (int, int)? get aprendiendo => null;
 }

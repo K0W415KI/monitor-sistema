@@ -110,6 +110,12 @@ abstract interface class ProveedorIncidentes {
   (int, int)? get aprendiendo;
 }
 
+/// Proveedor que evalúa las reglas de piso antes que lo demás: si [ProveedorIncidentes.actualizar] falla, quien llama
+/// sigue con [ultimoPiso] (los incidentes de piso de esa misma muestra).
+abstract interface class ConPisoDeRespaldo {
+  List<Incidente> get ultimoPiso;
+}
+
 /// Apps con consumo en aumento (para «Mayor consumo»). Interfaz aparte: los proveedores que no la implementan no
 /// cambian.
 abstract interface class TendenciasApps {

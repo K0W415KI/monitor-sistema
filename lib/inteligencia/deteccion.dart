@@ -88,8 +88,16 @@ class DetectorSerie {
   final suave = Suavizado()..reiniciar(0);
 
   /// Venía congelada en lo guardado (había una alarma abierta al guardar): sigue congelada hasta ver
-  /// U.duracionMinima de calma o hasta que la alarma vuelva a abrir.
-  bool restaurada = false;
+  /// U.duracionMinima de calma, hasta que la alarma vuelva a abrir o, como mucho, U.congelacionMax de tiempo observado
+  /// (un z estable entre U.zSalir y U.zEntrar, o una serie silenciada, no la deja congelada para siempre).
+  bool get restaurada => _restaurada;
+  set restaurada(bool v) {
+    _restaurada = v;
+    _restauradaPor = Duration.zero;
+  }
+
+  bool _restaurada = false;
+  Duration _restauradaPor = Duration.zero;
 
   /// Alarma abierta que pasó la congelación máxima: la base aprende el nivel nuevo.
   bool adoptando = false;
@@ -120,6 +128,13 @@ class DetectorSerie {
     var zz = z.isFinite ? z.clamp(-U.zTope, U.zTope).toDouble() : 0.0;
     if (!sobrePiso) zz = math.min(zz, 0);
     final zs = suave.agregar(zz, dt);
+    if (_restaurada && dt > Duration.zero) {
+      _restauradaPor += dt;
+      if (_restauradaPor >= U.congelacionMax) {
+        restaurada = false;
+        _calma = null;
+      }
+    }
     if (silenciada && !abierta) {
       // En silencio CUSUM no acumula; al terminar arranca de cero, así abrir vuelve a pedir su confirmación.
       if (zs < U.zSalir) {
@@ -174,8 +189,12 @@ double limiteRamPresion(int ramTotal) =>
 /// disponible < max(5 % RAM, 500 MB)) y fallos duros > 500/s durante 3 muestras; crítico con commit ≥ 95 %; sale con
 /// commit < 80 % y fallos duros bajos durante 5 muestras. Sin dato de commit o disponible, esa condición no cuenta.
 class PresionMemoria {
-  int _altas = 0, _calmas = 0;
+  int _altas = 0, _calmas = 0, _bajoCritico = 0;
   bool _abierta = false;
+
+  /// Crítico «pegajoso»: una vez crítico sigue así hasta ver commit < U.commitCritico − U.margenSalidaCritico durante
+  /// U.muestrasSalidaPresion muestras (un commit que oscila alrededor del 95 % no salta crítico ↔ advertencia).
+  bool _critico = false;
   DateTime? _inicio, _desde;
 
   /// Comienzo de la racha que abrió la presión; null si no hay presión.
@@ -219,14 +238,30 @@ class PresionMemoria {
         _calmas = 0;
       }
     }
-    if (!_abierta) return null;
-    return critico ? Nivel.critico : Nivel.advertencia;
+    if (!_abierta) {
+      _critico = false;
+      _bajoCritico = 0;
+      return null;
+    }
+    if (critico) {
+      _critico = true;
+      _bajoCritico = 0;
+    } else if (_critico) {
+      final bajo = c == null || c < U.commitCritico - U.margenSalidaCritico;
+      _bajoCritico = bajo ? _bajoCritico + 1 : 0;
+      if (_bajoCritico >= U.muestrasSalidaPresion) {
+        _critico = false;
+        _bajoCritico = 0;
+      }
+    }
+    return _critico ? Nivel.critico : Nivel.advertencia;
   }
 
   /// Hueco en las muestras: las rachas pendientes vuelven a cero (no abre ni cierra por el hueco).
   void reiniciar() {
     _altas = 0;
     _calmas = 0;
+    _bajoCritico = 0;
     _inicio = null;
   }
 }

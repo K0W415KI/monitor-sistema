@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:developer' as dev;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -21,7 +22,7 @@ class EstadoApp extends ChangeNotifier {
   final historial = Historial();
   Muestra? _muestra;
   List<Incidente> _incidentes = const [];
-  /// Incidentes abiertos (id → nivel) y los que escalaron a crítico en el episodio abierto.
+  /// Incidentes abiertos (id → nivel) y los que ya escalaron a crítico (una escalada por incidente).
   Map<String, Nivel> _abiertos = {};
   final _escalados = <String>{};
   DateTime? _ultimaLectura;
@@ -64,7 +65,7 @@ class EstadoApp extends ChangeNotifier {
   /// Incidentes nuevos y los que escalaron a crítico (ver [escalado]).
   Stream<Incidente> get nuevos => _nuevos.stream;
 
-  /// El incidente abierto [id] llegó por escalar a crítico (no es nuevo).
+  /// El incidente abierto [id] ya escaló a crítico (no es nuevo); queda así hasta que se cierra.
   bool escalado(String id) => _escalados.contains(id);
 
   set oculto(bool v) {
@@ -116,17 +117,28 @@ class EstadoApp extends ChangeNotifier {
     historial.agregar(m);
     _ultimaLectura = reloj();
     // La detección corre siempre, aunque la ventana esté oculta o en pausa.
-    final lista = List<Incidente>.unmodifiable(proveedor.actualizar(m));
+    // Un error del proveedor no corta las lecturas: se registra y siguen las reglas de piso de esta muestra.
+    List<Incidente> crudos;
+    try {
+      crudos = proveedor.actualizar(m);
+    } catch (e, st) {
+      dev.log('El proveedor de incidentes falló: $e', name: 'estado', error: e, stackTrace: st);
+      crudos = switch (proveedor) {
+        final ConPisoDeRespaldo p => p.ultimoPiso,
+        _ => const [],
+      };
+    }
+    final lista = List<Incidente>.unmodifiable(crudos);
     final antes = _abiertos;
     _abiertos = {for (final i in lista) i.id: i.nivel};
-    _escalados.removeWhere((id) => _abiertos[id] != Nivel.critico);
+    // Un id queda escalado hasta que su incidente se cierra.
+    _escalados.removeWhere((id) => !_abiertos.containsKey(id));
     for (final i in lista) {
       final previo = antes[i.id];
       if (previo == null) {
         _nuevos.add(i);
-      } else if (i.nivel == Nivel.critico && previo != Nivel.critico) {
-        // Escaló a crítico con el mismo id: se vuelve a emitir (una vez por escalada).
-        _escalados.add(i.id);
+      } else if (i.nivel == Nivel.critico && previo != Nivel.critico && _escalados.add(i.id)) {
+        // Escaló a crítico con el mismo id: se vuelve a emitir, una sola vez por incidente.
         _nuevos.add(i);
       }
     }

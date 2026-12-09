@@ -208,14 +208,14 @@ void main() {
     await abrir([crit]); // sigue crítico: no es otra escalada
     expect(ventana.notificados.map((n) => n['cuerpo']), ['82 °C', '92 °C']);
     expect(ventana.notificados.where((n) => n['cuerpo'] == '92 °C'), hasLength(1));
-    // Baja a advertencia y vuelve a escalar: es otra escalada.
+    // Baja a advertencia y vuelve a escalar: una escalada por incidente como máximo (revisión final 2.0.0).
     await abrir([adv]);
     await abrir([crit]);
-    expect(ventana.notificados, hasLength(3));
+    expect(ventana.notificados, hasLength(2));
     // El mismo crítico que cierra y reabre enseguida no vuelve a avisar (lo último avisado de ese tipo fue él, crítico).
     await abrir([]);
     await abrir([crit]);
-    expect(ventana.notificados, hasLength(3));
+    expect(ventana.notificados, hasLength(2));
   });
 
   test('un crítico nuevo no espera los 5 min del tipo tras una advertencia', () async {

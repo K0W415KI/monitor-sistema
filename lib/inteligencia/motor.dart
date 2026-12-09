@@ -80,7 +80,7 @@ Incidente _copia(Incidente i, {Nivel? nivel, DateTime? desde, String? titulo, St
 
 /// Proveedor de incidentes con inteligencia. Las reglas de piso siempre corren y ninguno de sus incidentes se pierde;
 /// durante «aprendiendo» sólo avisan el piso y las reglas absolutas (presión de memoria, sobrecarga de CPU).
-class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
+class MotorInteligente implements ProveedorIncidentes, TendenciasApps, ConPisoDeRespaldo {
   /// [leer] lee un archivo de la carpeta de datos (null si no existe); por omisión, en otro isolate.
   ///
   /// [appsReproducidas]: las apps de cada muestra ya son la vista que guarda el historial (al reprocesar lo grabado);
@@ -201,6 +201,11 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
   @override
   List<Proyeccion> get proyecciones => _proyecciones;
 
+  /// Incidentes de las reglas de piso de la última muestra (se evalúan antes que todo lo demás).
+  @override
+  List<Incidente> get ultimoPiso => _ultimoPiso;
+  List<Incidente> _ultimoPiso = const [];
+
   @override
   (int, int)? get aprendiendo => _lb.aprendiendo;
 
@@ -219,7 +224,7 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
   }
 
   List<Incidente> _procesar(Muestra vivo) {
-    final dePiso = piso.actualizar(vivo);
+    final dePiso = _ultimoPiso = piso.actualizar(vivo);
     // Apps tal como las guarda el historial (cuantizadas, con arrastre): líneas base y culpables dan lo mismo al
     // reprocesar lo grabado.
     final m = appsReproducidas ? vivo : _guardadas.aplicar(vivo);

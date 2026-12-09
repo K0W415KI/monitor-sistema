@@ -145,6 +145,10 @@ abstract final class U {
   static const muestrasPresion = 3;
   static const muestrasSalidaPresion = 5;
 
+  /// El crítico de la presión baja a advertencia con commit < commitCritico − esto durante muestrasSalidaPresion
+  /// muestras [propuesta, revisión final 2.0.0].
+  static const margenSalidaCritico = 0.02;
+
   /// Sobrecarga de CPU (01-cpu) [propuesta]: EWMA τ 20 s para entrar (enchufada / con batería) y para salir.
   static const cpuSobrecarga = 85.0;
   static const cpuSobrecargaBateria = 75.0;

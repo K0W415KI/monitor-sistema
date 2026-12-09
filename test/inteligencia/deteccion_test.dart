@@ -122,6 +122,28 @@ void main() {
     expect(q.agregar(_s(commit: 0.97, hard: 0), ram), Nivel.critico);
   });
 
+  test('presión de memoria: el crítico es pegajoso (commit entre 0,94 y 0,96 no baja a advertencia)', () {
+    final p = PresionMemoria();
+    const ram = 16 * _gb;
+    expect(p.agregar(_s(commit: 0.96, hard: 800), ram), Nivel.critico);
+    for (var i = 0; i < 20; i++) {
+      expect(p.agregar(_s(commit: i.isEven ? 0.94 : 0.96, hard: 800), ram), Nivel.critico);
+    }
+    // Baja a advertencia sólo con commit < 0,93 durante U.muestrasSalidaPresion muestras.
+    for (var i = 0; i < U.muestrasSalidaPresion - 1; i++) {
+      expect(p.agregar(_s(commit: 0.92, hard: 800), ram), Nivel.critico);
+    }
+    expect(p.agregar(_s(commit: 0.92, hard: 800), ram), Nivel.advertencia);
+    // Al cerrar del todo, el próximo episodio empieza sin el crítico pegado.
+    for (var i = 0; i < U.muestrasSalidaPresion; i++) {
+      p.agregar(_s(commit: 0.5, hard: 0), ram);
+    }
+    for (var i = 0; i < 2; i++) {
+      p.agregar(_s(commit: 0.9, hard: 800), ram);
+    }
+    expect(p.agregar(_s(commit: 0.9, hard: 800), ram), Nivel.advertencia);
+  });
+
   test('sobrecarga de CPU: EWMA ≥ 85 % durante 30 s; con batería 75 %; sale bajo 70 % durante 30 s', () {
     final c = SobrecargaCpu();
     final t0 = DateTime(2026, 12, 10, 10);
@@ -247,6 +269,25 @@ void main() {
       // Una muestra alta no alcanza: CUSUM tiene que volver a juntar evidencia y la histéresis sostenerla.
       final abrio = correr(d, 8, const Duration(minutes: 2), t)!;
       expect(abrio.difference(t).inSeconds, inInclusiveRange(50, 70)); // z tope 5 (1.17): z suavizado 4 + 30 s sostenido (medido 52 s)
+    });
+
+    test('restaurada con z estable entre salir y entrar: deja de congelar tras U.congelacionMax observados', () {
+      final d = DetectorSerie('potencia')..restaurada = true;
+      correr(d, 3, U.congelacionMax - const Duration(minutes: 1), t0);
+      expect(d.abierta, isFalse);
+      expect(d.congela, isTrue);
+      correr(d, 3, const Duration(minutes: 2), t0.add(U.congelacionMax - const Duration(minutes: 1)));
+      expect(d.abierta, isFalse);
+      expect(d.congela, isFalse);
+    });
+
+    test('restaurada y silenciada: la congelación también se suelta tras U.congelacionMax', () {
+      final d = DetectorSerie('potencia')
+        ..restaurada = true
+        ..silenciar();
+      correr(d, 8, U.congelacionMax + const Duration(minutes: 1), t0);
+      expect(d.silenciada, isTrue);
+      expect(d.congela, isFalse);
     });
 
     test('un hueco no le cambia el z suavizado a una serie silenciada', () {
