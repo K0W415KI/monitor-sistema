@@ -23,6 +23,12 @@ constexpr wchar_t kValorVentana[] = L"Ventana";
 // (y con ella el motor) dentro de un callback del motor no es seguro.
 // WM_APP + 1 es el del ícono de la bandeja (Bandeja::kMensaje).
 constexpr UINT kMsgSalir = WM_APP + 10;
+// wParam de kMsgSalir cuando la salida no la pidió Dart (menú «Salir»): antes
+// de destruir la ventana se le da tiempo a Dart para guardar el historial.
+constexpr WPARAM kSalirAvisando = 1;
+// Cuánto se espera la respuesta de Dart: menú «Salir» y fin de sesión.
+constexpr DWORD kEsperaSalir = 800;
+constexpr DWORD kEsperaFinSesion = 3000;
 static_assert(kMsgSalir != Bandeja::kMensaje);
 static_assert(kMsgSalir != notificaciones::kMsgToast &&
               kMsgSalir != notificaciones::kMsgToastFin &&
@@ -205,6 +211,9 @@ bool FlutterWindow::OnCreate() {
         } else if (metodo == "salir") {
           resultado->Success();
           ::PostMessageW(GetHandle(), kMsgSalir, 0, 0);
+        } else if (metodo == "listoParaSalir") {
+          listo_para_salir_ = true;
+          resultado->Success();
         } else if (metodo == "bandeja") {
           const std::wstring nivel = Texto(llamada.arguments(), "nivel");
           bandeja_.Actualizar(Texto(llamada.arguments(), "tooltip"),
@@ -256,7 +265,9 @@ bool FlutterWindow::OnCreate() {
                   [this]() {
                     if (canal_) canal_->InvokeMethod("pausarAvisos", nullptr);
                   },
-                  [this]() { ::PostMessageW(GetHandle(), kMsgSalir, 0, 0); },
+                  [this]() {
+                    ::PostMessageW(GetHandle(), kMsgSalir, kSalirAvisando, 0);
+                  },
                   [this](const std::wstring& id) { ClicNotificacion(id, L""); }});
 
   // Diagnóstico (sólo depuración): MONITOR_CLIC_NOTIFICACION=id.
@@ -352,6 +363,43 @@ void FlutterWindow::Salir() {
   ::DestroyWindow(ventana);
 }
 
+void FlutterWindow::SalirAvisando(DWORD espera_ms) {
+  if (GetHandle() == nullptr || avisando_salida_) return;
+  avisando_salida_ = true;
+  if (canal_) {
+    listo_para_salir_ = false;
+    canal_->InvokeMethod(
+        "saliendo",
+        std::make_unique<flutter::EncodableValue>(flutter::EncodableMap{
+            {flutter::EncodableValue("espera"),
+             flutter::EncodableValue(static_cast<int32_t>(espera_ms))},
+        }));
+    // Se procesan mensajes mientras se espera: la respuesta de Dart llega por
+    // la cola de tareas del motor, que vive en este hilo.
+    const ULONGLONG fin = ::GetTickCount64() + espera_ms;
+    bool salir_del_bucle = false;
+    while (!listo_para_salir_ && !salir_del_bucle) {
+      const ULONGLONG ahora = ::GetTickCount64();
+      if (ahora >= fin) break;
+      ::MsgWaitForMultipleObjectsEx(0, nullptr, static_cast<DWORD>(fin - ahora),
+                                    QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+      MSG msg;
+      while (!listo_para_salir_ &&
+             ::PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+        if (msg.message == WM_QUIT) {
+          // Se devuelve al bucle principal para que termine como corresponde.
+          ::PostQuitMessage(static_cast<int>(msg.wParam));
+          salir_del_bucle = true;
+          break;
+        }
+        ::TranslateMessage(&msg);
+        ::DispatchMessageW(&msg);
+      }
+    }
+  }
+  Salir();
+}
+
 void FlutterWindow::GuardarPosicion() {
   WINDOWPLACEMENT posicion{};
   posicion.length = sizeof(posicion);
@@ -366,6 +414,20 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  // Mientras se espera a Dart para salir no se abren menús ni ventanas: se ignoran
+  // el pedido de mostrar, la X y lo que llegue del ícono. Un fin de sesión en
+  // medio sale ya, sin esperar más.
+  if (avisando_salida_) {
+    if (message == WM_ENDSESSION && wparam) {
+      listo_para_salir_ = true;
+      Salir();
+      return 0;
+    }
+    if (message == MensajeMostrar() || message == WM_CLOSE ||
+        message == Bandeja::kMensaje || message == WM_COMMAND) {
+      return 0;
+    }
+  }
   // Antes que Flutter: su manejo del ciclo de vida convierte WM_CLOSE en salida.
   switch (message) {
     case WM_CLOSE:
@@ -377,12 +439,19 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     case WM_ENDSESSION:
       // Se apaga o se cierra la sesión: salir de verdad, nunca ocultar.
       if (wparam) {
-        Salir();
+        SalirAvisando(kEsperaFinSesion);
         return 0;
       }
       break;
     case kMsgSalir:
-      Salir();
+      if (avisando_salida_) {
+        // Ya se está esperando a Dart: otro pedido de salida corta la espera.
+        listo_para_salir_ = true;
+      } else if (wparam == kSalirAvisando) {
+        SalirAvisando(kEsperaSalir);
+      } else {
+        Salir();
+      }
       return 0;
     case notificaciones::kMsgToast: {
       // Clic en un toast: llega desde el hilo de WinRT con los argumentos en

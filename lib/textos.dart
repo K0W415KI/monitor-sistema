@@ -116,6 +116,7 @@ abstract final class Tx {
   static const periodo24h = '24 h';
   static const periodo7d = '7 días';
   static const periodo30d = '30 días';
+  static const sinDatosPeriodo = 'Todavía no hay datos de este período';
   static String aprendiendo(int d, int de) =>
       'Aprendiendo lo normal de este equipo · día $d de $de';
   static const sinTendencia = 'Sin tendencia clara';

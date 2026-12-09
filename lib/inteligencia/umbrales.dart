@@ -149,4 +149,19 @@ abstract final class U {
 
   /// Cada cuánto se guardan las líneas base en disco (además de al salir).
   static const guardarBaseCada = Duration(hours: 1);
+
+  /// Historial persistente (investigación 10 §2): retención por nivel y ticks por bloque crudo (60 s, lo que se pierde
+  /// en un corte).
+  static const retencionCrudo = Duration(hours: 48);
+  static const retencionMinuto = Duration(days: 30);
+  static const retencionHora = Duration(days: 365);
+  static const bloqueTicks = 30;
+
+  /// Apps que se guardan en cada tick del bloque crudo: las de más CPU, más las que cambiaron de memoria privada en
+  /// esta cantidad de MB o más desde su última fila guardada.
+  static const appsTopHistorial = 10;
+  static const cambioPrivHistorialMB = 32;
+
+  /// Más que esto entre dos muestras es un hueco (suspensión, app cerrada).
+  static const huecoHistorial = Duration(seconds: 10);
 }

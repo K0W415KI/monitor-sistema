@@ -68,6 +68,18 @@ void main() {
     });
   });
 
+  test('«saliendo» llega como evento con la espera, y listoParaSalir contesta', () async {
+    final v = VentanaNativa();
+    final eventos = <EventoVentana>[];
+    final sub = v.eventos.listen(eventos.add);
+    await _desdeNativo('saliendo', {'espera': 3000});
+    await Future<void>.delayed(Duration.zero);
+    expect((eventos.single as Saliendo).espera, const Duration(seconds: 3));
+    await v.listoParaSalir();
+    expect(llamadas.single.method, 'listoParaSalir');
+    await sub.cancel();
+  });
+
   test('envía el resto de los métodos con sus argumentos', () async {
     final v = VentanaNativa();
     await v.mostrar();

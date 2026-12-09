@@ -1,7 +1,7 @@
-import 'dart:io' show Directory;
 import 'dart:math' as math;
 
 import 'formato.dart';
+import 'historial/almacen.dart' show carpetaDatos;
 import 'incidentes.dart';
 import 'inteligencia/motor.dart';
 import 'modelo.dart';
@@ -13,16 +13,7 @@ import 'textos.dart';
 ProveedorIncidentes proveedorPorEntorno(Map<String, String> env) {
   if (env['MONITOR_SIMULAR'] == '1') return ProveedorSimulado();
   if (env['MONITOR_SOLO_PISO'] == '1') return ReglasDePiso();
-  return MotorInteligente(datos: _carpetaDatos(env));
-}
-
-/// `MONITOR_DATOS` o `%LOCALAPPDATA%\MonitorDelSistema\historial`. Igual que `carpetaDatos` del historial (tarea 10):
-/// al unir esa rama, usar aquella y borrar esta.
-Directory _carpetaDatos(Map<String, String> env) {
-  final propia = env['MONITOR_DATOS'];
-  if (propia != null && propia.isNotEmpty) return Directory(propia);
-  final local = env['LOCALAPPDATA'] ?? '${env['USERPROFILE'] ?? Directory.systemTemp.path}\\AppData\\Local';
-  return Directory('$local\\MonitorDelSistema\\historial');
+  return MotorInteligente(datos: carpetaDatos(env));
 }
 
 /// Inversa de la normal estándar (Abramowitz-Stegun 26.2.23), para los cuantiles de la maqueta.

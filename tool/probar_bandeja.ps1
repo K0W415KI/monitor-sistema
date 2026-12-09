@@ -53,6 +53,8 @@ function Lanzar([string[]]$argumentos = @(), [hashtable]$extra = @{}) {
   foreach ($a in $argumentos) { $psi.ArgumentList.Add($a) }
   $psi.UseShellExecute = $false
   $psi.Environment['USERPROFILE'] = $perfil
+  # El historial persistente va a la carpeta temporal, nunca al de %LOCALAPPDATA% del usuario.
+  $psi.Environment['MONITOR_DATOS'] = Join-Path $perfil 'historial'
   $psi.Environment['MONITOR_SIMULAR'] = '1'
   $psi.Environment['MONITOR_LOG_BANDEJA'] = $logB
   $psi.Environment['MONITOR_LOG_VENTANA'] = $logV

@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -44,6 +46,34 @@ class _GpuRota extends LectorGpu {
 }
 
 void main() {
+  group('volcarHistorial', () {
+    test('manda «salir» y vuelve en cuanto el lector avisa', () async {
+      final control = ReceivePort();
+      final avisos = StreamController<String>.broadcast();
+      addTearDown(control.close);
+      addTearDown(avisos.close);
+      final recibidos = <Object?>[];
+      control.listen((m) {
+        recibidos.add(m);
+        if (m == 'salir') avisos.add(historialCerrado);
+      });
+      final reloj = Stopwatch()..start();
+      expect(await volcarHistorial(control.sendPort, avisos.stream, espera: const Duration(seconds: 5)), isTrue);
+      expect(reloj.elapsed, lessThan(const Duration(seconds: 2)));
+      expect(recibidos, ['salir']);
+    });
+
+    test('sin aviso, se rinde al vencer la espera', () async {
+      final control = ReceivePort();
+      final avisos = StreamController<String>.broadcast();
+      addTearDown(control.close);
+      addTearDown(avisos.close);
+      final reloj = Stopwatch()..start();
+      expect(await volcarHistorial(control.sendPort, avisos.stream, espera: const Duration(milliseconds: 100)), isFalse);
+      expect(reloj.elapsed, greaterThanOrEqualTo(const Duration(milliseconds: 100)));
+    });
+  });
+
   test('un sensor que lanza no tumba la lectura: el mapa trae el resto y se anota una vez por fuente', () {
     final pdh = _PdhFalso()..mw = 7000;
     final anotadas = <String>[];
@@ -69,6 +99,7 @@ void main() {
     final pdh = _PdhFalso()..mw = 7000;
     final l = Lector(pdh: pdh, gpu: LectorGpu(pdh, enumerar: () => const []), discos: _DiscosRotos(), anotar: (_, _) {});
     try {
+      expect(l.leer()['appsFin'], isA<List<String>>()); // el historial marca el fin de una app con esto
       double? pot() => (l.leer()['sen'] as Map)['potencia'] as double?;
       expect(pot(), 7);
       pdh.mw = null;

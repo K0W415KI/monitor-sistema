@@ -129,7 +129,7 @@ class Avisos {
         _anotar('sección ${_estado.seccion.name} incidente ${_estado.incidenteSeleccionado ?? '-'}');
       case PausarAvisos():
         pausar(pausaMenu);
-      case Cerrada() || Mostrada():
+      case Cerrada() || Mostrada() || Saliendo():
         break;
     }
   }
