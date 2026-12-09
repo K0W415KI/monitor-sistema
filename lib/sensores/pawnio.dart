@@ -383,10 +383,27 @@ int lanzarHelperVerificado(String exe, String parametros, {required String? espe
       dif |= h.codeUnitAt(i) ^ esperado.toLowerCase().codeUnitAt(i);
     }
     if (dif != 0) return codigoHelperAlterado;
-    return lanzar(a.ruta() ?? exe, parametros);
+    return lanzar(sinPrefijoLargo(a.ruta() ?? exe), parametros);
   } finally {
     a.cerrar();
   }
+}
+
+/// Quita el prefijo `\\?\` (y `\\?\UNC\`) de una ruta: ShellExecuteExW no lo acepta bien.
+String sinPrefijoLargo(String r) {
+  if (r.startsWith(r'\\?\UNC\')) return '\\\\${r.substring(8)}';
+  return r.startsWith(r'\\?\') ? r.substring(4) : r;
+}
+
+/// Argumentos del helper. En `--instalar "<dir>"` una barra final antes de la comilla la escaparía: se quita (y las
+/// comillas, que no existen en rutas de Windows).
+String parametrosHelper(AccionPawnio accion, String dir) {
+  if (accion != AccionPawnio.instalar) return '--quitar';
+  var d = sinPrefijoLargo(dir).replaceAll('"', '');
+  while (d.endsWith(r'\')) {
+    d = d.substring(0, d.length - 1);
+  }
+  return '--instalar "$d"';
 }
 
 /// `pawnio:instalar` / `pawnio:quitar` desde el isolate del lector: corre el helper de la carpeta de la app con UAC, en
@@ -394,7 +411,7 @@ int lanzarHelperVerificado(String exe, String parametros, {required String? espe
 Future<int> ejecutarAccionPawnio(AccionPawnio accion) {
   final dir = _dirApp;
   final exe = '$dir\\$exeHelperSensores';
-  final parametros = accion == AccionPawnio.instalar ? '--instalar "$dir"' : '--quitar';
+  final parametros = parametrosHelper(accion, dir);
   final esperado = sha256EsperadoHelper();
   final ventana = ventanaPropiaAdelante();
   return Isolate.run(() => lanzarHelperVerificado(exe, parametros, esperado: esperado, lanzar: (e, p) => abrirElevado(e, p, ventana: ventana)));
@@ -450,13 +467,31 @@ class ServicioPawnio {
     final accion = AccionPawnio.values.asNameMap()[nombre];
     if (accion == null || _ocupado) return true;
     _ocupado = true;
-    _ejecutar(accion).catchError((Object _) => codigoFalloLanzar).then((codigo) {
+    _correr(accion);
+    return true;
+  }
+
+  /// Pase lo que pase (el helper, el guardado o el aviso lanzan), el evento sale con un código y [_ocupado] se libera:
+  /// si no, los botones de Ajustes quedarían deshabilitados para siempre.
+  Future<void> _correr(AccionPawnio accion) async {
+    var codigo = codigoFalloLanzar;
+    try {
+      try {
+        codigo = await _ejecutar(accion);
+      } catch (_) {
+        codigo = codigoFalloLanzar;
+      }
       if (codigo == 0) guardarPawnioHabilitado(accion == AccionPawnio.instalar, almacen);
       if (codigo != codigoCancelado) alTerminar?.call();
-      enviar({'evento': 'pawnio', 'accion': accion.name, 'codigo': codigo});
-      anunciar();
-    }).whenComplete(() => _ocupado = false);
-    return true;
+    } catch (_) {
+      if (codigo == 0) codigo = codigoFalloLanzar;
+    } finally {
+      _ocupado = false;
+      try {
+        enviar({'evento': 'pawnio', 'accion': accion.name, 'codigo': codigo});
+        anunciar();
+      } catch (_) {}
+    }
   }
 }
 

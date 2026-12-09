@@ -63,6 +63,10 @@ class Lector {
   /// Núcleos físicos (para nombrar y emparejar los grados por núcleo de PawnIO); se piden una vez, la primera vez que
   /// el helper publica.
   List<NucleoFisico>? _topologia;
+  final List<NucleoFisico> Function() _leerTopologia;
+  DateTime _ultimaTopologia = DateTime(2000);
+  /// Cada cuánto se reintenta una topología vacía (las pruebas lo acortan).
+  Duration reintentoTopologia = const Duration(seconds: 60);
 
   /// `GPU Engine` se lee cada 2 ticks con la ventana visible y cada 5 con la ventana oculta.
   bool oculta = false;
@@ -91,7 +95,7 @@ class Lector {
   List<(String, int)> _offNucleos = const [];
 
   Lector._(this._pdh, this._motores, this._lenta, LectorGpu? gpu, LectorDiscos? discos, Agrupador? agrupador, LectorBateria? bateria,
-      void Function(String, Object)? anotar, LectorPawnio? pawnio, this._topologia)
+      void Function(String, Object)? anotar, LectorPawnio? pawnio, this._topologia, this._leerTopologia)
       : _anotar = anotar ?? _anotarLog,
         _pawnio = pawnio ?? LectorPawnio(),
         _gpu = gpu ?? LectorGpu(_pdh),
@@ -107,11 +111,12 @@ class Lector {
       LectorBateria? bateria,
       void Function(String fuente, Object error)? anotar,
       LectorPawnio? pawnio,
-      List<NucleoFisico>? topologia}) {
-    if (pdh != null) return Lector._(pdh, null, null, gpu, discos, agrupador, bateria, anotar, pawnio, topologia);
+      List<NucleoFisico>? topologia,
+      List<NucleoFisico> Function()? leerTopologia}) {
+    if (pdh != null) return Lector._(pdh, null, null, gpu, discos, agrupador, bateria, anotar, pawnio, topologia, leerTopologia ?? topologiaNucleos);
     final motores = Pdh(const [RutasGpu.motores]), lenta = Pdh(const [RutasPdh.cola]);
     final principales = [for (final r in [...RutasPdh.todas, RutasGpu.dedicada, RutasGpu.compartida]) if (r != RutasPdh.cola) r];
-    return Lector._(_PdhUnida(Pdh(principales), motores, lenta), motores, lenta, gpu, discos, agrupador, bateria, anotar, pawnio, topologia);
+    return Lector._(_PdhUnida(Pdh(principales), motores, lenta), motores, lenta, gpu, discos, agrupador, bateria, anotar, pawnio, topologia, leerTopologia ?? topologiaNucleos);
   }
 
   static void _anotarLog(String fuente, Object error) => dev.log('falló la fuente $fuente: $error', name: 'lector');
@@ -367,7 +372,15 @@ class Lector {
     _pawnio.cerrar();
   }
 
-  List<NucleoFisico> _nucleosFisicos() => _topologia ??= _seguro<List<NucleoFisico>>('topologia', topologiaNucleos, const <NucleoFisico>[]);
+  /// Una topología vacía (falló o aún no está) no se guarda: se vuelve a pedir como mucho cada [reintentoTopologia].
+  List<NucleoFisico> _nucleosFisicos() {
+    final t = _topologia;
+    if (t != null && t.isNotEmpty) return t;
+    final ahora = DateTime.now();
+    if (t != null && ahora.difference(_ultimaTopologia) < reintentoTopologia) return t;
+    _ultimaTopologia = ahora;
+    return _topologia = _seguro<List<NucleoFisico>>('topologia', _leerTopologia, const <NucleoFisico>[]);
+  }
 
   /// Tras instalar o quitar el helper: deja de leer la sección vieja y la vuelve a buscar en la próxima lectura.
   void reintentarPawnio() => _pawnio.reintentarYa();

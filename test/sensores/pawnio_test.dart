@@ -480,6 +480,52 @@ void main() {
     });
   });
 
+  group('ServicioPawnio: nada deja los botones trabados', () {
+    Map<String, Object?> disp() => {'evento': 'pawnioDisponible', 'instalado': true, 'modulos': true, 'habilitado': false};
+
+    test('ejecutar lanza en forma síncrona: el evento sale con codigoFalloLanzar y se puede volver a pedir', () async {
+      final enviados = <Map<String, Object?>>[];
+      var lanzar = true;
+      final s = ServicioPawnio(enviar: enviados.add, disponibilidad: disp, ejecutar: (_) => lanzar ? throw StateError('x') : Future.value(codigoCancelado));
+      s.atender('pawnio:instalar');
+      await pumpEventQueue();
+      expect(enviados.first, {'evento': 'pawnio', 'accion': 'instalar', 'codigo': codigoFalloLanzar});
+      lanzar = false;
+      enviados.clear();
+      s.atender('pawnio:instalar');
+      await pumpEventQueue();
+      expect(enviados.first['codigo'], codigoCancelado, reason: 'ya no está ocupado');
+    });
+
+    test('guardar la preferencia lanza: igual sale el evento (con error) y se libera', () async {
+      final enviados = <Map<String, Object?>>[];
+      final s = ServicioPawnio(enviar: enviados.add, disponibilidad: disp, ejecutar: (_) async => 0, almacen: _AlmacenRoto());
+      s.atender('pawnio:instalar');
+      await pumpEventQueue();
+      expect(enviados.first['codigo'], codigoFalloLanzar);
+      enviados.clear();
+      s.atender('pawnio:instalar');
+      await pumpEventQueue();
+      expect(enviados, isNotEmpty);
+    });
+  });
+
+  group('argumentos del helper', () {
+    test('sinPrefijoLargo', () {
+      expect(sinPrefijoLargo('\\\\?\\C:\\app\\h.exe'), 'C:\\app\\h.exe');
+      expect(sinPrefijoLargo('\\\\?\\UNC\\srv\\sh\\h.exe'), '\\\\srv\\sh\\h.exe');
+      expect(sinPrefijoLargo(r'C:\app\h.exe'), r'C:\app\h.exe');
+    });
+
+    test('parametrosHelper: sin barra final ni comillas dentro', () {
+      expect(parametrosHelper(AccionPawnio.quitar, r'C:\app'), '--quitar');
+      expect(parametrosHelper(AccionPawnio.instalar, r'C:\app'), r'--instalar "C:\app"');
+      expect(parametrosHelper(AccionPawnio.instalar, 'C:\\app\\'), '--instalar "C:\\app"');
+      expect(parametrosHelper(AccionPawnio.instalar, '\\\\?\\C:\\Mi app\\\\'), '--instalar "C:\\Mi app"');
+      expect(parametrosHelper(AccionPawnio.instalar, r'C:\a"b'), r'--instalar "C:\ab"');
+    });
+  });
+
   group('ControlPawnio (isolate de la interfaz)', () {
     test('pedir manda el mensaje y queda ocupado; revisar pide la disponibilidad al lector', () {
       final enviados = <Object?>[];
@@ -537,4 +583,13 @@ void main() {
       expect(abrirElevado(r'C:\Windows\System32\cmd.exe', '/c exit 0'), codigoFalloLanzar);
     }, tags: ['nativo']);
   });
+}
+
+class _AlmacenRoto implements AlmacenPref {
+  @override
+  String? leer(String nombre) => throw StateError('roto');
+  @override
+  bool escribir(String nombre, String valor) => throw StateError('roto');
+  @override
+  bool borrar(String nombre) => throw StateError('roto');
 }

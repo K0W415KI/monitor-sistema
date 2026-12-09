@@ -276,18 +276,18 @@ int MismoArchivoMapeado(const void* vista, void* archivo) {
     return estado == 0 ? 1 : 0;
   }
   ::UnmapViewOfFile(otra);
-  // Vista de datos: se comparan los nombres del administrador de objetos
-  // (\Device\HarddiskVolumeN\...) de la vista y del handle.
-  const std::wstring deVista = NombreDeVista(vista);
-  std::vector<wchar_t> final_(32768);
-  const DWORD n = ::GetFinalPathNameByHandleW(
-      static_cast<HANDLE>(archivo), final_.data(),
-      static_cast<DWORD>(final_.size()), FILE_NAME_OPENED | VOLUME_NAME_NT);
-  if (deVista.empty() || n == 0 || n >= final_.size()) return -1;
-  return ::CompareStringOrdinal(deVista.c_str(), -1, final_.data(),
-                                static_cast<int>(n), TRUE) == CSTR_EQUAL
-             ? 1
-             : 0;
+  // Vista de datos: se compara la identidad del archivo (volumen + id), no el
+  // nombre: un nombre corto 8.3 contra uno largo, o un reabrir de Defender,
+  // darían falsos negativos.
+  HANDLE deLaVista = static_cast<HANDLE>(AbrirArchivoDeVista(vista));
+  if (deLaVista == INVALID_HANDLE_VALUE) return -1;
+  IdentidadArchivo idVista;
+  IdentidadArchivo idArchivo;
+  const bool bien = Identidad(deLaVista, &idVista) &&
+                    Identidad(archivo, &idArchivo);
+  ::CloseHandle(deLaVista);
+  if (!bien) return -1;
+  return idVista == idArchivo ? 1 : 0;
 }
 
 int LeerArchivoAbiertoDeVista(const void* direccion, void* imagenAbierta,

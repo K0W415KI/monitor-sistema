@@ -34,11 +34,16 @@ constexpr sensores::Sha256 kSha256Abc = {
 
 std::wstring ArchivoTemporal(const std::vector<uint8_t>& datos) {
   wchar_t carpeta[MAX_PATH];
+  wchar_t larga[MAX_PATH];
   wchar_t ruta[MAX_PATH];
   ::GetTempPathW(MAX_PATH, carpeta);
-  ::GetTempFileNameW(carpeta, L"mds", 0, ruta);
+  // La carpeta temporal puede venir en nombre corto 8.3: se pasa a nombre largo.
+  const DWORD n = ::GetLongPathNameW(carpeta, larga, MAX_PATH);
+  const wchar_t* base = (n > 0 && n < MAX_PATH) ? larga : carpeta;
+  if (::GetTempFileNameW(base, L"mds", 0, ruta) == 0) return std::wstring();
   HANDLE h = ::CreateFileW(ruta, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
                            FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (h == INVALID_HANDLE_VALUE) return std::wstring();
   DWORD escritos = 0;
   if (!datos.empty()) {
     ::WriteFile(h, datos.data(), static_cast<DWORD>(datos.size()), &escritos,
@@ -389,9 +394,10 @@ int main() {
                             ? ::MapViewOfFile(seccion, FILE_MAP_READ, 0, 0, 0)
                             : nullptr;
     ::CloseHandle(seccion);
-    VERIFICAR(vista != nullptr);
+    VERIFICAR(archivoA != INVALID_HANDLE_VALUE && vista != nullptr);
     HANDLE handleB = ::CreateFileW(b.c_str(), GENERIC_READ, FILE_SHARE_READ,
                                    nullptr, OPEN_EXISTING, 0, nullptr);
+    VERIFICAR(handleB != INVALID_HANDLE_VALUE);
     VERIFICAR(MismoArchivoMapeado(vista, archivoA) == 1);
     VERIFICAR(MismoArchivoMapeado(vista, handleB) == 0);
     VERIFICAR(MismoArchivoMapeado(nullptr, handleB) == -1);
