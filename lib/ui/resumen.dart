@@ -237,7 +237,8 @@ class _SinTemperatura extends StatelessWidget {
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
     );
-    final titulo = Text(Tx.sinTemperaturaCpu, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, height: 1.1, fontWeight: FontWeight.w600, color: p.t2));
+    // Fuera de compacto hay alto para dos líneas: en una sola, con «Ver cómo» al lado, se cortaba con «…».
+    final titulo = Text(Tx.sinTemperaturaCpu, maxLines: compacto ? 1 : 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, height: 1.1, fontWeight: FontWeight.w600, color: p.t2));
     return Row(children: [
       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [estado, titulo])),
       const SizedBox(width: 6),

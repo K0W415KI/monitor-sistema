@@ -145,6 +145,16 @@ void main() {
     expect(find.text(Tx.verComo), findsOneWidget);
   });
 
+  testWidgets('sin grados, fuera de compacto «Sin temperatura del procesador» puede ocupar dos líneas (no se corta)', (t) async {
+    for (final tam in const [Size(1100, 720), Size(1084, 681)]) {
+      await _montar(t, _estado(ReglasDePiso(), presion: Presion.frenando, limiteRend: 60, temp: null, potencia: null), tam: tam);
+      expect(t.takeException(), isNull);
+      expect(t.widget<Text>(find.text(Tx.sinTemperaturaCpu)).maxLines, 2);
+    }
+    await _montar(t, _estado(ReglasDePiso(), temp: null, potencia: null), tam: const Size(800, 520), compacto: true);
+    expect(t.widget<Text>(find.text(Tx.sinTemperaturaCpu)).maxLines, 1);
+  });
+
   testWidgets('con Energy Meter la potencia se muestra aunque no haya grados', (t) async {
     await _montar(t, _estado(ReglasDePiso(), temp: null, potencia: 9.4));
     expect(find.text(Tx.sinPotencia), findsNothing);
