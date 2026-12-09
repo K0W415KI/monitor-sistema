@@ -17,6 +17,7 @@ import '../textos.dart';
 import 'autoevaluacion.dart';
 import 'deteccion.dart';
 import 'lineas_base.dart';
+import 'pronostico.dart';
 import 'proyecciones.dart';
 import 'senales.dart';
 import 'umbrales.dart';
@@ -139,8 +140,14 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
   /// Autoevaluación por id de proyección (tarea 16): con MASE >= 1 la proyección no se muestra.
   Map<String, ResultadoEvaluacion> evaluaciones = const {};
 
-  /// Escala de la banda por id de proyección (Aci.escala, la ajusta la tarea 16).
-  final escalas = <String, double>{};
+  /// ACI por clave de banda (`commit`, `espacio:<letra>@<días>`), entre llamadas: cada banda emitida se verifica
+  /// cuando vence su horizonte (la tarea 16 puede ajustarlos).
+  final aci = <String, Aci>{};
+  final _pendientesAci = <(String, DateTime, double, double)>[];
+  DateTime? _tBandasDisco;
+
+  /// Ids de los incidentes que vienen de una proyección (con el piso, empatando en nivel, gana el texto del piso).
+  Set<String> _idsProyeccion = const {};
 
   @override
   List<Proyeccion> get proyecciones => _proyecciones;
@@ -237,32 +244,63 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
     final f = _fuente, d = datos;
     bool vencido(DateTime? desde, Duration cada) => desde == null || t.isBefore(desde) || t.difference(desde) >= cada;
     if (f != null && d != null && vencido(_tRecarga, U.recargaHorarias)) {
-      if (!(_tRecarga == null && _recargada)) unawaited(f.recargar(d));
+      if (!(_tRecarga == null && _recargada)) unawaited(f.recargar(d, ahora: t));
       _tRecarga = t;
     }
+    // El análisis leído se aplica en un tick que depende sólo de la hora de las muestras.
+    final analisis = f?.tomar(t) ?? const AnalisisHorario();
     final version = f?.version ?? 0;
+    final recientes = _recientes.lista;
     if (vencido(_tProyeccion, U.proyeccionCada) || version != _versionAnalisis) {
+      final nuevoAnalisis = version != _versionAnalisis;
       _tProyeccion = _tTermica = t;
       _versionAnalisis = version;
-      _proyecciones = proyectar(
-          DatosProyeccion(recientes: _recientes.lista, analisis: f?.analisis ?? const AnalisisHorario(), escalas: escalas), evaluaciones);
+      _verificarBandas(t, recientes.last);
+      final escalas = {for (final e in aci.entries) e.key: e.value.escala};
+      _proyecciones = proyectar(DatosProyeccion(recientes: recientes, analisis: analisis, escalas: escalas), evaluaciones);
+      _emitirBandas(t, recientes, analisis, escalas, discos: nuevoAnalisis || vencido(_tBandasDisco, U.recargaHorarias));
     } else if (vencido(_tTermica, U.termicaCada)) {
       _tTermica = t;
       final ev = evaluaciones;
-      final fr = proyeccionFreno(_recientes.lista, f?.analisis, mostrar: (id) => !((ev[id]?.mase ?? 0) >= 1));
+      final fr = proyeccionFreno(recientes, analisis, mostrar: (id) => !((ev[id]?.mase ?? 0) >= 1));
       _proyecciones = [for (final p in _proyecciones) if (p.id != 'freno') p, ?fr];
     } else {
       return;
     }
-    _deProyecciones = incidentesDe(_proyecciones, t);
+    _deProyecciones = incidentesDe(_proyecciones, t, recientes);
+  }
+
+  /// Registra en ACI las bandas cuyo horizonte ya venció, contra el valor de esta muestra.
+  void _verificarBandas(DateTime t, Muestra m) {
+    _pendientesAci.removeWhere((p) {
+      if (t.isBefore(p.$2)) return false;
+      final real = valorParaAci(p.$1, m);
+      if (real != null) aci.putIfAbsent(p.$1, Aci.new).registrar(real, p.$3, p.$4);
+      return true;
+    });
+  }
+
+  /// Guarda las bandas a verificar: el commit a U.proyeccionCada (cada recálculo) y el disco a cada horizonte
+  /// calibrado (una vez por hora o por análisis nuevo).
+  void _emitirBandas(DateTime t, List<Muestra> recientes, AnalisisHorario a, Map<String, double> escalas, {required bool discos}) {
+    final c = bandaCommit(recientes, U.proyeccionCada.inMinutes, escalas);
+    if (c != null) _pendientesAci.add(('commit', t.add(U.proyeccionCada), c.$1, c.$2));
+    if (discos && recientes.isNotEmpty) {
+      _tBandasDisco = t;
+      for (final (clave, h, lo, hi) in bandasDisco(a, recientes.last, escalas)) {
+        _pendientesAci.add((clave, t.add(h), lo, hi));
+      }
+    }
+    if (_pendientesAci.length > U.pendientesAciMax) _pendientesAci.removeRange(0, _pendientesAci.length - U.pendientesAciMax);
   }
 
   /// Los incidentes de las proyecciones se suman a los del motor; con el mismo id gana el del motor (nunca es de menos
   /// nivel: las proyecciones sólo abren advertencias).
   List<Incidente> _conProyecciones(List<Incidente> crudos) {
-    if (_deProyecciones.isEmpty) return crudos;
     final ids = {for (final i in crudos) i.id};
-    return [...crudos, for (final i in _deProyecciones) if (!ids.contains(i.id)) i];
+    final agregados = [for (final i in _deProyecciones) if (!ids.contains(i.id)) i];
+    _idsProyeccion = {for (final i in agregados) i.id};
+    return agregados.isEmpty ? crudos : [...crudos, ...agregados];
   }
 
   _Fuente _estadistica(DetectorSerie d, double? x, Muestra m, double? esperado, DateTime t) {
@@ -350,9 +388,10 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
     return out;
   }
 
-  /// Título, dato, gráfico y límite salen juntos del que gana (el de más nivel; empate, el motor).
+  /// Título, dato, gráfico y límite salen juntos del que gana (el de más nivel; empate, el motor, salvo que el del motor
+  /// venga de una proyección: entonces el piso).
   Incidente _fusion(Incidente mo, Incidente p) {
-    final gana = p.nivel.index > mo.nivel.index ? p : mo;
+    final gana = p.nivel.index > mo.nivel.index || (p.nivel == mo.nivel && _idsProyeccion.contains(mo.id)) ? p : mo;
     return _copia(mo,
         nivel: gana.nivel,
         titulo: gana.titulo,
@@ -402,7 +441,7 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
     }
     final f = _fuente;
     if (f != null) {
-      await f.recargar(d);
+      await f.recargar(d, ahora: reloj(), inmediato: true);
       _recargada = true;
     }
     try {

@@ -31,6 +31,19 @@ class EtsAmortiguado {
     _n++;
   }
 
+  /// Varianza del error a [h] pasos en unidades de σ² a un paso (Hyndman et al. 2008, tabla 6.1, ETS(A,Ad,N)):
+  /// 1 + Σ_{j=1}^{h−1} c_j², con c_j = α + αβ·(φ + … + φ^j) (β de la forma de corrección de errores = αβ de Holt).
+  double varianzaRelativa(int h) {
+    var v = 1.0, fj = 0.0, f = 1.0;
+    for (var j = 1; j < h; j++) {
+      f *= phi;
+      fj += f;
+      final c = alfa + alfa * beta * fj;
+      v += c * c;
+    }
+    return v;
+  }
+
   /// Pronóstico a [h] pasos: nivel + (φ + φ² + … + φ^h)·tendencia. Sin datos, 0.
   double pronostico(int h) {
     var suma = 0.0, f = 1.0;
@@ -53,8 +66,10 @@ class Aci {
   double _alfa;
   final _errores = <bool>[];
 
-  /// Tope de la escala (una banda nunca se ensancha más de esto).
+  /// Topes de la escala: una banda nunca se ensancha más de [escalaMax] ni se achica por debajo de [escalaMin] (nunca
+  /// queda en ancho 0) [propuesta].
   static const escalaMax = 5.0;
+  static const escalaMin = 0.25;
 
   void registrar(double real, double p10, double p90) {
     if (!real.isFinite || !p10.isFinite || !p90.isFinite) return;
@@ -71,8 +86,8 @@ class Aci {
   double get escala {
     final base = normalInv(1 - (1 - objetivo) / 2);
     if (_alfa <= 0) return escalaMax;
-    if (_alfa >= 1) return 0;
-    return (normalInv(1 - _alfa / 2) / base).clamp(0.0, escalaMax).toDouble();
+    if (_alfa >= 1) return escalaMin;
+    return (normalInv(1 - _alfa / 2) / base).clamp(escalaMin, escalaMax).toDouble();
   }
 }
 

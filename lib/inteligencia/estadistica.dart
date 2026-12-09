@@ -369,3 +369,21 @@ List<double> pendientesOrdenadas(List<double> x, List<double> y) {
   if (!(sxx > 0)) return (pendiente: 0, r2: 0);
   return (pendiente: sxy / sxx, r2: syy > 0 ? sxy * sxy / (sxx * syy) : 0);
 }
+
+/// Mann–Kendall con preblanqueo libre de tendencia (TFPW, Yue et al. 2002): se quita la tendencia de Sen, se quita el
+/// AR(1) de lag 1 del residuo, se vuelve a sumar la tendencia y se corre la prueba sin corrección.
+({double s, double z, double p}) mannKendallTfpw(List<double> y) {
+  final n = y.length;
+  if (n < 4) return mannKendall(y, corregirAutocorrelacion: false);
+  final x = [for (var i = 0; i < n; i++) i.toDouble()];
+  final b = theilSen(x, y).pendiente;
+  final d = [for (var i = 0; i < n; i++) y[i] - b * i];
+  final m = d.reduce((a, c) => a + c) / n;
+  var num = 0.0, den = 0.0;
+  for (var i = 0; i < n; i++) {
+    den += (d[i] - m) * (d[i] - m);
+    if (i + 1 < n) num += (d[i] - m) * (d[i + 1] - m);
+  }
+  final r1 = den > 0 ? num / den : 0.0;
+  return mannKendall([for (var i = 1; i < n; i++) d[i] - r1 * d[i - 1] + b * i], corregirAutocorrelacion: false);
+}

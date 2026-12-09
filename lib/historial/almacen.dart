@@ -70,6 +70,9 @@ List<(Columna, double?)> medidasDe(Map<String, Object?> m) {
   c('cpu', 0.1, _d(m['cpu']));
   c('ram', 0.1, _pct(m['ram']));
   c('commit', 0.1, _pct(m['com']));
+  // Totales casi constantes (no pesan comprimidos): sin ellos el replay no puede rearmar libres ni restantes.
+  final com = _lista(m['com']);
+  c('comTotalMB', 1, com.length > 1 && _d(com[1]) != null ? _d(com[1])! / _mb : null);
   c('avail', 0.1, ram.length > 1 && _d(ram[0]) != null && (_d(ram[1]) ?? 0) > 0 ? (_d(ram[1])! - _d(ram[0])!) / _d(ram[1])! * 100 : null);
   c('hard', 1, _d(sen['hardRate']));
   c('soft', 1, _d(sen['softRate']));
@@ -92,6 +95,7 @@ List<(Columna, double?)> medidasDe(Map<String, Object?> m) {
   c('bat', 1, batPct == null || batPct >= 255 ? null : batPct);
   c('batW', 0.1, carga == null && descarga == null ? null : (carga ?? 0) - (descarga ?? 0));
   c('batLlenaWh', 0.1, diseno == null || desgaste == null ? null : diseno * (1 - desgaste / 100));
+  c('batDisenoWh', 0.1, diseno);
   c('enchufada', 1, energia.isEmpty ? null : _bool(energia[0]));
   c('activo', 1, _bool(ctx['activo']));
   c('pantallaCompleta', 1, _bool(ctx['pantallaCompleta']));
@@ -99,7 +103,10 @@ List<(Columna, double?)> medidasDe(Map<String, Object?> m) {
     final d = _mapa(x);
     final letras = [for (final l in _lista(d['letras'])) if (l is String) l];
     final libre = _d(d['libre']), total = _d(d['total']);
-    if (letras.isNotEmpty && libre != null && total != null && total > 0) c('usado:${letras.join()}', 0.01, (total - libre) / _gb);
+    if (letras.isNotEmpty && libre != null && total != null && total > 0) {
+      c('usado:${letras.join()}', 0.01, (total - libre) / _gb);
+      c('totalGB:${letras.join()}', 0.01, total / _gb);
+    }
     final n = d['numero'];
     if (n is! int) continue;
     final vida = _d(d['vida']), escrito = _d(d['escritoGB']);

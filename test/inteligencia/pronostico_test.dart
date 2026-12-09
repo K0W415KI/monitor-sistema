@@ -68,6 +68,18 @@ void main() {
     });
   });
 
+  test('varianza a h pasos de (A,Ad,N): 1 a un paso y creciente', () {
+    final e = EtsAmortiguado();
+    expect(e.varianzaRelativa(1), 1);
+    expect(e.varianzaRelativa(10), greaterThan(e.varianzaRelativa(2)));
+  });
+
+  test('TFPW: una rampa con ruido tiene tendencia; ruido blanco no', () {
+    final r = math.Random(4);
+    expect(mannKendallTfpw([for (var i = 0; i < 60; i++) i + _normal(r)]).p, lessThan(0.01));
+    expect(mannKendallTfpw([for (var i = 0; i < 100; i++) _normal(r)]).p, greaterThan(0.05));
+  });
+
   group('Aci', () {
     test('con errores siempre afuera agranda la escala', () {
       final a = Aci();
@@ -85,6 +97,11 @@ void main() {
         a.registrar(0.5, 0, 1);
       }
       expect(a.escala, lessThan(1));
+      expect(a.escala, greaterThanOrEqualTo(Aci.escalaMin)); // nunca ancho 0
+      for (var i = 0; i < 5000; i++) {
+        a.registrar(0.5, 0, 1);
+      }
+      expect(a.escala, Aci.escalaMin);
     });
   });
 

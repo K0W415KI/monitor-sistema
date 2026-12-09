@@ -165,10 +165,32 @@ abstract final class U {
   /// Más que esto entre dos muestras es un hueco (suspensión, app cerrada).
   static const huecoHistorial = Duration(seconds: 10);
 
-  /// Proyecciones (investigación 07). Saltos del uso de disco que cortan el segmento: más de k·MAD de las diferencias
-  /// horarias (un juego de 80 GB es un escalón, no una tendencia), con un piso en GB para series muy lisas [propuesta].
+  /// Proyecciones (investigación 07). Escalones del uso de disco (un juego de 80 GB es un escalón, no una tendencia):
+  /// una diferencia horaria a más de k·MAD de las diferencias pasadas típicas (hacen falta [escalonPasadoMin] de ellas)
+  /// y mayor que max([escalonMinGB], [escalonMinFraccion] del disco) [propuesta]. Si hay [escalonesRecurrentes] o más y
+  /// explican más de [escalonesCrecimiento] del crecimiento de la ventana, son la tendencia y no se quitan [propuesta].
   static const saltoMad = 5.0;
-  static const pisoSaltoGB = 1.0;
+  static const escalonMinGB = 5.0;
+  static const escalonMinFraccion = 0.01;
+  static const escalonPasadoMin = 24;
+  static const escalonesRecurrentes = 3;
+  static const escalonesCrecimiento = 0.5;
+
+  /// Banda del disco: backtest de origen móvil (un origen cada [origenCada] con al menos [historiaOrigenDias] detrás;
+  /// errores sobre la serie cruda, escalones incluidos, a estos horizontes en días; se guardan los últimos
+  /// [erroresMax] por horizonte y un horizonte está calibrado con [erroresMin]). Tolerancia para encontrar el valor real
+  /// del horizonte y puntos con que se estima la pendiente de Sen [propuesta].
+  static const origenCada = Duration(hours: 6);
+  static const historiaOrigenDias = 3.0;
+  static const horizontesDisco = [1.0, 2.0, 3.0, 5.0, 7.0, 10.0, 14.0, 21.0, 30.0];
+  static const erroresMax = 200;
+  static const erroresMin = 20;
+  static const toleranciaHorizonte = Duration(hours: 1);
+  static const puntosSenDisco = 120;
+
+  /// Ancho mínimo de la banda del disco sin calibrar: p10 ≤ 0,7·mediana y p90 ≥ 1,5·mediana [propuesta].
+  static const anchoMinP10 = 0.7;
+  static const anchoMinP90 = 1.5;
 
   /// Días de historia sin los que se muestra «sin tendencia» (07, Riesgos: pocos datos).
   static const diasMinimos = 3.0;
@@ -183,10 +205,13 @@ abstract final class U {
   /// Días máximos que se muestran en una proyección (más allá, el valor se recorta) [propuesta].
   static const diasMaxProyeccion = 365.0;
 
-  /// Confianza de una proyección de disco: alta con p menor que esto y al menos [diasConfianzaAlta] de historia; media
-  /// con p < pTendenciaFuga [propuesta].
-  static const pConfianzaAlta = 0.001;
-  static const diasConfianzaAlta = 7.0;
+  /// Confianza de una proyección de disco calibrada: alta con p menor que esto y al menos [diasConfianzaAltaDisco] de
+  /// historia; si no, media. Sin calibrar, siempre baja [propuesta].
+  static const pConfianzaAltaDisco = 0.001;
+  static const diasConfianzaAltaDisco = 7.0;
+
+  /// Confianza alta de una fuga [propuesta].
+  static const pConfianzaAltaFuga = 0.001;
 
   /// Commit: minutos de historia (ETS sobre el commit por minuto), mínimo para proyectar y horizonte del aviso (07 §3).
   static const minutosCommit = 30;
@@ -197,14 +222,26 @@ abstract final class U {
   /// mínimo para mostrarla (MB/h) [propuesta].
   static const ventanaFugaMin = 30;
   static const fugaR2 = 0.8;
-  static const puntosMinFuga = 30;
+  static const puntosMinFuga = 60;
   static const puntosMaxFuga = 120;
   static const fugaMinMBHora = 10.0;
+
+  /// Fugas: contra escaleras (la mayoría de las diferencias por minuto suben y ningún salto pasa de esta parte del
+  /// crecimiento), contra aplanamiento (la pendiente de los últimos [ventanaAplanamientoMin] min no baja de esta parte de
+  /// la de la ventana) y se ignoran los primeros [fugaIgnorarInicio] de una app recién vista (arranque) [propuesta].
+  static const fugaFraccionSubidas = 0.5;
+  static const fugaSaltoMax = 0.5;
+  static const ventanaAplanamientoMin = 15;
+  static const fugaAplanamiento = 0.5;
+  static const fugaIgnorarInicio = Duration(minutes: 20);
 
   /// Térmica (07 §4): muestras de 2 s con las que se ajusta el modelo RC, mínimo de pares y horizonte de la predicción.
   static const ventanaTermica = 150;
   static const paresMinTermica = 30;
   static const horizonteTermico = Duration(seconds: 60);
+
+  /// Muestras con que se mide que la temperatura viene subiendo antes de pedir un incidente térmico [propuesta].
+  static const ventanaPendienteTermica = 15;
 
   /// Freno: ventana de la frecuencia de episodios.
   static const ventanaFrenos = Duration(hours: 24);
@@ -224,4 +261,11 @@ abstract final class U {
   static const proyeccionCada = Duration(minutes: 5);
   static const termicaCada = Duration(seconds: 10);
   static const recargaHorarias = Duration(hours: 1);
+
+  /// Un análisis horario leído para la hora t se aplica en el primer tick con hora >= t + esto (tick determinista)
+  /// [propuesta].
+  static const aplicarAnalisisTras = Duration(minutes: 1);
+
+  /// Tope de bandas pendientes de verificar para ACI (por id y horizonte).
+  static const pendientesAciMax = 5000;
 }

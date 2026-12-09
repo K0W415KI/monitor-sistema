@@ -134,6 +134,8 @@ abstract final class Tx {
   static String anios(int n) => '≈ $n años';
   static String bateriaTasa(int pct, int porMes) => '$pct % · −$porMes %/mes';
   static String enDias(String d) => 'en ≈ $d días';
+  static String enMasDeDias(String d) => 'en más de $d días';
+  static const masDeUnAnio = 'más de un año';
   static String vidaSsdDisco(int n) => 'Vida del disco $n al ritmo actual';
   static String masDeAnios(int n) => 'más de $n años';
   static String vecesHoy(int n) => n == 1 ? '1 vez en las últimas 24 h' : '$n veces en las últimas 24 h';
