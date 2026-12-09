@@ -166,6 +166,9 @@ class EscritorSegmento {
   File archivo;
   final int nivel;
   final List<Uint8List> _pendiente = [];
+
+  /// Tipo de cada registro pendiente (los de diccionario nunca se descartan: sin ellos las filas de apps no se leen).
+  final List<int> _tiposPendientes = [];
   int _bytesPendientes = 0;
   int _bueno = 0;
   RandomAccessFile? _raf;
@@ -210,9 +213,14 @@ class EscritorSegmento {
     }
     final r = registroBytes(tipo, payload);
     _pendiente.add(r);
+    _tiposPendientes.add(tipo);
     _bytesPendientes += r.length;
-    while (_bytesPendientes > maxPendiente && _pendiente.length > 1) {
-      _bytesPendientes -= _pendiente.removeAt(0).length;
+    while (_bytesPendientes > maxPendiente) {
+      // El más viejo que no sea de diccionario ni el recién agregado.
+      final i = _tiposPendientes.indexWhere((t) => t != TipoRegistro.diccionario);
+      if (i < 0 || i == _pendiente.length - 1) break;
+      _tiposPendientes.removeAt(i);
+      _bytesPendientes -= _pendiente.removeAt(i).length;
       dev.log('pendiente sobre $maxPendiente bytes: registro viejo descartado',
           name: 'historial');
     }
@@ -243,6 +251,7 @@ class EscritorSegmento {
       r.flushSync();
       _bueno = r.lengthSync();
       _pendiente.clear();
+      _tiposPendientes.clear();
       _bytesPendientes = 0;
       return true;
     } on FileSystemException catch (e) {

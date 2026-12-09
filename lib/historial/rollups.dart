@@ -60,10 +60,17 @@ class Cubeta {
 
 class Rollup {
   /// [esperadas]: muestras que entran en una cubeta completa (por omisión, una cada 2 s).
-  Rollup(this.paso, {int? esperadas}) : esperadas = esperadas ?? paso.inSeconds ~/ 2;
+  /// [maxAbiertas]: tope de cubetas abiertas (si no se pueden escribir por mucho tiempo, se olvidan las más viejas).
+  Rollup(this.paso, {int? esperadas, this.maxAbiertas = 1440}) : esperadas = esperadas ?? paso.inSeconds ~/ 2;
 
   final Duration paso;
-  final int esperadas;
+  final int esperadas, maxAbiertas;
+
+  void _podar() {
+    while (_abiertas.length > maxAbiertas) {
+      _abiertas.remove(_abiertas.keys.reduce((a, b) => a < b ? a : b));
+    }
+  }
 
   /// Cubetas abiertas por inicio (ms desde la época).
   final _abiertas = <int, Map<String, Cubeta>>{};
@@ -83,6 +90,7 @@ class Rollup {
       if (value == null || !value.isFinite) continue;
       c.putIfAbsent(key, Cubeta.new).agregar(value);
     }
+    _podar();
   }
 
   /// Agrega cubetas ya armadas (por ejemplo, las de 1 min para rearmar la hora).
@@ -91,6 +99,7 @@ class Rollup {
     for (final MapEntry(:key, :value) in v.entries) {
       c.putIfAbsent(key, Cubeta.new).fusionar(value);
     }
+    _podar();
   }
 
   bool get vacio => _abiertas.isEmpty;

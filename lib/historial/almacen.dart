@@ -433,7 +433,13 @@ class Almacen {
   /// al cortarse la app no se escriben: se rearman acá).
   void _recuperar() {
     try {
-      final crudos = _archivos(Niveles.crudo);
+      // Un archivo fechado más de un día en el futuro (el reloj estuvo adelantado) no da el último tiempo: con él se
+      // descartaría cada muestra nueva por «vieja».
+      final manana = reloj().add(const Duration(days: 1));
+      final crudos = [
+        for (final f in _archivos(Niveles.crudo))
+          if (_fechaDe(_nombre(f), mensual: false) case final d when d == null || !d.isAfter(manana)) f
+      ];
       if (crudos.isNotEmpty) _ultimoT = _ultimoTiempo(crudos.last);
     } catch (e) {
       dev.log('no se pudo leer el último tiempo del historial: $e', name: 'historial');
@@ -602,7 +608,8 @@ class Almacen {
     int idDe(String clave, String nombre, String? padre, int t) {
       var id = _dic[clave];
       if (id == null) {
-        id = _dic[clave] = _dic.length;
+        // El mayor + 1: un archivo con un registro de diccionario perdido no repite ids.
+        id = _dic[clave] = _dic.isEmpty ? 0 : _dic.values.reduce(math.max) + 1;
         _padreArchivo[clave] = padre;
         e.agregar(TipoRegistro.diccionario, _payloadDiccionario(id, clave, nombre, padre));
       } else if (_padreArchivo[clave] != padre) {
@@ -663,19 +670,33 @@ class Almacen {
 
   /// Escribe el bloque crudo pendiente y las cubetas que cerraron (flush, sin fsync). Una vez por hora aplica la
   /// retención.
+  /// Cada paso (crudo, 1 min, 1 h, retención) va por su lado: un fallo en uno no frena a los demás. Si alguno falló, se
+  /// relanza el primer error al final.
   void volcar() {
-    _volcarCrudo();
+    Object? error;
+    StackTrace? pila;
+    void paso(void Function() f) {
+      try {
+        f();
+      } catch (e, st) {
+        error ??= e;
+        pila ??= st;
+      }
+    }
+
+    paso(_volcarCrudo);
     final t = _ultimoT;
     if (t != null) {
       final ahora = DateTime.fromMillisecondsSinceEpoch(t);
-      _escribirMinutos(_min.cerrarHasta(ahora), aHora: true);
-      _escribirHoras(_hora.cerrarHasta(ahora));
+      paso(() => _escribirMinutos(_min.cerrarHasta(ahora), aHora: true));
+      paso(() => _escribirHoras(_hora.cerrarHasta(ahora)));
     }
     for (final (_, e) in _escritores.values) {
-      e.volcar();
+      paso(e.volcar);
     }
     final m = _monotono();
-    if (_ultimaRetencionMono == null || m - _ultimaRetencionMono! >= const Duration(hours: 1)) retener();
+    if (_ultimaRetencionMono == null || m - _ultimaRetencionMono! >= const Duration(hours: 1)) paso(retener);
+    if (error != null) Error.throwWithStackTrace(error!, pila!);
   }
 
   /// Borra los archivos cuyos datos ya pasaron la retención de su nivel. Si el reloj se apartó del tiempo monótono

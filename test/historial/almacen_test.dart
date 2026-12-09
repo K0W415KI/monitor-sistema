@@ -492,6 +492,84 @@ void main() {
     expect(ticks.length, 30);
   });
 
+  test('volcar: si falla el crudo, igual se escriben las cubetas de 1 min (cada paso por su lado)', () {
+    final a = Almacen(dir, reloj: () => DateTime(2026, 12, 8, 10, 5));
+    final t0 = DateTime(2026, 12, 8, 10, 0);
+    for (var i = 0; i < 40; i++) {
+      a.agregar(_m(t0.add(Duration(seconds: 2 * i))));
+    }
+    final tapon = File('${dir.path}/crudo')..writeAsStringSync('x'); // la carpeta del crudo no se puede crear
+    expect(a.volcar, throwsA(isA<FileSystemException>()));
+    final minutos = [
+      for (final (t, pl) in leerSegmento(_f(dir, 'minuto', '2026-12-08')))
+        if (t == TipoRegistro.rollup) decodificarRollup(pl)
+    ];
+    expect(minutos.map((m) => m.$1), [t0]);
+    tapon.deleteSync();
+    a.cerrar();
+  });
+
+  test('las cubetas abiertas tienen tope: si no se pueden escribir, se olvidan las más viejas', () {
+    final r = Rollup(const Duration(minutes: 1), maxAbiertas: 3);
+    final t0 = DateTime(2026, 12, 8, 10);
+    for (var i = 0; i < 5; i++) {
+      r.agregar(t0.add(Duration(minutes: i)), {'cpu': 1});
+    }
+    expect(r.cerrarTodo().map((c) => c.$1), [for (var i = 2; i < 5; i++) t0.add(Duration(minutes: i))]);
+  });
+
+  test('ids del diccionario: el mayor + 1 (un archivo con huecos no repite ids)', () {
+    final t0 = DateTime(2026, 12, 8, 10);
+    var a = Almacen(dir, reloj: () => t0);
+    a.agregar(_m(t0, apps: [_app('a'), _app('b'), _app('c')]));
+    a.cerrar();
+    // Se pierde el registro de diccionario de «b» (id 1): quedan 0 y 2.
+    final f = _f(dir, 'crudo', '2026-12-08');
+    final regs = leerSegmento(f).toList();
+    f.deleteSync();
+    final e = EscritorSegmento(f, nivel: Niveles.crudo);
+    for (final (t, pl) in regs) {
+      if (t == TipoRegistro.encabezado) continue;
+      if (t == TipoRegistro.diccionario && decodificarEntrada(pl).$2 == 'b') continue;
+      e.agregar(t, pl);
+    }
+    e.cerrar();
+    a = Almacen(dir, reloj: () => t0);
+    a.agregar(_m(t0.add(const Duration(seconds: 2)), apps: [_app('a'), _app('d')]));
+    a.cerrar();
+    final ids = [for (final (t, pl) in leerSegmento(f)) if (t == TipoRegistro.diccionario) decodificarEntrada(pl)];
+    expect(ids.firstWhere((x) => x.$2 == 'd').$1, 3);
+  });
+
+  test('la cola del escritor nunca descarta registros de diccionario', () {
+    final f = File('${dir.path}/x.seg');
+    final e = EscritorSegmento(f, nivel: Niveles.crudo);
+    e.agregar(TipoRegistro.diccionario, [1, 2, 3]);
+    final grande = Uint8List(4 << 20);
+    for (var i = 0; i < 4; i++) {
+      e.agregar(TipoRegistro.crudo, grande); // pasa el tope de 10 MB pendientes: se descartan los crudos más viejos
+    }
+    expect(e.volcar(), isTrue);
+    e.cerrar();
+    expect(_tipos(f), [TipoRegistro.encabezado, TipoRegistro.diccionario, TipoRegistro.crudo, TipoRegistro.crudo]);
+  });
+
+  test('al arrancar no se toma el último tiempo de un archivo fechado más de un día en el futuro', () {
+    final hoy = DateTime(2026, 12, 8, 10);
+    final a = Almacen(dir, reloj: () => DateTime(2027, 3, 1));
+    a.agregar(_m(DateTime(2027, 3, 1)));
+    a.cerrar();
+    final b = Almacen(dir, reloj: () => hoy);
+    b.agregar(_m(hoy));
+    b.cerrar();
+    final ticks = [
+      for (final (t, pl) in leerSegmento(_f(dir, 'crudo', '2026-12-08')))
+        if (t == TipoRegistro.crudo) ...decodificarBloque(pl).tiemposMs
+    ];
+    expect(ticks, [hoy.millisecondsSinceEpoch]);
+    expect(_tipos(_f(dir, 'crudo', '2026-12-08')), isNot(contains(TipoRegistro.hueco)), reason: 'no es un retroceso del reloj');
+  });
+
   test('leerSerie salta un registro con CRC válido y contenido dañado (RangeError)', () async {
     final a = Almacen(dir, reloj: () => DateTime(2026, 12, 8, 10, 5));
     _llenar(a, DateTime(2026, 12, 8, 10, 0), 30);
