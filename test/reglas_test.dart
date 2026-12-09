@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:monitor_sistema/formato.dart';
 import 'package:monitor_sistema/incidentes.dart';
+import 'package:monitor_sistema/modelo.dart';
 import 'package:monitor_sistema/paleta.dart';
 import 'package:monitor_sistema/reglas.dart';
 import 'package:monitor_sistema/textos.dart';
@@ -159,16 +160,19 @@ void main() {
     expect(out.single.dato, grados(92));
   });
 
-  test('freno de GPU es advertencia; potencia recortada es info', () {
-    final gpu = {'nombre': 'RTX', 'temp': 88.0, 'freno': true};
-    final g = ReglasDePiso().actualizar(muestra(gpu: gpu)).single;
-    expect(g.tipo, TipoIncidente.temperatura);
-    expect(g.nivel, Nivel.advertencia);
-    expect(g.titulo, Tx.frenoGpu);
-    final p = ReglasDePiso().actualizar(muestra(pl1: 8)).single;
-    expect(p.tipo, TipoIncidente.cpu);
-    expect(p.nivel, Nivel.info);
-    expect(p.titulo, Tx.potenciaRecortada);
+  test('freno sin grados abre advertencia con el rendimiento; con grados, crítico', () {
+    final sin = ReglasDePiso().actualizar(muestra(freno: true, temp: null, hwOk: false, limiteRend: 62)).single;
+    expect(sin.tipo, TipoIncidente.temperatura);
+    expect(sin.nivel, Nivel.advertencia);
+    expect(sin.titulo, Tx.frenoRendimiento);
+    expect(sin.dato, 'rinde al 62 %');
+    final con = ReglasDePiso().actualizar(muestra(freno: true, temp: 95, limiteRend: 62)).single;
+    expect(con.nivel, Nivel.critico);
+    expect(con.titulo, Tx.frenoCpu);
+  });
+
+  test('presión elevada o normal no abre incidente de freno', () {
+    expect(ReglasDePiso().actualizar(muestra(presion: Presion.elevada, temp: null, hwOk: false)), isEmpty);
   });
 
   test('sin condiciones no hay incidentes y no hay proyecciones', () {

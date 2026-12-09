@@ -74,7 +74,9 @@ class _Nucleos extends StatelessWidget {
     final temps = m.nucleos.map((n) => n.temp).whereType<double>();
     final maxT = temps.isEmpty ? null : temps.reduce(math.max);
     final estado = m.freno
-        ? Pildora(Tx.frenandoPorCalor, nivel: Nivel.critico)
+        ? (m.cpuTemp != null ? Pildora(Tx.frenandoPorCalor, nivel: Nivel.critico) : Pildora(Tx.presionFrenando, nivel: Nivel.advertencia))
+        : m.presion == Presion.elevada
+        ? Pildora(Tx.presionElevada, nivel: Nivel.advertencia)
         : maxT == null
             ? Pildora(Tx.sinTemperaturas)
             : switch (nivelBarra(Metrica.temperatura, maxT, abiertos)) {
@@ -166,14 +168,10 @@ class _Gpu extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.p;
     final t = g.temp;
-    // Sólo se avisa cuando hay freno: en una tarjeta angosta no cabe un rótulo de estado normal. Es advertencia, como
-    // el incidente de freno de la tarjeta gráfica (reglas.dart).
-    final estado = g.freno ? Pildora(Tx.frenandoPorCalor, nivel: Nivel.advertencia) : null;
     final carga = g.carga ?? 0;
     final mem = g.memTotalMB;
     return Tarjeta(
       etiqueta: Tx.tarjetaGrafica,
-      accesorio: estado,
       child: Expanded(
         child: Recortado(
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [

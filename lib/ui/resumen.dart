@@ -113,7 +113,7 @@ class _Tarjetas extends StatelessWidget {
           hi: 100,
           anim: anim,
           compacto: compacto,
-          sinDato: _SinTemperatura(compacto: compacto, alVer: () => estado.ir(Seccion.ajustes))),
+          sinDato: _SinTemperatura(presion: m.presion, compacto: compacto, alVer: () => estado.ir(Seccion.ajustes))),
       _Kpi(
           etiqueta: Tx.potencia,
           serie: h.pot,
@@ -211,28 +211,36 @@ class _Kpi extends StatelessWidget {
   }
 }
 
-/// Temperatura sin dato: qué falta y un botón que lleva a Ajustes (PawnIO o HWiNFO abierto).
+/// Temperatura sin dato: la presión térmica deducida del límite de rendimiento, qué falta y un botón que lleva a Ajustes
+/// (PawnIO o HWiNFO abierto).
 class _SinTemperatura extends StatelessWidget {
-  const _SinTemperatura({required this.compacto, required this.alVer});
+  const _SinTemperatura({required this.presion, required this.compacto, required this.alVer});
+  final Presion presion;
   final bool compacto;
   final VoidCallback alVer;
 
   @override
   Widget build(BuildContext context) {
     final p = context.p;
-    final titulo = Text(Tx.sinTemperaturaCpu, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: p.t2));
-    if (compacto) {
-      return Row(children: [Expanded(child: titulo), const SizedBox(width: 6), Boton(Tx.verComo, onTap: alVer)]);
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        titulo,
-        Flexible(child: Text(Tx.comoVerTemperatura, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: p.t3))),
-        const SizedBox(height: 3),
-        Boton(Tx.verComo, onTap: alVer),
-      ],
+    final (texto, color) = switch (presion) {
+      Presion.normal => (Tx.presionNormal, p.tx),
+      Presion.elevada => (Tx.presionElevada, p.warn),
+      Presion.frenando => (Tx.presionFrenando, p.warn),
+    };
+    final estado = Text.rich(
+      TextSpan(children: [
+        TextSpan(text: '${Tx.presionTermica} · ', style: TextStyle(fontSize: 11, height: 1.1, color: p.t2)),
+        TextSpan(text: texto, style: TextStyle(fontSize: 11, height: 1.1, fontWeight: FontWeight.w700, color: color)),
+      ]),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
     );
+    final titulo = Text(Tx.sinTemperaturaCpu, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, height: 1.1, fontWeight: FontWeight.w600, color: p.t2));
+    return Row(children: [
+      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [estado, titulo])),
+      const SizedBox(width: 6),
+      Boton(Tx.verComo, onTap: alVer),
+    ]);
   }
 }
 

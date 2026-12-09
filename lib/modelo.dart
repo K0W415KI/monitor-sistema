@@ -32,11 +32,9 @@ class Disco {
 class Gpu {
   final String nombre;
   final double? temp, caliente, carga, potencia, memUsadaMB, memLibreMB, relojMHz, ventiladorRpm;
-  final bool freno;
-
   /// Integrada: usa memoria compartida con el sistema.
   final bool integrada;
-  const Gpu(this.nombre, this.temp, this.caliente, this.carga, this.potencia, this.memUsadaMB, this.memLibreMB, this.relojMHz, this.ventiladorRpm, this.freno,
+  const Gpu(this.nombre, this.temp, this.caliente, this.carga, this.potencia, this.memUsadaMB, this.memLibreMB, this.relojMHz, this.ventiladorRpm,
       {this.integrada = false});
 
   double? get memTotalMB => memUsadaMB == null || memLibreMB == null ? null : memUsadaMB! + memLibreMB!;
@@ -45,7 +43,7 @@ class Gpu {
 /// De dónde vienen los grados del procesador.
 enum FuenteTemp { pawnio, hwinfo }
 
-/// Presión térmica del procesador (la calcula la tarea 6; mientras tanto, siempre normal).
+/// Presión térmica del procesador (la calcula el lector con `EvaluadorPresion`).
 enum Presion { normal, elevada, frenando }
 
 /// Contexto de uso en el tick: si el usuario está frente al equipo y qué app tiene adelante (sólo el nombre de imagen).
@@ -125,9 +123,8 @@ class Muestra {
 
   /// Hay grados del procesador de HWiNFO (abierto por el usuario, con memoria compartida).
   final bool hwOk;
-  final double? cpuTemp, potencia, pl1;
+  final double? cpuTemp, potencia;
   final FuenteTemp? fuenteTemp;
-  final bool freno;
   final List<Nucleo> nucleos;
   final List<Gpu> gpus;
   final double? batDesgaste, batWh, batTasaCarga, batTasaDescarga, batDisenoWh;
@@ -168,8 +165,6 @@ class Muestra {
     required this.cpuTemp,
     required this.fuenteTemp,
     required this.potencia,
-    required this.pl1,
-    required this.freno,
     required this.nucleos,
     required this.gpus,
     required this.batDesgaste,
@@ -201,7 +196,8 @@ class Muestra {
     return mhzEfectivo == null ? null : mhzEfectivo! / 1000;
   }
 
-  bool get potenciaRecortada => pl1 != null && pl1! > 0 && pl1! < 15;
+  /// El procesador está limitando su rendimiento (por calor o por potencia).
+  bool get freno => presion == Presion.frenando;
 
   /// La primera placa dedicada o, si no hay, la primera.
   Gpu? get gpu {
@@ -232,9 +228,6 @@ class Muestra {
       for (final x in (m['gpus'] as List? ?? const []).cast<Map>())
         _gpu(x.cast<String, Object?>()),
     ];
-    // Algunos equipos de escritorio informaban un PL1 absurdo (miles de W): es «sin límite», no un dato. El lector ya no
-    // lo manda (sin reemplazo nativo); queda para las pruebas de reglas.
-    final pl1 = d(hw['pl1']);
     final cpuTemp = ok ? d(hw['cpuTemp']) : null;
 
     // Núcleos: temperatura (y frecuencia, si viene) de HWiNFO; uso de los procesadores lógicos.
@@ -294,8 +287,6 @@ class Muestra {
       cpuTemp: cpuTemp,
       fuenteTemp: cpuTemp == null ? null : FuenteTemp.values.asNameMap()[hw['fuente']] ?? FuenteTemp.hwinfo,
       potencia: d(sen['potencia']),
-      pl1: pl1 != null && pl1 < 1000 ? pl1 : null,
-      freno: hw['freno'] == true,
       nucleos: nucleos,
       gpus: gpus,
       batDesgaste: d(bt['desgaste']),
@@ -325,7 +316,6 @@ class Muestra {
     final usada = d(g['memUsadaMB']), total = d(g['memTotalMB']);
     final libre = d(g['memLibreMB']) ?? (usada != null && total != null ? (total - usada).clamp(0, double.infinity).toDouble() : null);
     return Gpu(g['nombre'] as String, d(g['temp']), d(g['caliente']), d(g['carga']), d(g['potencia']), usada, libre, d(g['relojMHz']), d(g['ventiladorRpm']),
-        g['freno'] == true,
         integrada: g['integrada'] == true);
   }
 }

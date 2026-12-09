@@ -14,6 +14,7 @@ import 'sensores/bateria.dart';
 import 'sensores/discos.dart';
 import 'sensores/gpu.dart';
 import 'sensores/pdh.dart';
+import 'sensores/presion.dart';
 import 'textos.dart';
 
 /// Reparte las rutas PDH entre tres consultas con distinta cadencia: la principal (cada tick), la de `GPU Engine`
@@ -70,6 +71,7 @@ class Lector {
   /// sostiene el último valor hasta [_potenciaSostenida] ticks.
   static const _potenciaSostenida = 2;
   double? _potencia;
+  final _evaluadorPresion = EvaluadorPresion();
   int _sinPotencia = 0;
 
   /// Un sensor que lanza no corta la lectura: se usa un valor de reemplazo y se anota una vez por fuente.
@@ -215,6 +217,9 @@ class Lector {
     final e = _seguro<Energia?>('energia', energia, null);
     final tasa = bat?.tasaW;
     final potencia = _sostenerPotencia(pdh.potenciaCpuW);
+    final hw = _seguro('hwinfo', _hw, const <String, Object?>{'ok': false});
+    final presion = _evaluadorPresion.agregar(
+        cpu: cpu, limiteRend: pdh.limiteRendPct, flags: pdh.limiteFlags, cpuTemp: hw['ok'] == true ? (hw['cpuTemp'] as num?)?.toDouble() : null, zonaC: pdh.zonaTermicaC);
 
     return {
       't': ahora.millisecondsSinceEpoch,
@@ -228,8 +233,9 @@ class Lector {
       'topMem': [for (final x in topMem.take(5)) [x.key, x.value[0], x.value[1]]],
       'energia': e == null ? [true, 255, -1] : [e.enchufada, e.porcentaje, e.segundosRestantes],
       'discos': discos,
-      'hw': _seguro('hwinfo', _hw, const {'ok': false}),
+      'hw': hw,
       'sen': {
+        'presion': presion.name,
         'potencia': potencia,
         'limiteRend': pdh.limiteRendPct,
         'mhzEfectivo': pdh.mhzEfectivo,

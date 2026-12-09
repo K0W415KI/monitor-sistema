@@ -43,12 +43,13 @@ Muestra muestra({
   double ramPct = 40,
   double? temp = 61,
   double? potencia = 9.4,
-  double? pl1,
   int batPct = 82,
   bool enchufada = true,
   List<Map<String, Object?>>? discos,
   bool hwOk = true,
   bool freno = false,
+  Presion? presion,
+  double? limiteRend,
   Map<String, Object?>? gpu,
   List<Map<String, Object?>>? gpus,
   int? batCiclos,
@@ -58,8 +59,8 @@ Muestra muestra({
   List<List<Object>> topMem = const [],
 }) =>
     Muestra.desde(mapaMuestra(
-        cpu: cpu, ramPct: ramPct, temp: temp, potencia: potencia, pl1: pl1, batPct: batPct, enchufada: enchufada,
-        discos: discos, hwOk: hwOk, freno: freno, gpu: gpu, gpus: gpus, batCiclos: batCiclos, nucleos: nucleos, hora: hora,
+        cpu: cpu, ramPct: ramPct, temp: temp, potencia: potencia, batPct: batPct, enchufada: enchufada,
+        discos: discos, hwOk: hwOk, freno: freno, presion: presion, limiteRend: limiteRend, gpu: gpu, gpus: gpus, batCiclos: batCiclos, nucleos: nucleos, hora: hora,
         topCpu: topCpu, topMem: topMem));
 
 /// Lo mismo que [muestra] pero como `Map` crudo, tal como lo manda el lector por el `Stream`.
@@ -68,12 +69,13 @@ Map<String, Object?> mapaMuestra({
   double ramPct = 40,
   double? temp = 61,
   double? potencia = 9.4,
-  double? pl1,
   int batPct = 82,
   bool enchufada = true,
   List<Map<String, Object?>>? discos,
   bool hwOk = true,
   bool freno = false,
+  Presion? presion,
+  double? limiteRend,
   Map<String, Object?>? gpu,
   List<Map<String, Object?>>? gpus,
   int? batCiclos,
@@ -96,15 +98,15 @@ Map<String, Object?> mapaMuestra({
     'topMem': topMem,
     'energia': [enchufada, batPct, 3600],
     'discos': discos ?? [discoMap()],
-    // Grados de HWiNFO (si está abierto); freno y pl1 sólo los arman las pruebas de reglas.
+    // Grados de HWiNFO (si está abierto). `freno: true` equivale a presión frenando.
     'hw': {
       'ok': hwOk,
       'cpuTemp': temp,
-      'pl1': pl1,
-      'freno': freno,
       'nucleos': nucleos,
     },
     'sen': {
+      'presion': (presion ?? (freno ? Presion.frenando : Presion.normal)).name,
+      'limiteRend': limiteRend,
       'potencia': potencia,
       'bat': {'desgaste': 5.0, 'wh': 40.0, 'tasaCarga': null, 'tasaDescarga': null, 'ciclos': batCiclos, 'disenoWh': null},
     },

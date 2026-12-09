@@ -115,28 +115,25 @@ class ReglasDePiso implements ProveedorIncidentes {
       _temperatura.agregarCalma();
     }
 
-    // Potencia recortada es info; la CPU sostenida (crítica) tiene prioridad sobre ella.
     if (_cpu.abierto) {
       out.add(_sostenido(_cpu, TipoIncidente.cpu, Tx.cpuAlta, Tx.sostenido(pct(m.cpu))));
-    } else if (m.potenciaRecortada) {
-      out.add(_instantaneo(t, TipoIncidente.cpu, Nivel.info, Tx.potenciaRecortada, vatios(m.pl1!)));
-    } else {
-      _instantaneos.remove('cpu:');
     }
 
     if (_memoria.abierto) {
       out.add(_sostenido(_memoria, TipoIncidente.memoria, Tx.memoriaAlta, Tx.enUso(pct(m.ramPct))));
     }
 
-    // Temperatura: freno de CPU (crítico, instantáneo) > sostenida (crítica) > freno de GPU (advertencia).
-    final tc = m.cpuTemp, tg = m.gpu?.temp;
-    if (m.freno) {
-      out.add(_instantaneo(t, TipoIncidente.temperatura, Nivel.critico, Tx.frenoCpu, tc == null ? '' : grados(tc),
+    // Temperatura: freno de CPU con grados (crítico, instantáneo) > sostenida (crítica). Sin grados, el freno se deduce del
+    // límite de rendimiento y es advertencia. La tarjeta gráfica no tiene fuente nativa de freno térmico.
+    final tc = m.cpuTemp;
+    if (m.freno && tc != null) {
+      out.add(_instantaneo(t, TipoIncidente.temperatura, Nivel.critico, Tx.frenoCpu, grados(tc),
           serie: _temperatura.serie, limite: _temperatura.limite));
     } else if (_temperatura.abierto) {
       out.add(_sostenido(_temperatura, TipoIncidente.temperatura, Tx.temperaturaAlta, grados(tc ?? _temperatura.serie.last)));
-    } else if (m.gpu?.freno == true) {
-      out.add(_instantaneo(t, TipoIncidente.temperatura, Nivel.advertencia, Tx.frenoGpu, tg == null ? '' : grados(tg)));
+    } else if (m.freno) {
+      final lim = m.limiteRend;
+      out.add(_instantaneo(t, TipoIncidente.temperatura, Nivel.advertencia, Tx.frenoRendimiento, lim == null ? '' : Tx.rindeAl(pct(lim))));
     } else {
       _instantaneos.remove('temperatura:');
     }

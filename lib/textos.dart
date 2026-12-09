@@ -43,8 +43,11 @@ abstract final class Tx {
   static const memoria = 'Memoria';
   static const temperatura = 'Temperatura';
   static const potencia = 'Potencia';
+  static const presionTermica = 'Presión térmica';
+  static const presionNormal = 'Normal';
+  static const presionElevada = 'Elevada';
+  static const presionFrenando = 'Frenando';
   static const sinTemperaturaCpu = 'Sin temperatura del procesador';
-  static const comoVerTemperatura = 'Se puede ver con PawnIO o con HWiNFO abierto';
   static const verComo = 'Ver cómo';
   static const sinPotencia = 'Sin datos · Este equipo no informa la potencia del procesador';
 
@@ -172,8 +175,8 @@ abstract final class Tx {
   static const cpuAlta = 'Uso de CPU alto';
   static const temperaturaAlta = 'Temperatura alta';
   static const frenoCpu = 'El procesador está frenando por temperatura';
-  static const frenoGpu = 'La tarjeta gráfica está frenando por temperatura';
-  static const potenciaRecortada = 'Potencia recortada';
+  static const frenoRendimiento = 'El procesador está limitando su rendimiento';
+  static String rindeAl(String pct) => 'rinde al $pct';
   static String discoCasiLleno(String u) => 'Disco $u casi lleno';
   static String saludDisco(String d) =>
       'El disco $d reporta un problema S.M.A.R.T.';
