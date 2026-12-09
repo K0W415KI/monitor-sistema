@@ -87,6 +87,17 @@ finally {
     if ($h -ne [IntPtr]::Zero) { [void][W.U]::PostMessageW($h, 0x111, 40103, 0) } # Salir del menú de la bandeja
     if (-not $p.WaitForExit(25000)) { Stop-Process -Id $p.Id -Force; [void]$p.WaitForExit(5000) }
   }
+  # Tamaño del historial (tarea 1.18): bytes por minuto de lo que grabó la app desde que arrancó (al salir vuelca todo).
+  if ($resumen -and $p) {
+    $minutosApp = ($p.ExitTime - $p.StartTime).TotalMinutes
+    $hist = Join-Path $perfil 'historial'
+    function BytesDe([string]$d) { if (Test-Path $d) { (Get-ChildItem $d -Recurse -File | Measure-Object Length -Sum).Sum } else { 0 } }
+    $crudo = BytesDe (Join-Path $hist 'crudo')
+    $total = BytesDe $hist
+    $linea = ("historial: crudo {0:N0} B/min, total {1:N0} B/min ({2:N1} min grabados)" -f ($crudo / $minutosApp), ($total / $minutosApp), $minutosApp)
+    Write-Host $linea
+    Add-Content (Join-Path $PSScriptRoot 'medir_oculta.txt') $linea -Encoding utf8
+  }
   foreach ($v in 'Ventana', 'AvisoCerrar') {
     if ($null -eq $respaldo[$v]) { if (Test-Path $clave) { Remove-ItemProperty $clave -Name $v -ErrorAction SilentlyContinue } }
     else { New-ItemProperty $clave -Name $v -Value $respaldo[$v] -PropertyType $(if ($v -eq 'Ventana') { 'Binary' } else { 'String' }) -Force | Out-Null }

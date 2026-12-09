@@ -1,5 +1,5 @@
-import 'formato.dart';
-import 'incidentes.dart';
+import 'formato_base.dart';
+import 'incidentes_base.dart';
 import 'inteligencia/umbrales.dart';
 import 'modelo.dart';
 import 'textos.dart';

@@ -63,7 +63,9 @@ abstract final class U {
   static const horasSketch = 168;
 
   /// Pisos de σ por serie (CPU y memoria en puntos, temperatura en °C, potencia en W, fallos duros por s, privados en MB).
-  static const pisoSigma = {'cpu': 0.5, 'commit': 0.5, 'memStall': 0.5, 'potencia': 0.5, 'temp': 1.0, 'hardRate': 50.0, 'priv': 16.0};
+  /// Potencia 0,5 → 3 W [propuesta, calibración 1.17 con días sintéticos]: con 0,5 W cada pico de fondo de la CPU de
+  /// medio minuto abría «Potencia alta» (8 falsas alarmas por día de 11); un escalón real de CPU lo detecta su serie.
+  static const pisoSigma = {'cpu': 0.5, 'commit': 0.5, 'memStall': 0.5, 'potencia': 3.0, 'temp': 1.0, 'hardRate': 50.0, 'priv': 16.0};
 
   /// CPU (%) sobre la que una app cuenta como activa (fracción activa).
   static const appActivaCpu = 0.5;
@@ -101,8 +103,10 @@ abstract final class U {
   static const tauSuave = Duration(seconds: 20);
 
   /// Tope de |z| que entra a CUSUM y a la EWMA (winsorizado, como el recorte de Huber): un pico corto con σ chica no
-  /// sostiene la alarma por sí solo [propuesta, a calibrar en la tarea 17].
-  static const zTope = 2 * zEntrar;
+  /// sostiene la alarma por sí solo. 2 × zEntrar → 1,25 × zEntrar [propuesta, calibración 1.17 con días sintéticos]:
+  /// con 8 el z suavizado (τ 20 s) pasaba 4 a los 14 s y cada pico de fondo de 45 s abría un aviso; con 5 tarda ~32 s,
+  /// así un pico de hasta un minuto no llega a sostenerse 30 s y un escalón de 2 min abre al minuto.
+  static const zTope = 1.25 * zEntrar;
 
   /// Congelación máxima de una serie con la alarma abierta: después la alarma cierra y la base adopta el nivel nuevo
   /// [propuesta].

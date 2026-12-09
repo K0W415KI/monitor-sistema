@@ -93,7 +93,7 @@ void main() {
   setUpAll(() => _aprendida = _crearAprendida());
   tearDownAll(() => _aprendida.deleteSync(recursive: true));
 
-  test('escalón sostenido de CPU 20 → 70 % con base aprendida abre un incidente cpu entre 30 y 60 s', () async {
+  test('escalón sostenido de CPU 20 → 70 % con base aprendida abre un incidente cpu entre 30 y 75 s', () async {
     final g = _Guion(await _aprendido());
     for (var i = 0; i < 30; i++) {
       expect(g.tick(), isEmpty);
@@ -104,7 +104,7 @@ void main() {
       if (g.tick(cpu: 70).any((x) => x.tipo == TipoIncidente.cpu)) abierto = g.t;
     }
     expect(abierto, isNotNull);
-    expect(abierto!.difference(inicio).inSeconds, inInclusiveRange(30, 60));
+    expect(abierto!.difference(inicio).inSeconds, inInclusiveRange(30, 75));
     final i = g.de('cpu:')!;
     expect(i.nivel, Nivel.advertencia);
     expect(i.titulo, Tx.cpuAlta);
@@ -429,15 +429,17 @@ void main() {
     for (var i = 0; i < 30; i++) {
       g.tick();
     }
-    // +1,5 W por minuto. Ojo: con la base adoptando, cualquier rampa termina cerrando (la EWMA la sigue con un retraso
-    // y su σ crece con ese retraso, z → 1); acá se verifica que sigue abierta bastante después de descongelar.
+    // +6 W por minuto (con el piso de σ de 3 W, 1.17, una rampa de 1,5 W/min no se separa de lo normal). Ojo: con la
+    // base adoptando, cualquier rampa termina cerrando (la EWMA la sigue con un retraso y su σ crece con ese retraso,
+    // z → 1); acá se verifica que sigue abierta bastante después de descongelar.
     var w = 10.0;
     while (g.de('potencia:') == null) {
-      g.tick(potencia: w += 0.05);
+      expect(w, lessThan(200), reason: 'la rampa no abrió');
+      g.tick(potencia: w += 0.2);
     }
     final abrio = g.t;
     while (g.t.difference(abrio) < const Duration(minutes: 50)) {
-      g.tick(potencia: w += 0.05);
+      g.tick(potencia: w += 0.2);
       expect(g.de('potencia:'), isNotNull, reason: 'a ${g.t.difference(abrio)} con ${w.toStringAsFixed(1)} W');
     }
     expect(g.motor.lineasBase.congelada('potencia'), isFalse);

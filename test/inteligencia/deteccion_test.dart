@@ -184,7 +184,7 @@ void main() {
       final d = DetectorSerie('cpu');
       var t = t0;
       final primera = correr(d, 8, const Duration(minutes: 29), t)!;
-      expect(primera.difference(t).inSeconds, inInclusiveRange(30, 60));
+      expect(primera.difference(t).inSeconds, inInclusiveRange(30, 75)); // z tope 5 (1.17): ~32 s hasta z suavizado 4 + 30 s sostenido
       expect(d.abierta, isTrue);
       t = t.add(const Duration(minutes: 29));
       correr(d, 0, const Duration(minutes: 2), t);
@@ -192,7 +192,7 @@ void main() {
       expect(d.cusum.s, lessThanOrEqualTo(d.cusum.h)); // sin el reinicio quedaría en miles
       t = t.add(const Duration(minutes: 2));
       final segunda = correr(d, 8, const Duration(minutes: 2), t)!;
-      expect(segunda.difference(t).inSeconds, inInclusiveRange(30, 60));
+      expect(segunda.difference(t).inSeconds, inInclusiveRange(30, 75)); // z tope 5 (1.17): ~32 s hasta z suavizado 4 + 30 s sostenido
     });
 
     test('congelación máxima: a los 30 min observados descongela sin cerrar; cierra sola cuando z baja', () {
@@ -246,7 +246,7 @@ void main() {
       expect(d.cusum.s, 0);
       // Una muestra alta no alcanza: CUSUM tiene que volver a juntar evidencia y la histéresis sostenerla.
       final abrio = correr(d, 8, const Duration(minutes: 2), t)!;
-      expect(abrio.difference(t).inSeconds, inInclusiveRange(30, 60));
+      expect(abrio.difference(t).inSeconds, inInclusiveRange(30, 75)); // z tope 5 (1.17): ~32 s hasta z suavizado 4 + 30 s sostenido
     });
 
     test('un hueco no le cambia el z suavizado a una serie silenciada', () {

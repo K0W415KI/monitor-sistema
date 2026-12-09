@@ -10,10 +10,10 @@ import 'dart:io';
 import 'dart:isolate';
 import 'dart:math' as math;
 
-import '../formato.dart';
+import '../formato_base.dart';
 import '../historial/almacen.dart';
 import '../historial/segmentos.dart';
-import '../incidentes.dart';
+import '../incidentes_base.dart';
 import '../modelo.dart';
 import '../textos.dart';
 import 'autoevaluacion.dart';

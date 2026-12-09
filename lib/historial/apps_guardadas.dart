@@ -197,29 +197,36 @@ class AppsComoGuardadas {
 /// Un tick reproducido del crudo: hora y apps de la vista.
 typedef TickApps = ({DateTime t, List<App> apps});
 
+/// Un tick del crudo: hora, valores de las columnas con dato (salvo el primer plano), apps de la vista y claves de las
+/// apps que terminaron en el tick.
+typedef TickCrudo = ({DateTime t, Map<String, double> valores, List<App> apps, List<String> fin});
+
 /// Reproduce las apps de un archivo crudo, tick por tick, con la misma vista que arma el motor en vivo.
-List<TickApps> reproducirCrudo(File f) {
+List<TickApps> reproducirCrudo(File f) => [for (final x in recorrerCrudo(f)) (t: x.t, apps: x.apps)];
+
+/// Recorre un archivo crudo tick por tick: columnas y apps con la vista que arma el motor en vivo. Con [vista] se sigue
+/// la de los archivos anteriores (el replay de varios días, como la vista en vivo, que no se vacía a medianoche).
+Iterable<TickCrudo> recorrerCrudo(File f, {VistaApps? vista}) sync* {
   final dic = <int, String>{};
-  final vista = VistaApps();
-  final out = <TickApps>[];
+  final v = vista ?? VistaApps();
   // Cambios de padre (hora, clave, padre) que valen desde un tick del bloque que sigue.
   final cambios = <(int, String, String?)>[];
-  vista.nuevoDia(f.path);
+  v.nuevoDia(f.path);
   for (final (tipo, pl) in leerSegmento(f)) {
     if (tipo == TipoRegistro.diccionario) {
       final (id, clave, _, padre, desde) = decodificarEntrada(pl);
       dic[id] = clave;
-      desde == null ? vista.padre(clave, padre) : cambios.add((desde, clave, padre));
+      desde == null ? v.padre(clave, padre) : cambios.add((desde, clave, padre));
     } else if (tipo == TipoRegistro.hueco) {
       decodificarHueco(pl);
-      vista.hueco();
+      v.hueco();
     } else if (tipo == TipoRegistro.crudo) {
       final b = decodificarBloque(pl);
       final colPp = b.columnas.indexWhere((c) => c.nombre == columnaPrimerPlano);
       for (var i = 0; i < b.tiemposMs.length; i++) {
         while (cambios.isNotEmpty && cambios.first.$1 <= b.tiemposMs[i]) {
           final (_, c, p) = cambios.removeAt(0);
-          vista.padre(c, p);
+          v.padre(c, p);
         }
         final rows = b.apps[i];
         final instantanea = rows.isNotEmpty && rows.first[0] == filaInstantanea[0];
@@ -242,11 +249,20 @@ List<TickApps> reproducirCrudo(File f) {
           }
           filas.add((clave: c, cpu: r[1].toDouble(), privMB: r[2].toDouble(), duros: r[3].toDouble(), ioKBs: r[4].toDouble()));
         }
-        vista.tick(instantanea: instantanea, filas: filas, ws: ws, terminadas: fin);
+        v.tick(instantanea: instantanea, filas: filas, ws: ws, terminadas: fin);
         final ppId = colPp < 0 ? null : b.valores[colPp][i];
-        out.add((t: DateTime.fromMillisecondsSinceEpoch(b.tiemposMs[i]), apps: vista.apps(primerPlano: ppId == null ? null : dic[ppId.round()])));
+        final valores = <String, double>{};
+        for (var k = 0; k < b.columnas.length; k++) {
+          final x = b.valores[k][i];
+          if (x != null && k != colPp) valores[b.columnas[k].nombre] = x;
+        }
+        yield (
+          t: DateTime.fromMillisecondsSinceEpoch(b.tiemposMs[i]),
+          valores: valores,
+          apps: v.apps(primerPlano: ppId == null ? null : dic[ppId.round()]),
+          fin: fin,
+        );
       }
     }
   }
-  return out;
 }

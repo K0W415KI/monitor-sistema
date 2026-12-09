@@ -43,9 +43,9 @@ Future<void> main(List<String> args) async {
   const bios = r'HARDWARE\DESCRIPTION\System\BIOS';
   final fabricante = [registro(bios, 'SystemManufacturer'), registro(bios, 'SystemProductName')].whereType<String>().join(' ').replaceAll(' Inc.', '');
   final cpu = (registro(r'HARDWARE\DESCRIPTION\System\CentralProcessor\0', 'ProcessorNameString') ?? '').replaceAll(RegExp(r'\(R\)|\(TM\)'), '').replaceAll(RegExp(r'\d+th Gen |Intel |CPU '), '').trim();
-  if (Platform.environment['MONITOR_PERF'] == '1') _medirCuadros();
   corregirRuta();
   final proveedor = proveedorPorEntorno(Platform.environment);
+  if (Platform.environment['MONITOR_PERF'] == '1') _medirCuadros(proveedor is MotorInteligente ? proveedor : null);
   // Líneas base: se leen antes de la primera muestra y se guardan cada hora y al salir.
   if (proveedor is MotorInteligente) {
     await proveedor.cargar();
@@ -98,10 +98,21 @@ Future<void> guardarPendiente(Duration espera,
 Future<List<PuntoHistorico>> _leerAparte(String ruta, String columna, Periodo periodo) =>
     Isolate.run(() => leerSerie(Directory(ruta), columna, periodo));
 
-/// Diagnóstico: con MONITOR_PERF=1 escribe cada 10 s cuántos cuadros se dibujaron y cuánto costaron.
-void _medirCuadros() {
+/// Diagnóstico: con MONITOR_PERF=1 escribe cada 10 s cuántos cuadros se dibujaron y cuánto costaron, y el p50 y p99
+/// de `ultimoTick` del motor (muestreado cada 2 s, el período del lector).
+void _medirCuadros(MotorInteligente? motor) {
   final log = File('${Directory.systemTemp.path}/monitor-cuadros.txt');
   var n = 0, build = 0, raster = 0, inicio = DateTime.now();
+  final ticks = <int>[];
+  if (motor != null) Timer.periodic(const Duration(seconds: 2), (_) => ticks.add(motor.ultimoTick.inMicroseconds));
+  String costoMotor() {
+    if (ticks.isEmpty) return '';
+    final l = [...ticks]..sort();
+    ticks.clear();
+    int p(double q) => l[((l.length - 1) * q).round()];
+    return ' motor p50=${p(0.5)}µs p99=${p(0.99)}µs';
+  }
+
   SchedulerBinding.instance.addTimingsCallback((ts) {
     for (final t in ts) {
       n++;
@@ -110,7 +121,7 @@ void _medirCuadros() {
     }
     final seg = DateTime.now().difference(inicio).inMilliseconds / 1000;
     if (seg >= 10) {
-      log.writeAsStringSync('${DateTime.now().toIso8601String()} cuadros=$n (${(n / seg).toStringAsFixed(1)}/s) armado=${n == 0 ? 0 : build ~/ n}µs dibujo=${n == 0 ? 0 : raster ~/ n}µs rss=${ProcessInfo.currentRss >> 20}MB\n', mode: FileMode.append);
+      log.writeAsStringSync('${DateTime.now().toIso8601String()} cuadros=$n (${(n / seg).toStringAsFixed(1)}/s) armado=${n == 0 ? 0 : build ~/ n}µs dibujo=${n == 0 ? 0 : raster ~/ n}µs rss=${ProcessInfo.currentRss >> 20}MB${costoMotor()}\n', mode: FileMode.append);
       n = build = raster = 0;
       inicio = DateTime.now();
     }

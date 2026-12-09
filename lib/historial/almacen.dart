@@ -74,6 +74,8 @@ List<(Columna, double?)> medidasDe(Map<String, Object?> m) {
   // Totales casi constantes (no pesan comprimidos): sin ellos el replay no puede rearmar libres ni restantes.
   final com = _lista(m['com']);
   c('comTotalMB', 1, com.length > 1 && _d(com[1]) != null ? _d(com[1])! / _mb : null);
+  // Tarea 17: la RAM total también (el motor la usa para el disponible mínimo y el contrafactual de los culpables).
+  c('ramTotalMB', 1, ram.length > 1 && (_d(ram[1]) ?? 0) > 0 ? _d(ram[1])! / _mb : null);
   c('avail', 0.1, ram.length > 1 && _d(ram[0]) != null && (_d(ram[1]) ?? 0) > 0 ? (_d(ram[1])! - _d(ram[0])!) / _d(ram[1])! * 100 : null);
   c('hard', 1, _d(sen['hardRate']));
   c('soft', 1, _d(sen['softRate']));
@@ -110,6 +112,10 @@ List<(Columna, double?)> medidasDe(Map<String, Object?> m) {
     }
     final n = d['numero'];
     if (n is! int) continue;
+    // Tarea 17: qué disco físico tiene cada grupo de unidades y su bus (latencia típica si no la informa), para que el
+    // replay sepa cuál es el de C.
+    if (letras.isNotEmpty) c('disco:${letras.join()}', 1, n.toDouble());
+    c('bus:$n', 1, switch (d['bus']) { 'nvme' => 1, 'sata' => 2, _ => 0 });
     final vida = _d(d['vida']), escrito = _d(d['escritoGB']);
     c('actividad:$n', 0.1, _d(d['actividad']));
     c('latencia:$n', 0.01, _d(d['latenciaMs']));

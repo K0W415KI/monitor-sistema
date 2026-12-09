@@ -3,7 +3,7 @@
 
 import 'dart:math' as math;
 
-import '../incidentes.dart';
+import '../incidentes_base.dart';
 import 'senales.dart';
 import 'umbrales.dart';
 

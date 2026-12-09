@@ -200,15 +200,30 @@ class Muestra {
   });
 
   /// La misma muestra con otras apps (la vista que guarda el historial, para que el motor dé lo mismo al reprocesar).
-  Muestra conApps(List<App> otras, {List<String> fin = const []}) => Muestra._(
+  Muestra conApps(List<App> otras, {List<String> fin = const []}) => _con(apps: otras, appsFin: fin);
+
+  /// La misma muestra con otros valores (inyecciones del replay de calibración, tarea 17).
+  Muestra con({double? cpu, int? ramUsada, int? comUsada, double? cpuTemp, double? potencia, double? hardRate}) =>
+      _con(cpu: cpu, ramUsada: ramUsada, comUsada: comUsada, cpuTemp: cpuTemp, potencia: potencia, hardRate: hardRate);
+
+  Muestra _con(
+          {double? cpu,
+          int? ramUsada,
+          int? comUsada,
+          double? cpuTemp,
+          double? potencia,
+          double? hardRate,
+          List<App>? apps,
+          List<String>? appsFin}) =>
+      Muestra._(
         hora: hora,
         remoto: remoto,
-        cpu: cpu,
+        cpu: cpu ?? this.cpu,
         logicos: logicos,
         nucleosLogicos: nucleosLogicos,
-        ramUsada: ramUsada,
+        ramUsada: ramUsada ?? this.ramUsada,
         ramTotal: ramTotal,
-        comUsada: comUsada,
+        comUsada: comUsada ?? this.comUsada,
         comTotal: comTotal,
         wsl: wsl,
         topCpu: topCpu,
@@ -218,9 +233,9 @@ class Muestra {
         batSeg: batSeg,
         discos: discos,
         hwOk: hwOk,
-        cpuTemp: cpuTemp,
+        cpuTemp: cpuTemp ?? this.cpuTemp,
         fuenteTemp: fuenteTemp,
-        potencia: potencia,
+        potencia: potencia ?? this.potencia,
         nucleos: nucleos,
         gpus: gpus,
         batDesgaste: batDesgaste,
@@ -232,15 +247,15 @@ class Muestra {
         limiteRend: limiteRend,
         limiteFlags: limiteFlags,
         mhzEfectivo: mhzEfectivo,
-        hardRate: hardRate,
+        hardRate: hardRate ?? this.hardRate,
         softRate: softRate,
         cola: cola,
         zonaTermica: zonaTermica,
         comprimidaBytes: comprimidaBytes,
         cpuMaxNucleo: cpuMaxNucleo,
         nucleosSaturados: nucleosSaturados,
-        apps: otras,
-        appsFin: fin,
+        apps: apps ?? this.apps,
+        appsFin: appsFin ?? this.appsFin,
         eventos: eventos,
         ctx: ctx,
         presion: presion,

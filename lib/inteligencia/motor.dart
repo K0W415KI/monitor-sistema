@@ -9,8 +9,8 @@ import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import '../formato.dart';
-import '../incidentes.dart';
+import '../formato_base.dart';
+import '../incidentes_base.dart';
 import '../modelo.dart';
 import '../reglas.dart';
 import '../textos.dart';
