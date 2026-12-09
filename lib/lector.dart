@@ -609,7 +609,10 @@ void _principal((SendPort, String?) args) {
       (historial?.borrar() ?? Future.value(true)).then((ok) => salida.send({'evento': 'historialBorrado', 'ok': ok}));
     } else if (m is String && m.contains(':')) {
       // ShellExecute puede tardar segundos: fuera del isolate del lector, que no pierde ticks.
-      Isolate.run(() => abrir(m, mostrar: 1)).catchError((Object e) => dev.log('no se pudo abrir $m: $e', name: 'lector'));
+      Isolate.run(() => abrir(m, mostrar: 1)).catchError((Object e) {
+        dev.log('no se pudo abrir $m: $e', name: 'lector');
+        return false;
+      });
     }
   });
 }
