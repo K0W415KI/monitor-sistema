@@ -15,6 +15,7 @@ class Tarjeta extends StatelessWidget {
     required this.child,
     this.borde,
     this.padding = const EdgeInsets.fromLTRB(12, 10, 12, 10),
+    this.espacioEtiqueta = 6,
   });
 
   final String? etiqueta;
@@ -22,6 +23,9 @@ class Tarjeta extends StatelessWidget {
   final Widget child;
   final Color? borde;
   final EdgeInsets padding;
+
+  /// Espacio bajo la etiqueta.
+  final double espacioEtiqueta;
 
   @override
   Widget build(BuildContext context) {
@@ -38,7 +42,7 @@ class Tarjeta extends StatelessWidget {
         children: [
           if (etiqueta != null || accesorio != null)
             Padding(
-              padding: const EdgeInsets.only(bottom: 6),
+              padding: EdgeInsets.only(bottom: espacioEtiqueta),
               child: Row(
                 children: [
                   if (etiqueta != null)

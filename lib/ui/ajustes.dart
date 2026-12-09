@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../actualizador.dart';
+import '../historial/exportar.dart';
 import '../formato.dart';
 import '../iconos.dart';
 import '../incidentes.dart';
@@ -29,6 +30,7 @@ class AjustesPantalla extends StatefulWidget {
     this.almacen,
     this.almacenRun,
     this.pawnio,
+    this.privacidad,
   });
 
   final ValueNotifier<TemaElegido> tema;
@@ -41,6 +43,9 @@ class AjustesPantalla extends StatefulWidget {
   /// Lectura y activación de PawnIO (tarjeta Sensores); sin él la tarjeta no se muestra. Si PawnIO y los módulos están
   /// lo averigua el isolate del lector (registro, archivos y SHA-256 no se tocan desde la interfaz).
   final ControlPawnio? pawnio;
+
+  /// Carpeta, exportación y borrado del historial (tarjeta Privacidad); sin él la tarjeta no se muestra.
+  final ControlPrivacidad? privacidad;
 
   @override
   State<AjustesPantalla> createState() => _AjustesEstado();
@@ -84,10 +89,19 @@ class _AjustesEstado extends State<AjustesPantalla> {
   @override
   Widget build(BuildContext context) {
     final p = context.p;
-    final compacto = ModoMarco.de(context) == ModoMarco.compacto;
+    final modo = ModoMarco.de(context);
+    // En modo íconos (contenido de 880x568) las descripciones de cada ajuste no entran junto a la tarjeta Privacidad: con
+    // ella se usa la presentación compacta, que sí cabe.
+    final compacto = modo == ModoMarco.compacto || (modo == ModoMarco.iconos && widget.privacidad != null);
+    // Con la tarjeta Privacidad hay una más: en cualquier modo, relleno bajo para que quepan sin scroll.
+    final apretado = compacto || widget.privacidad != null;
+    final pad = _relleno(apretado);
+    final gap = apretado ? 2.0 : 6.0;
     return LayoutBuilder(builder: (context, c) {
       final dos = c.maxWidth >= _anchoDosColumnas;
       final apariencia = Tarjeta(
+        padding: pad,
+        espacioEtiqueta: gap,
         etiqueta: Tx.apariencia,
         child: ValueListenableBuilder<TemaElegido>(
           valueListenable: widget.tema,
@@ -108,6 +122,8 @@ class _AjustesEstado extends State<AjustesPantalla> {
         ),
       );
       final inicio = Tarjeta(
+        padding: pad,
+        espacioEtiqueta: gap,
         etiqueta: Tx.inicioTitulo,
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           _Fila(
@@ -125,6 +141,8 @@ class _AjustesEstado extends State<AjustesPantalla> {
         ]),
       );
       final avisos = Tarjeta(
+        padding: pad,
+        espacioEtiqueta: gap,
         etiqueta: Tx.notificaciones,
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           _Fila(
@@ -159,12 +177,16 @@ class _AjustesEstado extends State<AjustesPantalla> {
       final pawnio = widget.pawnio;
       final sensores = pawnio == null
           ? null
-          : _Sensores(key: const Key('sensores'), control: pawnio, compacto: compacto);
+          : _Sensores(key: const Key('sensores'), control: pawnio, compacto: compacto, apretado: apretado);
+      final priv = widget.privacidad;
+      final privacidad = priv == null ? null : _Privacidad(key: const Key('privacidad'), control: priv, compacto: compacto, apretado: apretado);
       final act = _Actualizaciones(
           act: widget.act, control: widget.controlAct, auto: _auto, onAuto: _cambiarAuto, compacto: compacto);
 
       // Actualizaciones y Acerca de comparten tarjeta (en una columna, y en modo compacto) para ganar altura.
       final fusionada = Tarjeta(
+        padding: pad,
+        espacioEtiqueta: gap,
         etiqueta: Tx.actualizaciones,
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           act,
@@ -173,27 +195,48 @@ class _AjustesEstado extends State<AjustesPantalla> {
           acerca,
         ]),
       );
+      final actualizar = compacto || privacidad != null
+          ? fusionada
+          : null; // sin Privacidad y en modo normal, Actualizaciones y Acerca de van en tarjetas separadas
+      final separadas = [
+        Tarjeta(padding: pad, espacioEtiqueta: gap, etiqueta: Tx.actualizaciones, child: act),
+        Tarjeta(padding: pad, espacioEtiqueta: gap, etiqueta: Tx.acercaDe, child: acerca),
+      ];
       final columnas = dos
-          ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Expanded(child: _Pila([apariencia, inicio, avisos])),
-              const SizedBox(width: 12),
-              Expanded(
-                  child: _Pila([
-                ?sensores,
-                if (compacto) fusionada else ...[Tarjeta(etiqueta: Tx.actualizaciones, child: act), Tarjeta(etiqueta: Tx.acercaDe, child: acerca)],
-              ])),
-            ])
-          : _Pila([apariencia, inicio, avisos, ?sensores, fusionada]);
+          ? compacto
+              // Seis tarjetas en dos columnas de 448 px: se reparten por altura.
+              ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Expanded(child: _Pila([apariencia, avisos, ?sensores])),
+                  const SizedBox(width: 12),
+                  Expanded(child: _Pila([inicio, ?privacidad, fusionada])),
+                ])
+              : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Expanded(child: _Pila([apariencia, inicio, avisos])),
+                  const SizedBox(width: 12),
+                  Expanded(child: _Pila([?sensores, ?privacidad, if (actualizar != null) actualizar else ...separadas])),
+                ])
+          : _Pila([apariencia, inicio, avisos, ?sensores, ?privacidad, fusionada]);
 
       return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         columnas,
         const SizedBox(height: 8),
-        Text(_error ? Tx.ajusteNoGuardado : Tx.ajustesNota,
-            maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: _error ? p.crit : p.t3)),
+        ListenableBuilder(
+          listenable: widget.privacidad ?? const _SinCambios(),
+          builder: (_, _) {
+            // Con la tarjeta Privacidad, el pie dice qué se guarda (o cómo terminó lo último que se pidió).
+            final pr = widget.privacidad;
+            final texto = _error ? Tx.ajusteNoGuardado : (pr == null ? Tx.ajustesNota : (pr.mensaje ?? Tx.privacidadNota));
+            final rojo = _error || (pr?.error ?? false);
+            return Text(texto, maxLines: 2, style: TextStyle(fontSize: 11, color: rojo ? p.crit : p.t3));
+          },
+        ),
       ]);
     });
   }
 }
+
+/// Relleno de las tarjetas: en modo compacto, más bajo, para que quepan todas sin scroll.
+EdgeInsets _relleno(bool compacto) => compacto ? const EdgeInsets.fromLTRB(12, 6, 12, 6) : const EdgeInsets.fromLTRB(12, 10, 12, 10);
 
 class _Pila extends StatelessWidget {
   const _Pila(this.hijos);
@@ -204,7 +247,7 @@ class _Pila extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (var i = 0; i < hijos.length; i++) ...[if (i > 0) const SizedBox(height: 12), hijos[i]],
+          for (var i = 0; i < hijos.length; i++) ...[if (i > 0) SizedBox(height: ModoMarco.de(context) == ModoMarco.compacto ? 8 : 12), hijos[i]],
         ],
       );
 }
@@ -237,7 +280,7 @@ class _Fila extends StatelessWidget {
       child: IgnorePointer(
         ignoring: !habilitada,
         child: Padding(
-          padding: EdgeInsets.symmetric(vertical: compacto ? 2 : 6),
+          padding: EdgeInsets.symmetric(vertical: compacto ? 1 : 6),
           child: Row(children: [
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -303,9 +346,9 @@ class _Acerca extends StatelessWidget {
 /// Tarjeta «Sensores»: estado de PawnIO y el botón que corresponde. El UAC sólo sale tras tocar «Habilitar como
 /// administrador» o «Quitar»; cancelarlo deja todo como estaba.
 class _Sensores extends StatefulWidget {
-  const _Sensores({super.key, required this.control, required this.compacto});
+  const _Sensores({super.key, required this.control, required this.compacto, required this.apretado});
   final ControlPawnio control;
-  final bool compacto;
+  final bool compacto, apretado;
 
   @override
   State<_Sensores> createState() => _SensoresEstado();
@@ -353,6 +396,8 @@ class _SensoresEstado extends State<_Sensores> {
         };
         final aviso = estado == EstadoPawnio.error;
         return Tarjeta(
+          padding: _relleno(widget.apretado),
+          espacioEtiqueta: widget.apretado ? 2 : 6,
           etiqueta: Tx.sensores,
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             // El botón va debajo del texto: «Habilitar como administrador» no entra al lado en media ventana.
@@ -436,4 +481,102 @@ class _Actualizaciones extends StatelessWidget {
       },
     );
   }
+}
+
+/// Tarjeta «Privacidad»: carpeta del historial, exportar a CSV (a Descargas) y borrar con confirmación.
+class _Privacidad extends StatelessWidget {
+  const _Privacidad({super.key, required this.control, required this.compacto, required this.apretado});
+  final ControlPrivacidad control;
+  final bool compacto, apretado;
+
+  Future<void> _confirmar(BuildContext context) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      barrierColor: context.p.bg.withValues(alpha: 0.7),
+      builder: (_) => const _ConfirmarBorrado(),
+    );
+    if (ok == true) control.borrar();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    return ListenableBuilder(
+      listenable: control,
+      builder: (context, _) {
+        final ocupado = control.ocupado;
+        return Tarjeta(
+          padding: _relleno(apretado),
+          espacioEtiqueta: apretado ? 2 : 6,
+          etiqueta: Tx.privacidad,
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Padding(
+              padding: EdgeInsets.symmetric(vertical: compacto ? 2 : 6),
+              child: Row(children: [
+                Expanded(child: Text(control.ruta, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: p.t2))),
+                const SizedBox(width: 12),
+                Boton(Tx.abrirCarpeta, onTap: control.abrirCarpeta),
+              ]),
+            ),
+            Padding(
+              padding: EdgeInsets.only(bottom: compacto ? 2 : 6),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Boton(Tx.exportar, onTap: ocupado ? null : control.exportar),
+                  const SizedBox(width: 8),
+                  Boton(Tx.borrarHistorial, tipo: TipoBoton.peligro, onTap: ocupado ? null : () => _confirmar(context)),
+                ]),
+              ),
+            ),
+          ]),
+        );
+      },
+    );
+  }
+}
+
+/// Confirmación del borrado: dentro de la ventana, sin scroll.
+class _ConfirmarBorrado extends StatelessWidget {
+  const _ConfirmarBorrado();
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    return Dialog(
+      backgroundColor: p.s1,
+      insetPadding: const EdgeInsets.all(16),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10), side: BorderSide(color: p.ln)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 360),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text(Tx.borrarHistorial, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.tx)),
+            const SizedBox(height: 6),
+            Text(Tx.borrarConfirmar, style: TextStyle(fontSize: 12, color: p.t2)),
+            const SizedBox(height: 14),
+            Align(
+              alignment: Alignment.centerRight,
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Boton(Tx.cancelar, onTap: () => Navigator.of(context).pop(false)),
+                const SizedBox(width: 8),
+                Boton(Tx.borrar, tipo: TipoBoton.peligro, onTap: () => Navigator.of(context).pop(true)),
+              ]),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// Un [Listenable] que nunca cambia (para el pie cuando no hay tarjeta Privacidad).
+class _SinCambios implements Listenable {
+  const _SinCambios();
+  @override
+  void addListener(VoidCallback listener) {}
+  @override
+  void removeListener(VoidCallback listener) {}
 }

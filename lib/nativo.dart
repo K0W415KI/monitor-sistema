@@ -1,7 +1,7 @@
 // Llamadas directas a la API de Windows con dart:ffi (sin dependencias de terceros).
 // Todo lo de este archivo corre en el isolate del lector, nunca en el de la interfaz.
 import 'dart:ffi';
-import 'dart:io' show Platform;
+import 'dart:io' show Directory, Platform;
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
@@ -193,6 +193,33 @@ bool abrir(String archivo, {String? parametros, int mostrar = 7}) {
     calloc.free(f);
     calloc.free(p);
   }
+}
+
+final _shGetKnownFolderPath = _shell32.lookupFunction<Int32 Function(Pointer<Uint8>, Uint32, IntPtr, Pointer<Pointer<Utf16>>),
+    int Function(Pointer<Uint8>, int, int, Pointer<Pointer<Utf16>>)>('SHGetKnownFolderPath');
+final _coTaskMemFree = DynamicLibrary.open('ole32.dll').lookupFunction<Void Function(Pointer<Void>), void Function(Pointer<Void>)>('CoTaskMemFree');
+
+/// `FOLDERID_Downloads` {374DE290-123F-4565-9164-39C4925E467B} como GUID en memoria (campos little-endian).
+const _folderIdDownloads = [0x90, 0xE2, 0x4D, 0x37, 0x3F, 0x12, 0x65, 0x45, 0x91, 0x64, 0x39, 0xC4, 0x92, 0x5E, 0x46, 0x7B];
+
+/// Carpeta Descargas del usuario (`SHGetKnownFolderPath`); si Windows no la da, `%USERPROFILE%\Downloads`.
+String carpetaDescargas() {
+  final guid = calloc<Uint8>(16), salida = calloc<Pointer<Utf16>>();
+  try {
+    for (var i = 0; i < 16; i++) {
+      guid[i] = _folderIdDownloads[i];
+    }
+    final hr = _shGetKnownFolderPath(guid, 0, 0, salida);
+    final p = salida.value;
+    String? ruta;
+    if (hr == 0 && p != nullptr) ruta = p.toDartString();
+    if (p != nullptr) _coTaskMemFree(p.cast());
+    if (ruta != null && ruta.isNotEmpty) return ruta;
+  } finally {
+    calloc.free(guid);
+    calloc.free(salida);
+  }
+  return '${Platform.environment['USERPROFILE'] ?? Directory.systemTemp.path}${Platform.pathSeparator}Downloads';
 }
 
 // ---------- Procesos y núcleos con NtQuerySystemInformation ----------

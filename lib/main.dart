@@ -15,6 +15,7 @@ import 'estado.dart';
 import 'formato.dart';
 import 'graficos.dart';
 import 'historial/almacen.dart';
+import 'historial/exportar.dart';
 import 'incidentes.dart';
 import 'inteligencia/motor.dart';
 import 'inteligencia/umbrales.dart';
@@ -60,6 +61,10 @@ Future<void> main(List<String> args) async {
     control: control,
     actualizaciones: actualizaciones,
     controlAct: controlAct,
+    privacidad: ControlPrivacidad(
+        datos: carpeta,
+        enviar: control.send,
+        alBorrar: proveedor is MotorInteligente ? () => proveedor.reiniciar() : null),
     guardarAlSalir: (espera) => guardarPendiente(espera,
         volcar: (e) => volcarHistorial(control, avisosLector, espera: e),
         guardarMotor: proveedor is MotorInteligente ? proveedor.guardar : null),
@@ -138,9 +143,13 @@ class MonitorApp extends StatefulWidget {
     this.ventana,
     this.minimizada = false,
     this.guardarAlSalir,
+    this.privacidad,
   });
 
   final Stream<Map<String, Object?>> datos;
+
+  /// Carpeta, exportación y borrado del historial (Ajustes → Privacidad); el lector avisa por [datos] cuando borró.
+  final ControlPrivacidad? privacidad;
   final SendPort control;
   final Stream<EstadoAct> actualizaciones;
   final SendPort controlAct;
@@ -262,7 +271,7 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
       // El lector manda por el mismo stream los resultados del helper de PawnIO y lo que averiguó (instalado, módulos):
       // no son muestras.
       if (mapa.containsKey('evento')) {
-        _pawnio.recibirEvento(mapa);
+        if (widget.privacidad?.recibirEvento(mapa) != true) _pawnio.recibirEvento(mapa);
         return;
       }
       _pawnio.recibirMuestra(mapa);
@@ -353,6 +362,7 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
     }
     _desliz.dispose();
     _pawnio.dispose();
+    widget.privacidad?.dispose();
     _tema.dispose();
     _act.dispose();
     super.dispose();
@@ -369,7 +379,7 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
         Seccion.rendimiento: (_) => Rendimiento(estado: _estado, anim: _anim),
         Seccion.disco: (_) => DiscoPantalla(estado: _estado, onAbrirUri: (u) => widget.control.send(u)),
         Seccion.historial: (_) => HistorialPantalla(estado: _estado),
-        Seccion.ajustes: (_) => AjustesPantalla(tema: _tema, controlAct: widget.controlAct, act: _act, pawnio: _pawnio),
+        Seccion.ajustes: (_) => AjustesPantalla(tema: _tema, controlAct: widget.controlAct, act: _act, pawnio: _pawnio, privacidad: widget.privacidad),
       };
 
   @override

@@ -4,6 +4,7 @@ import 'dart:isolate';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:monitor_sistema/actualizador.dart';
+import 'package:monitor_sistema/historial/exportar.dart';
 import 'package:monitor_sistema/incidentes.dart';
 import 'package:monitor_sistema/paleta.dart';
 import 'package:monitor_sistema/preferencias.dart';
@@ -25,7 +26,8 @@ Widget _pantalla(ValueNotifier<TemaElegido> tema, AlmacenMemoria app, AlmacenMem
     Size tam = const Size(926, 648),
     EstadoAct act = const EstadoAct('inactivo'),
     ModoMarco modo = ModoMarco.normal,
-    ControlPawnio? pawnio}) {
+    ControlPawnio? pawnio,
+    ControlPrivacidad? privacidad}) {
   final puerto = ReceivePort();
   return envolver(
     SizedBox(
@@ -40,6 +42,7 @@ Widget _pantalla(ValueNotifier<TemaElegido> tema, AlmacenMemoria app, AlmacenMem
           almacen: app,
           almacenRun: run,
           pawnio: pawnio ?? _control(),
+          privacidad: privacidad,
         ),
       )),
     ),
@@ -252,6 +255,80 @@ void main() {
           expect(t.getSize(find.byType(AjustesPantalla)).height, lessThanOrEqualTo(tam.height));
           for (final txt in t.widgetList<Text>(find.descendant(of: find.byKey(const Key('sensores')), matching: find.byType(Text)))) {
             if (txt.data != Tx.sensores.toUpperCase()) expect(txt.overflow, isNot(TextOverflow.ellipsis), reason: txt.data);
+          }
+        });
+      }
+    }
+  });
+
+  group('tarjeta Privacidad', () {
+    ControlPrivacidad ctl(List<Object?> enviados, {List<String>? carpetas}) => ControlPrivacidad(
+        datos: Directory(r'C:\Users\yo\AppData\Local\MonitorDelSistema\historial'),
+        enviar: enviados.add,
+        abrirCarpeta: (r) async => carpetas?.add(r),
+        exportar: (d, o) async => File('${o.path}/x.csv'),
+        destino: () async => Directory.systemTemp,
+        mostrarArchivo: (_) async {});
+
+    testWidgets('«Borrar historial» pide confirmación; «Cancelar» no borra y «Borrar» sí', (t) async {
+      final enviados = <Object?>[];
+      final c = ctl(enviados);
+      addTearDown(c.dispose);
+      await _superficie(t);
+      await t.pumpWidget(_pantalla(ValueNotifier(TemaElegido.sistema), AlmacenMemoria(), AlmacenMemoria(), privacidad: c));
+      expect(find.text(Tx.privacidad.toUpperCase()), findsOneWidget);
+      expect(find.text(Tx.privacidadNota), findsOneWidget);
+      expect(t.getSize(find.text(Tx.privacidadNota)).height, lessThan(34), reason: "el pie ocupa a lo sumo dos líneas");
+      await t.tap(find.text(Tx.borrarHistorial));
+      await t.pumpAndSettle();
+      expect(find.text(Tx.borrarConfirmar), findsOneWidget);
+      expect(find.byType(Scrollable), findsNothing);
+      expect(enviados, isEmpty);
+      await t.tap(find.text(Tx.cancelar));
+      await t.pumpAndSettle();
+      expect(find.text(Tx.borrarConfirmar), findsNothing);
+      expect(enviados, isEmpty, reason: 'cancelar no borra');
+      await t.tap(find.text(Tx.borrarHistorial));
+      await t.pumpAndSettle();
+      await t.tap(find.text(Tx.borrar));
+      await t.pumpAndSettle();
+      expect(enviados, ['borrarHistorial']);
+    });
+
+    testWidgets('«Abrir carpeta» abre la del historial y «Exportar historial» muestra dónde quedó', (t) async {
+      final carpetas = <String>[];
+      final c = ctl([], carpetas: carpetas);
+      addTearDown(c.dispose);
+      await _superficie(t);
+      await t.pumpWidget(_pantalla(ValueNotifier(TemaElegido.sistema), AlmacenMemoria(), AlmacenMemoria(), privacidad: c));
+      expect(find.textContaining('MonitorDelSistema'), findsOneWidget);
+      await t.tap(find.text(Tx.abrirCarpeta));
+      expect(carpetas, [c.ruta]);
+      await t.tap(find.text(Tx.exportar));
+      await t.pumpAndSettle();
+      expect(find.textContaining('Exportado en '), findsOneWidget);
+    });
+
+    for (final (tam, modo) in [
+      (const Size(720, 448), ModoMarco.compacto),
+      (const Size(926, 648), ModoMarco.normal),
+      (const Size(880, 568), ModoMarco.iconos) // ventana de 960x640: el área real del contenido
+    ]) {
+      for (final conMensaje in [false, true]) {
+        testWidgets('cabe sin scroll ni recortes en ${tam.width.toInt()}x${tam.height.toInt()}${conMensaje ? ' (con resultado)' : ''}', (t) async {
+          final c = ctl([]);
+          addTearDown(c.dispose);
+          if (conMensaje) {
+            c.borrar();
+            c.recibirEvento({'evento': 'historialBorrado', 'ok': false});
+          }
+          await _superficie(t);
+          await t.pumpWidget(_pantalla(ValueNotifier(TemaElegido.sistema), AlmacenMemoria(), AlmacenMemoria(), tam: tam, modo: modo, privacidad: c));
+          expect(t.takeException(), isNull);
+          expect(find.byType(Scrollable), findsNothing);
+          expect(t.getSize(find.byType(AjustesPantalla)).height, lessThanOrEqualTo(tam.height));
+          for (final txt in t.widgetList<Text>(find.descendant(of: find.byKey(const Key('privacidad')), matching: find.byType(Text)))) {
+            if (txt.data != Tx.privacidad.toUpperCase() && txt.data != c.ruta) expect(txt.overflow, isNot(TextOverflow.ellipsis), reason: txt.data);
           }
         });
       }

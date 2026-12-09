@@ -9,6 +9,7 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'historial/almacen.dart';
+import 'historial/exportar.dart' show borrarHistorial;
 import 'inteligencia/umbrales.dart';
 import 'modelo.dart' show App, EventoProc;
 import 'nativo.dart';
@@ -404,7 +405,7 @@ class Lector {
 /// Lee cada 2 s, con la ventana visible u oculta (spec §9). Mensajes de la interfaz al lector: `'visible'` y `'oculta'`
 /// (GPU Engine cada 2 ticks visible y cada 5 oculta); `'pawnio:instalar'` y `'pawnio:quitar'` (corre el helper con UAC y
 /// responde por el stream de datos `{'evento': 'pawnio', 'accion': …, 'codigo': n}`); `'pawnio:revisar'` (y el
-/// arranque) responde `{'evento': 'pawnioDisponible', …}` ([ServicioPawnio]); `'salir'` (vuelca y cierra el historial y
+/// arranque) responde `{'evento': 'pawnioDisponible', …}` ([ServicioPawnio]); `'borrarHistorial'` (cierra el escritor, borra el historial y responde `{'evento': 'historialBorrado', 'ok': bool}`); `'salir'` (vuelca y cierra el historial y
 /// contesta [historialCerrado] por el tercer stream); otro String con ':' = URI a abrir. Con [datos], cada muestra se
 /// guarda en el historial persistente de esa carpeta.
 Future<(Stream<Map<String, Object?>>, SendPort, Stream<String>)> iniciarLector({Directory? datos}) async {
@@ -448,9 +449,13 @@ Future<bool> volcarHistorial(SendPort control, Stream<String> avisos, {Duration 
 /// Guarda las muestras en el historial persistente sin poner en riesgo la lectura: cada operación que lanza se anota una
 /// vez y se sigue; el lector nunca espera más que la escritura de un bloque (una vez por minuto, sin fsync).
 class Guardador {
-  Guardador(this._crear, {void Function(String op, Object error)? anotar}) : _anotar = anotar ?? _anotarLog;
+  Guardador(this._crear, {void Function(String op, Object error)? anotar, this.carpeta}) : _anotar = anotar ?? _anotarLog;
 
   final Almacen Function() _crear;
+
+  /// Carpeta del historial, para [borrar].
+  final Directory? carpeta;
+  bool _pausado = false, _salio = false;
   final void Function(String op, Object error) _anotar;
   final _fallidas = <String>{};
   Almacen? _almacen;
@@ -477,15 +482,50 @@ class Guardador {
 
   /// Una muestra por tick; cada [U.bloqueTicks] se vuelca.
   void agregar(Map<String, Object?> muestra) {
+    if (_pausado) return; // se está borrando: no se escribe nada (ni se reabre un archivo que se va a borrar)
     _seguro('agregar', (a) => a.agregar(muestra));
     if (++_ticks % U.bloqueTicks == 0) _seguro('volcar', (a) => a.volcar());
   }
 
+  /// Borra todo el historial: cierra el escritor (nadie conserva archivos abiertos), pausa las escrituras, borra y deja
+  /// que el próximo tick abra uno nuevo. Devuelve false si no pudo borrar todo; nunca lanza.
+  Future<bool> borrar() async {
+    final dir = carpeta;
+    if (dir == null || _pausado || _salio) return false;
+    _pausado = true;
+    try {
+      if (_almacen != null) {
+        try {
+          _almacen!.cerrar();
+        } catch (e) {
+          if (_fallidas.add('cerrar')) _anotar('cerrar', e);
+        }
+      }
+      _almacen = null;
+      await borrarHistorial(dir);
+      return true;
+    } catch (e) {
+      _anotar('borrar', e);
+      return false;
+    } finally {
+      _almacen = null;
+      _sinAlmacen = _salio; // el próximo tick reabre, salvo que la app esté saliendo
+      _ticks = 0;
+      _pausado = false;
+    }
+  }
+
   void cerrar() {
-    if (_almacen == null) return;
-    _seguro('cerrar', (a) => a.cerrar());
+    final a = _almacen;
     _almacen = null;
-    _sinAlmacen = true; // tras cerrar ya no se escribe (la app está saliendo)
+    _salio = true;
+    _sinAlmacen = true; // tras cerrar ya no se escribe (la app está saliendo), aunque haya un borrado en curso
+    if (a == null) return;
+    try {
+      a.cerrar();
+    } catch (e) {
+      if (_fallidas.add('cerrar')) _anotar('cerrar', e);
+    }
   }
 }
 
@@ -496,7 +536,7 @@ void _principal((SendPort, String?) args) {
   // El lector vive lo que vive la app: no se cierra. Sus handles (PDH, D3DKMT, vista de HWiNFO) y la memoria nativa los
   // libera Windows al terminar el proceso.
   final lector = Lector();
-  final historial = datos == null ? null : Guardador(() => Almacen(Directory(datos)));
+  final historial = datos == null ? null : Guardador(() => Almacen(Directory(datos)), carpeta: Directory(datos));
   void tick() {
     try {
       final m = lector.leer();
@@ -526,6 +566,9 @@ void _principal((SendPort, String?) args) {
     } else if (m == 'salir') {
       historial?.cerrar();
       salida.send(historialCerrado); // aunque no haya historial: quien espera no tiene que agotar el tiempo
+    } else if (m == 'borrarHistorial') {
+      // El borrado es asíncrono: los ticks siguen y se descartan hasta que termina.
+      (historial?.borrar() ?? Future.value(true)).then((ok) => salida.send({'evento': 'historialBorrado', 'ok': ok}));
     } else if (m is String && m.contains(':')) {
       abrir(m, mostrar: 1);
     }
