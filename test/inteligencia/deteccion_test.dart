@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:monitor_sistema/incidentes.dart';
 import 'package:monitor_sistema/inteligencia/deteccion.dart';
 import 'package:monitor_sistema/inteligencia/senales.dart';
+import 'package:monitor_sistema/inteligencia/umbrales.dart';
 import 'package:monitor_sistema/modelo.dart';
 
 const _gb = 1 << 30;
@@ -163,5 +164,65 @@ void main() {
       t = t.add(const Duration(seconds: 2));
     }
     expect(n, Nivel.advertencia);
+  });
+
+  group('DetectorSerie', () {
+    final t0 = DateTime(2026, 12, 10, 10);
+    const paso = Duration(seconds: 2);
+
+    /// Agrega z durante [d] y devuelve la hora en que la alarma abrió (null si no abrió).
+    DateTime? correr(DetectorSerie det, double z, Duration d, DateTime desde, {void Function(DateTime)? cada}) {
+      DateTime? abrio;
+      for (var t = desde; t.isBefore(desde.add(d)); t = t.add(paso)) {
+        final antes = det.abierta;
+        det.agregar(z, sobrePiso: true, dt: paso, t: t);
+        if (!antes && det.abierta) abrio ??= t;
+        cada?.call(t);
+      }
+      return abrio;
+    }
+
+    test('CUSUM vuelve a cero al abrir y al cerrar: tras una alarma larga reabre como la primera vez', () {
+      final d = DetectorSerie('cpu');
+      var t = t0;
+      final primera = correr(d, 8, const Duration(minutes: 29), t)!;
+      expect(primera.difference(t).inSeconds, inInclusiveRange(30, 60));
+      expect(d.abierta, isTrue);
+      t = t.add(const Duration(minutes: 29));
+      correr(d, 0, const Duration(minutes: 2), t);
+      expect(d.abierta, isFalse);
+      expect(d.cusum.s, lessThanOrEqualTo(d.cusum.h)); // sin el reinicio quedaría en miles
+      t = t.add(const Duration(minutes: 2));
+      final segunda = correr(d, 8, const Duration(minutes: 2), t)!;
+      expect(segunda.difference(t).inSeconds, inInclusiveRange(30, 60));
+    });
+
+    test('congelación máxima: a los 30 min cierra, adopta el nivel nuevo y no reabre hasta volver a lo normal', () {
+      final d = DetectorSerie('commit');
+      var t = t0;
+      DateTime? cerro;
+      final abrio = correr(d, 8, const Duration(minutes: 45), t, cada: (x) {
+        if (cerro == null && d.adoptando) cerro = x;
+      })!;
+      expect(cerro!.difference(abrio), greaterThanOrEqualTo(U.congelacionMax));
+      expect(cerro!.difference(abrio), lessThan(U.congelacionMax + const Duration(seconds: 4)));
+      expect(d.abierta, isFalse);
+      expect(d.congela, isFalse);
+      t = t.add(const Duration(minutes: 45));
+      correr(d, 0, const Duration(minutes: 1), t);
+      expect(d.adoptando, isFalse);
+      t = t.add(const Duration(minutes: 1));
+      expect(correr(d, 8, const Duration(minutes: 2), t), isNotNull);
+    });
+
+    test('un hueco con la alarma abierta no empieza una racha de cierre', () {
+      final d = DetectorSerie('cpu');
+      correr(d, 8, const Duration(minutes: 2), t0);
+      expect(d.abierta, isTrue);
+      final zs = d.suave.valor;
+      d.reiniciar();
+      expect(d.suave.valor, zs);
+      expect(d.abierta, isTrue);
+    });
   });
 }

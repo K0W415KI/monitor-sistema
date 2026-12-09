@@ -17,7 +17,9 @@ class EstadoApp extends ChangeNotifier {
   final historial = Historial();
   Muestra? _muestra;
   List<Incidente> _incidentes = const [];
-  Set<String> _abiertos = {};
+  /// Incidentes abiertos (id → nivel) y los que escalaron a crítico en el episodio abierto.
+  Map<String, Nivel> _abiertos = {};
+  final _escalados = <String>{};
   DateTime? _ultimaLectura;
   Seccion _seccion = Seccion.resumen;
   String? _incidenteSeleccionado;
@@ -55,7 +57,11 @@ class EstadoApp extends ChangeNotifier {
   /// La ventana tiene el foco (AppLifecycleState.resumed); al ocultarla pasa a false. Los avisos salen si está oculta
   /// o sin foco. No notifica: ninguna pantalla depende del foco.
   bool enfocada = true;
+  /// Incidentes nuevos y los que escalaron a crítico (ver [escalado]).
   Stream<Incidente> get nuevos => _nuevos.stream;
+
+  /// El incidente abierto [id] llegó por escalar a crítico (no es nuevo).
+  bool escalado(String id) => _escalados.contains(id);
 
   set oculto(bool v) {
     if (_oculto == v) return;
@@ -108,9 +114,17 @@ class EstadoApp extends ChangeNotifier {
     // La detección corre siempre, aunque la ventana esté oculta o en pausa.
     final lista = List<Incidente>.unmodifiable(proveedor.actualizar(m));
     final antes = _abiertos;
-    _abiertos = {for (final i in lista) i.id};
+    _abiertos = {for (final i in lista) i.id: i.nivel};
+    _escalados.removeWhere((id) => _abiertos[id] != Nivel.critico);
     for (final i in lista) {
-      if (!antes.contains(i.id)) _nuevos.add(i);
+      final previo = antes[i.id];
+      if (previo == null) {
+        _nuevos.add(i);
+      } else if (i.nivel == Nivel.critico && previo != Nivel.critico) {
+        // Escaló a crítico con el mismo id: se vuelve a emitir (una vez por escalada).
+        _escalados.add(i.id);
+        _nuevos.add(i);
+      }
     }
     _ultimaMuestra = m;
     _ultimosIncidentes = lista;

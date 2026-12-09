@@ -198,6 +198,26 @@ void main() {
     expect(ventana.notificados.map((n) => n['id']), ['espacio:C', 'memoria:', 'espacio:D']);
   });
 
+  test('una advertencia que escala a crítico con el mismo id avisa una vez más, aunque no pasaron 5 min', () async {
+    estado.oculto = true;
+    final adv = _inc(TipoIncidente.temperatura, Nivel.advertencia, titulo: 'Temperatura alta', dato: '82 °C');
+    final crit = _inc(TipoIncidente.temperatura, Nivel.critico, titulo: 'Temperatura alta', dato: '92 °C');
+    await abrir([adv]);
+    ahora = ahora.add(const Duration(minutes: 1));
+    await abrir([crit]); // llega el crítico del piso con el mismo id
+    await abrir([crit]); // sigue crítico: no es otra escalada
+    expect(ventana.notificados.map((n) => n['cuerpo']), ['82 °C', '92 °C']);
+    expect(ventana.notificados.where((n) => n['cuerpo'] == '92 °C'), hasLength(1));
+    // Baja a advertencia y vuelve a escalar: es otra escalada.
+    await abrir([adv]);
+    await abrir([crit]);
+    expect(ventana.notificados, hasLength(3));
+    // Un crítico nuevo (no escalado) del mismo tipo sí respeta los 5 min.
+    await abrir([]);
+    await abrir([crit]);
+    expect(ventana.notificados, hasLength(3));
+  });
+
   test('dos incidentes del mismo tipo en la misma muestra: un solo aviso', () async {
     estado.oculto = true;
     await abrir([_inc(TipoIncidente.espacio, Nivel.advertencia, unidad: 'C'), _inc(TipoIncidente.espacio, Nivel.advertencia, unidad: 'D')]);

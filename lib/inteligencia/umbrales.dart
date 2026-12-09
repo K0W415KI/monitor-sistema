@@ -102,13 +102,21 @@ abstract final class U {
 
   /// Tope de |z| que entra a CUSUM y a la EWMA (winsorizado, como el recorte de Huber): un pico corto con σ chica no
   /// sostiene la alarma por sí solo [propuesta, a calibrar en la tarea 17].
-  static const zTope = 8.0;
+  static const zTope = 2 * zEntrar;
+
+  /// Congelación máxima de una serie con la alarma abierta: después la alarma cierra y la base adopta el nivel nuevo
+  /// [propuesta].
+  static const congelacionMax = Duration(minutes: 30);
 
   /// Pisos absolutos del detector estadístico: por debajo no avisa aunque z sea alto (un 2 → 15 % de CPU). CPU en %,
   /// commit en fracción, temperatura en °C; la potencia no tiene piso.
   static const pisoCpuEstadistico = 50.0;
   static const pisoCommitEstadistico = 0.70;
   static const pisoTempEstadistico = 70.0;
+
+  /// Piso de las esperas de memoria (puntos de memStall): además hacen falta fallos duros > U.hardRatePresion
+  /// [propuesta].
+  static const pisoMemStallEstadistico = 10.0;
 
   /// Un tick con más que esto desde el anterior (suspensión, cambio de hora) reinicia CUSUM e histéresis.
   static const huecoDeteccion = Duration(seconds: 10);

@@ -6,6 +6,7 @@ import 'package:monitor_sistema/incidentes.dart';
 import 'package:monitor_sistema/inteligencia/lineas_base.dart';
 import 'package:monitor_sistema/inteligencia/motor.dart';
 import 'package:monitor_sistema/inteligencia/senales.dart';
+import 'package:monitor_sistema/inteligencia/umbrales.dart';
 import 'package:monitor_sistema/modelo.dart';
 import 'package:monitor_sistema/reglas.dart';
 import 'package:monitor_sistema/simulacion.dart';
@@ -350,5 +351,123 @@ void main() {
     expect(m, isA<MotorInteligente>());
     expect((m as MotorInteligente).datos!.path, r'C:\tmp\datos');
     expect(proveedorPorEntorno({}), isA<MotorInteligente>());
+  });
+
+  test('con el lector atrasado 12 s, la presión de memoria igual abre', () {
+    final g = _Guion(MotorInteligente(reloj: () => _ahora));
+    for (var i = 0; i < 3; i++) {
+      g.tick(commit: 0.9, hard: 800, paso: const Duration(seconds: 12));
+    }
+    expect(g.de('memoria:')?.nivel, Nivel.advertencia);
+  });
+
+  test('commit estadístico: abre con su dato y gráfico; a los 30 min se descongela, cierra y adopta el nivel', () async {
+    final g = _Guion(await _aprendido());
+    for (var i = 0; i < 30; i++) {
+      g.tick();
+    }
+    while (g.de('memoria:') == null) {
+      g.tick(commit: 0.80);
+    }
+    final i = g.de('memoria:')!;
+    final abrio = g.t;
+    expect(i.nivel, Nivel.advertencia);
+    expect(i.titulo, Tx.memoriaAlta);
+    expect(i.dato, startsWith(Tx.comprometida('80 %')));
+    expect(i.dato, contains(Tx.habitual('33 %')));
+    expect(i.serie.last, closeTo(80, 0.01));
+    final lb = g.motor.lineasBase;
+    expect(lb.congelada('commit'), isTrue);
+    while (g.de('memoria:') != null && g.t.difference(abrio) < const Duration(minutes: 40)) {
+      g.tick(commit: 0.80);
+    }
+    expect(g.t.difference(abrio).inSeconds, inInclusiveRange(U.congelacionMax.inSeconds, U.congelacionMax.inSeconds + 4));
+    expect(lb.congelada('commit'), isFalse);
+    final media = lb.media('commit');
+    for (var i = 0; i < 300; i++) {
+      expect(g.tick(commit: 0.80), isEmpty);
+    }
+    expect(lb.media('commit')!, greaterThan(media!));
+  });
+
+  test('esperas de memoria: 3 % no avisa; 20 % con fallos duros avisa con su título, dato y gráfico', () async {
+    // Latencia del disco C: con 1000 fallos duros/s, 0,03 ms → 3 % del tiempo esperando; 0,2 ms → 20 %.
+    final poca = [discoMap(latenciaMs: 0.03)], mucha = [discoMap(latenciaMs: 0.2)];
+    final g = _Guion(await _aprendido());
+    for (var i = 0; i < 30; i++) {
+      g.tick();
+    }
+    for (var i = 0; i < 150; i++) {
+      expect(g.tick(hard: 1000, discos: poca), isEmpty);
+    }
+    // Sobre el piso de 10 puntos pero sin fallos duros sostenidos (> 500/s): tampoco.
+    final h = _Guion(await _aprendido());
+    for (var i = 0; i < 150; i++) {
+      expect(h.tick(hard: 400, discos: [discoMap(latenciaMs: 0.5)]), isEmpty);
+    }
+    final k = _Guion(await _aprendido());
+    while (k.de('memoria:') == null && k.t.difference(_t0) < const Duration(minutes: 3)) {
+      k.tick(hard: 1000, discos: mucha);
+    }
+    final i = k.de('memoria:')!;
+    expect(i.titulo, Tx.esperasMemoria);
+    expect(i.dato, startsWith(Tx.esperandoPaginas('20 %')));
+    expect(i.serie.last, closeTo(20, 0.01));
+    expect(i.limite, isNull);
+  });
+
+  test('memoria: gráfico y límite salen de la misma fuente que el título', () {
+    final g = _Guion(MotorInteligente(reloj: () => _ahora));
+    for (var i = 0; i < 3; i++) {
+      g.tick(commit: 0.9, hard: 800);
+    }
+    var i = g.de('memoria:')!;
+    expect(i.titulo, Tx.presionMemoria);
+    expect(i.dato, Tx.comprometida('90 %'));
+    expect(i.serie.last, closeTo(90, 0.01));
+    expect(i.limite, U.commitCritico * 100);
+    // Llega el crítico del piso (RAM 95 %): gana su título, con su gráfico (RAM) y su límite.
+    for (var n = 0; n < 15; n++) {
+      g.tick(commit: 0.9, hard: 800, ramPct: 95);
+    }
+    i = g.de('memoria:')!;
+    expect(i.nivel, Nivel.critico);
+    expect(i.titulo, Tx.memoriaAlta);
+    expect(i.serie.last, closeTo(95, 0.01));
+    expect(i.limite, 90);
+  });
+
+  test('con el reloj hacia atrás, los cierres «del futuro» no frenan un aviso nuevo', () {
+    final g = _Guion(MotorInteligente(reloj: () => _ahora));
+    for (var i = 0; i < 3; i++) {
+      g.tick(commit: 0.9, hard: 800);
+    }
+    final viejo = g.de('memoria:')!.desde;
+    while (g.de('memoria:') != null) {
+      g.tick(commit: 0.5);
+    }
+    g.tick(commit: 0.5, paso: const Duration(hours: -2));
+    for (var i = 0; i < 3; i++) {
+      g.tick(commit: 0.9, hard: 800);
+    }
+    // Es un incidente nuevo (no se agrupa con el cierre «del futuro»): su desde es el de ahora.
+    expect(g.de('memoria:')?.desde, isNot(viejo));
+    expect(g.de('memoria:')!.desde.isBefore(viejo), isTrue);
+  });
+
+  test('guardar no se superpone y un archivo roto vuelve a aprender de cero', () async {
+    final dir = Directory.systemTemp.createTempSync('motor_roto_');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    File('${dir.path}${Platform.pathSeparator}$archivoLineasBase').writeAsBytesSync([2, 1, 2, 3, 4]);
+    final m = MotorInteligente(datos: dir, reloj: () => _ahora);
+    await m.cargar();
+    expect(m.aprendiendo, isNotNull);
+    final a = m.guardar(), b = m.guardar();
+    expect(identical(a, b), isTrue);
+    await Future.wait([a, b]);
+    await m.guardar();
+    final c = MotorInteligente(datos: dir, reloj: () => _ahora);
+    await c.cargar();
+    expect(c.aprendiendo, isNotNull);
   });
 }

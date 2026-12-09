@@ -75,6 +75,92 @@ class Histeresis {
 
   /// Hueco en las muestras: olvida la racha pendiente (ni abre ni cierra por el hueco), conserva el estado.
   void reiniciar() => _racha = null;
+
+  /// Cierra la alarma ya (congelación máxima cumplida).
+  void cerrar() {
+    _estado = EstadoAlarma.inactiva;
+    _desde = null;
+    _racha = null;
+  }
+}
+
+/// CUSUM + histéresis sobre el z de una serie del sistema (06 §3 y §6). CUSUM vuelve a cero cada vez que la alarma abre
+/// o cierra (Page). Una alarma abierta más de U.congelacionMax se cierra y la serie adopta el nuevo nivel: no vuelve a
+/// abrir hasta que el z suavizado baje de U.zSalir. Los 30 min son de tiempo observado: un hueco no cuenta.
+class DetectorSerie {
+  final String serie;
+  final cusum = Cusum();
+  final hist = Histeresis();
+  final suave = Suavizado()..reiniciar(0);
+
+  /// Venía congelada en lo guardado (había una alarma abierta al guardar): sigue congelada hasta ver
+  /// U.duracionMinima de calma o hasta que la alarma vuelva a abrir.
+  bool restaurada = false;
+
+  /// Tras la congelación máxima: la base aprende el nivel nuevo y la alarma no reabre mientras tanto.
+  bool adoptando = false;
+  DateTime? _calma;
+
+  /// Tiempo observado (suma de dt, sin los huecos) con la alarma abierta.
+  Duration _abierta = Duration.zero;
+  DetectorSerie(this.serie);
+
+  bool get abierta => hist.estado == EstadoAlarma.abierta;
+
+  /// La línea base de la serie no debe aprender.
+  bool get congela => abierta || restaurada;
+
+  /// [sobrePiso]: el valor supera el piso absoluto de la serie; si no, z sólo puede bajar (no avisa de un 2 → 15 % y
+  /// deja cerrar).
+  void agregar(double z, {required bool sobrePiso, required Duration dt, required DateTime t}) {
+    var zz = z.isFinite ? z.clamp(-U.zTope, U.zTope).toDouble() : 0.0;
+    if (!sobrePiso) zz = math.min(zz, 0);
+    final zs = suave.agregar(zz, dt);
+    if (adoptando) {
+      if (zs < U.zSalir) {
+        adoptando = false;
+        cusum.reiniciar();
+      }
+      return;
+    }
+    final antes = hist.estado;
+    hist.agregar(zs, cusum.agregar(zz), t);
+    if (hist.estado != antes) {
+      cusum.reiniciar();
+      _abierta = Duration.zero;
+    } else if (abierta && dt > Duration.zero) {
+      _abierta += dt;
+    }
+    if (abierta && _abierta >= U.congelacionMax) {
+      hist.cerrar();
+      cusum.reiniciar();
+      _abierta = Duration.zero;
+      adoptando = true;
+      restaurada = false;
+      return;
+    }
+    if (!restaurada) return;
+    if (abierta) {
+      restaurada = false;
+    } else if (zs < U.zSalir) {
+      final c = _calma ??= t;
+      if (t.difference(c) >= U.duracionMinima) {
+        restaurada = false;
+        _calma = null;
+      }
+    } else {
+      _calma = null;
+    }
+  }
+
+  /// Hueco en las muestras o serie sin línea base: olvida lo pendiente. Una alarma abierta sigue abierta y conserva su
+  /// z suavizado (no empieza una racha de cierre por el hueco).
+  void reiniciar() {
+    cusum.reiniciar();
+    hist.reiniciar();
+    if (!abierta) suave.reiniciar(0);
+    _calma = null;
+  }
 }
 
 /// Presión de memoria (02-memoria), sin líneas base (vale durante «aprendiendo»): advertencia si (commit ≥ 85 % o

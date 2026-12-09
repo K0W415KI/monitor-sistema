@@ -22,52 +22,6 @@ const archivoLineasBase = 'lineas-base.bin';
 
 const _nominal = Duration(milliseconds: 2000);
 
-/// CUSUM + histéresis sobre el z de una serie del sistema, con piso absoluto (en las unidades de LineasBase.valor).
-class _Detector {
-  final String serie;
-  final double? piso;
-  final cusum = Cusum();
-  final hist = Histeresis();
-  final suave = Suavizado()..reiniciar(0);
-
-  /// Venía congelada en lo guardado (había una alarma abierta al guardar): sigue congelada hasta ver 30 s de calma o
-  /// hasta que la alarma vuelva a abrir.
-  bool restaurada = false;
-  DateTime? _calma;
-  _Detector(this.serie, this.piso);
-
-  bool get abierta => hist.estado == EstadoAlarma.abierta;
-  bool get congela => abierta || restaurada;
-
-  void agregar(double z, double? x, Duration dt, DateTime t) {
-    var zz = z.isFinite ? z.clamp(-U.zTope, U.zTope).toDouble() : 0.0;
-    // Bajo el piso absoluto (o sin dato) sólo puede bajar: no avisa de un 2 → 15 % y deja cerrar.
-    if (x == null || (piso != null && x < piso!)) zz = math.min(zz, 0);
-    final zs = suave.agregar(zz, dt);
-    hist.agregar(zs, cusum.agregar(zz), t);
-    if (!restaurada) return;
-    if (abierta) {
-      restaurada = false;
-    } else if (zs < U.zSalir) {
-      final c = _calma ??= t;
-      if (t.difference(c) >= U.duracionMinima) {
-        restaurada = false;
-        _calma = null;
-      }
-    } else {
-      _calma = null;
-    }
-  }
-
-  /// Hueco en las muestras o serie sin línea base: olvida lo pendiente; una alarma abierta sigue abierta.
-  void reiniciar() {
-    cusum.reiniciar();
-    hist.reiniciar();
-    suave.reiniciar(0);
-    _calma = null;
-  }
-}
-
 /// Últimos valores de una serie, para el gráfico del incidente.
 class _Rastro {
   final _v = <double>[];
@@ -126,14 +80,18 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
   CalculadorSenales? _calc;
   final _presion = PresionMemoria();
   final _sobrecarga = SobrecargaCpu();
-  final _detectores = [
-    _Detector('cpu', U.pisoCpuEstadistico),
-    _Detector('commit', U.pisoCommitEstadistico * 100),
-    _Detector('memStall', null),
-    _Detector('potencia', null),
-    _Detector('temp', U.pisoTempEstadistico),
-  ];
-  final _rastros = {for (final s in const ['cpu', 'commit', 'potencia', 'temp']) s: _Rastro()};
+  final _detectores = [for (final s in const ['cpu', 'commit', 'memStall', 'potencia', 'temp']) DetectorSerie(s)];
+  final _rastros = {for (final s in const ['cpu', 'commit', 'memStall', 'potencia', 'temp']) s: _Rastro()};
+
+  /// Piso absoluto del detector estadístico, en las unidades de LineasBase.valor (la potencia no tiene).
+  static bool _sobrePiso(String serie, double x, Senales s) => switch (serie) {
+        'cpu' => x >= U.pisoCpuEstadistico,
+        'commit' => x >= U.pisoCommitEstadistico * 100,
+        'memStall' => x >= U.pisoMemStallEstadistico && s.hardRate > U.hardRatePresion,
+        'temp' => x >= U.pisoTempEstadistico,
+        _ => true,
+      };
+  Future<void>? _guardando;
 
   DateTime? _ultima;
   List<Incidente> _crudos = const [];
@@ -177,14 +135,18 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
     final ult = _ultima;
     final delta = ult == null ? _nominal : t.difference(ult);
     if (ult != null && delta == Duration.zero) return _mezclar(dePiso, _crudos, t); // muestra repetida
-    // Suspensión o cambio de hora: CUSUM e histéresis vuelven a empezar y el delta no alimenta nada.
+    // Más de 10 s (lector atrasado, suspensión) o hacia atrás: CUSUM e histéresis vuelven a empezar y el delta no
+    // alimenta nada. Las reglas absolutas cuentan muestras: sólo se reinician con un hueco real (suspensión, cierre)
+    // o un cambio de hora.
     final corte = ult != null && (delta.isNegative || delta > U.huecoDeteccion);
     final dt = corte ? _nominal : delta;
     _ultima = t;
     final s = (_calc ??= CalculadorSenales(nucleos: math.max(1, m.logicos.length))).calcular(m);
-    if (corte) {
+    if (corte && (delta.isNegative || delta > U.huecoMaxBase)) {
       _presion.reiniciar();
       _sobrecarga.reiniciar();
+    }
+    if (corte) {
       for (final d in _detectores) {
         d.reiniciar();
       }
@@ -198,7 +160,7 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
     if (nm != null) {
       final c = s.commitRatio;
       fuentes.add(_Fuente('memoria:', TipoIncidente.memoria, nm, _presion.desde ?? t, Tx.presionMemoria,
-          Tx.enUso(pct(c == null ? m.ramPct : c * 100)), 'commit',
+          c == null ? Tx.enUso(pct(m.ramPct)) : Tx.comprometida(pct(c * 100)), 'commit',
           limite: U.commitCritico * 100, prioridad: 2));
     }
     final nc = _sobrecarga.agregar(m.cpu, m.enchufada || !m.tieneBateria, s.saturacionCpu, t: t);
@@ -215,10 +177,11 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
       final x = LineasBase.valor(d.serie, m, s);
       final maduro = (_lb.minutos(d.serie) ?? 0) >= U.calentamientoBase.inMinutes;
       if (aprendido && maduro) {
-        d.agregar(x == null ? 0 : _lb.z(d.serie, x), x, dt, t);
+        d.agregar(x == null ? 0 : _lb.z(d.serie, x), sobrePiso: x != null && _sobrePiso(d.serie, x, s), dt: dt, t: t);
       } else {
         d.restaurada = false;
-        d.abierta ? d.agregar(0, null, dt, t) : d.reiniciar();
+        d.adoptando = false;
+        d.abierta ? d.agregar(0, sobrePiso: false, dt: dt, t: t) : d.reiniciar();
       }
       if (d.congela != _lb.congelada(d.serie)) _lb.congelar(d.serie, d.congela);
       if (d.abierta) fuentes.add(_estadistica(d, x, m, _lb.esperado(d.serie, ctx, fr), t));
@@ -229,7 +192,7 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
     return _mezclar(dePiso, _crudos, t);
   }
 
-  _Fuente _estadistica(_Detector d, double? x, Muestra m, double? esperado, DateTime t) {
+  _Fuente _estadistica(DetectorSerie d, double? x, Muestra m, double? esperado, DateTime t) {
     String conHabitual(String Function(num) f, String Function(String) dato) {
       if (x == null) return '';
       final v = dato(f(x));
@@ -239,9 +202,10 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
     final desde = d.hist.desde ?? t;
     return switch (d.serie) {
       'cpu' => _Fuente('cpu:', TipoIncidente.cpu, Nivel.advertencia, desde, Tx.cpuAlta, conHabitual(pct, Tx.sostenido), 'cpu', prioridad: 1),
-      'commit' =>
-        _Fuente('memoria:', TipoIncidente.memoria, Nivel.advertencia, desde, Tx.memoriaAlta, conHabitual(pct, Tx.enUso), 'commit', prioridad: 1),
-      'memStall' => _Fuente('memoria:', TipoIncidente.memoria, Nivel.advertencia, desde, Tx.memoriaAlta, Tx.enUso(pct(m.ramPct)), 'commit'),
+      'commit' => _Fuente('memoria:', TipoIncidente.memoria, Nivel.advertencia, desde, Tx.memoriaAlta, conHabitual(pct, Tx.comprometida), 'commit',
+          prioridad: 1),
+      'memStall' =>
+        _Fuente('memoria:', TipoIncidente.memoria, Nivel.advertencia, desde, Tx.esperasMemoria, conHabitual(pct, Tx.esperandoPaginas), 'memStall'),
       'potencia' => _Fuente('potencia:', TipoIncidente.cpu, Nivel.advertencia, desde, Tx.potenciaAlta, conHabitual(vatios, (v) => v), 'potencia',
           prioridad: 1),
       _ => _Fuente('temperatura:', TipoIncidente.temperatura, Nivel.advertencia, desde, Tx.temperaturaAlta, conHabitual(grados, (v) => v), 'temp',
@@ -289,9 +253,10 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
   /// Mezcla con el piso: por id gana el del motor con el nivel máximo (título y dato del de más nivel); los del piso
   /// salen siempre. Los del motor solos pasan por agrupación, enfriamiento y tope por hora.
   List<Incidente> _mezclar(List<Incidente> dePiso, List<Incidente> crudos, DateTime t) {
-    _avisosHora.removeWhere((x) => t.difference(x) >= const Duration(hours: 1));
+    // Fuera de la ventana o en el futuro (el reloj volvió atrás): se descartan.
+    _avisosHora.removeWhere((x) => t.difference(x) >= const Duration(hours: 1) || x.isAfter(t));
     final olvido = U.enfriamiento > U.agrupar ? U.enfriamiento : U.agrupar;
-    _cierres.removeWhere((_, c) => t.difference(c.$2) >= olvido);
+    _cierres.removeWhere((_, c) => t.difference(c.$2) >= olvido || c.$2.isAfter(t));
     final motor = {for (final i in crudos) i.id: i};
     final out = <Incidente>[];
     final vistos = <String>{};
@@ -312,16 +277,16 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
     return out;
   }
 
+  /// Título, dato, gráfico y límite salen juntos del que gana (el de más nivel; empate, el motor).
   Incidente _fusion(Incidente mo, Incidente p) {
     final gana = p.nivel.index > mo.nivel.index ? p : mo;
-    final serie = mo.serie.isEmpty ? p.serie : mo.serie;
     return _copia(mo,
         nivel: gana.nivel,
         titulo: gana.titulo,
         dato: gana.dato,
         unidad: mo.unidad ?? p.unidad,
-        serie: serie,
-        limite: mo.serie.isEmpty ? p.limite : mo.limite);
+        serie: gana.serie,
+        limite: gana.limite);
   }
 
   /// Un incidente nuevo reabre el anterior del mismo id si se cerró hace menos de U.agrupar (mismo desde); mientras
@@ -350,16 +315,24 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
   Future<void> cargar() async {
     final d = datos;
     if (d == null) return;
-    final bytes = await _leerAparte('${d.path}${Platform.pathSeparator}$archivoLineasBase');
-    if (bytes == null) return;
-    _lb.cargar(bytes);
+    try {
+      final bytes = await _leerAparte('${d.path}${Platform.pathSeparator}$archivoLineasBase');
+      if (bytes == null) return;
+      _lb.cargar(bytes);
+    } catch (e) {
+      dev.log('No se pudieron leer las líneas base: $e', name: 'motor');
+      _lb.cargar(Uint8List(0)); // vacía: aprende de cero
+    }
     for (final det in _detectores) {
       det.restaurada = _lb.congelada(det.serie);
     }
   }
 
   /// Serializa en este isolate y escribe en otro (archivo temporal + renombrar). Cada hora y al salir.
-  Future<void> guardar() async {
+  /// Una sola escritura a la vez: si ya hay una en curso, se espera esa.
+  Future<void> guardar() => _guardando ??= _guardar().whenComplete(() => _guardando = null);
+
+  Future<void> _guardar() async {
     final d = datos;
     if (d == null) return;
     try {

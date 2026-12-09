@@ -60,7 +60,9 @@ class Avisos {
       motivo = 'en pausa';
     } else if (!_estado.oculto && _estado.enfocada) {
       motivo = 'ventana visible con foco';
-    } else {
+    } else if (!(i.nivel == Nivel.critico && _estado.escalado(i.id))) {
+      // Una escalada a crítico avisa aunque ya se haya avisado de ese tipo (una vez por escalada: EstadoApp la emite
+      // una sola vez).
       final antes = _ultimo[i.tipo];
       if (antes != null && _reloj().difference(antes) < entreAvisos) motivo = 'ya se avisó de ${i.tipo.name} hace menos de 5 min';
     }
