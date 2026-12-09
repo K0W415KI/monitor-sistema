@@ -1,9 +1,15 @@
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:monitor_sistema/lector.dart';
 import 'package:monitor_sistema/modelo.dart';
+import 'package:monitor_sistema/nativo.dart' show NucleoFisico;
 import 'package:monitor_sistema/sensores/discos.dart';
 import 'package:monitor_sistema/sensores/gpu.dart';
+import 'package:monitor_sistema/sensores/pawnio.dart';
 import 'package:monitor_sistema/sensores/pdh.dart';
+
+import 'ayudas.dart';
 
 /// PDH falso: la potencia de paquete sale de [mw] (null = sin instancia de Energy Meter).
 class _PdhFalso implements FuentePdh {
@@ -15,6 +21,13 @@ class _PdhFalso implements FuentePdh {
   @override
   Map<String, double> instancias(String rutaComodin) =>
       rutaComodin == RutasPdh.energia && mw != null ? {'RAPL_Package0_PKG': mw!} : const {};
+  @override
+  void cerrar() {}
+}
+
+class _CompartidaFalsa implements FuenteCompartida {
+  @override
+  Uint8List? leerBytes() => compartida(marcaMs: 100000);
   @override
   void cerrar() {}
 }
@@ -64,6 +77,59 @@ void main() {
       expect(pot(), isNull);
       pdh.mw = 8000;
       expect(pot(), 8);
+    } finally {
+      l.cerrar();
+    }
+  }, tags: ['nativo']);
+
+  test('una topología vacía no se guarda: se reintenta; una con núcleos se guarda', () {
+    final pdh = _PdhFalso();
+    var llamadas = 0;
+    var resultado = <NucleoFisico>[];
+    final l = Lector(
+        pdh: pdh,
+        gpu: LectorGpu(pdh, enumerar: () => const []),
+        discos: _DiscosRotos(),
+        anotar: (_, _) {},
+        pawnio: LectorPawnio(abrir: _CompartidaFalsa.new, reloj: () => 101000),
+        leerTopologia: () {
+          llamadas++;
+          return resultado;
+        });
+    try {
+      l.leer();
+      expect(llamadas, 1);
+      l.leer();
+      expect(llamadas, 1, reason: 'dentro de los 60 s no se vuelve a pedir');
+      l.reintentoTopologia = Duration.zero;
+      l.leer();
+      expect(llamadas, 2, reason: 'vacía: se reintenta');
+      resultado = const [NucleoFisico(0, [0, 1])];
+      l.leer();
+      expect(llamadas, 3);
+      l.leer();
+      l.leer();
+      expect(llamadas, 3, reason: 'con núcleos se guarda');
+    } finally {
+      l.cerrar();
+    }
+  });
+
+  test('con PawnIO publicando, los grados del procesador salen de PawnIO y la muestra trae la lectura', () {
+    final pdh = _PdhFalso();
+    final l = Lector(
+        pdh: pdh,
+        gpu: LectorGpu(pdh, enumerar: () => const []),
+        discos: _DiscosRotos(),
+        anotar: (_, _) {},
+        pawnio: LectorPawnio(abrir: _CompartidaFalsa.new, reloj: () => 101000));
+    try {
+      final mapa = l.leer();
+      final m = Muestra.desde(mapa);
+      expect(m.cpuTemp, 61.0);
+      expect(m.fuenteTemp, FuenteTemp.pawnio);
+      expect(m.nucleos.first.temp, 60.0);
+      expect(LecturaPawnio.desde(mapa['pawnio'])!.paqueteC, 61.0);
     } finally {
       l.cerrar();
     }

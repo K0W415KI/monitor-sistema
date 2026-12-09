@@ -2,6 +2,7 @@
 // La interfaz sólo recibe mapas simples; nunca toca FFI.
 // Los sensores son nativos (PDH, DXGI/D3DKMT, IOCTL de batería y discos). HWiNFO es una fuente opcional: si el usuario
 // ya lo tiene abierto con memoria compartida, se toman sólo sus grados del procesador. La app nunca lo abre.
+// PawnIO es la otra fuente opcional (y la preferida): el helper elevado publica los grados en memoria compartida.
 import 'dart:async';
 import 'dart:developer' as dev;
 import 'dart:io';
@@ -13,6 +14,7 @@ import 'sensores/apps.dart';
 import 'sensores/bateria.dart';
 import 'sensores/discos.dart';
 import 'sensores/gpu.dart';
+import 'sensores/pawnio.dart';
 import 'sensores/pdh.dart';
 import 'sensores/presion.dart';
 import 'textos.dart';
@@ -57,6 +59,15 @@ class Lector {
   final LectorDiscos _discos;
   final Agrupador _agrupador;
   final LectorBateria _bateria;
+  final LectorPawnio _pawnio;
+
+  /// Núcleos físicos (para nombrar y emparejar los grados por núcleo de PawnIO); se piden una vez, la primera vez que
+  /// el helper publica.
+  List<NucleoFisico>? _topologia;
+  final List<NucleoFisico> Function() _leerTopologia;
+  DateTime _ultimaTopologia = DateTime(2000);
+  /// Cada cuánto se reintenta una topología vacía (las pruebas lo acortan).
+  Duration reintentoTopologia = const Duration(seconds: 60);
 
   /// `GPU Engine` se lee cada 2 ticks con la ventana visible y cada 5 con la ventana oculta.
   bool oculta = false;
@@ -86,19 +97,28 @@ class Lector {
   List<(String, int)> _offNucleos = const [];
 
   Lector._(this._pdh, this._motores, this._lenta, LectorGpu? gpu, LectorDiscos? discos, Agrupador? agrupador, LectorBateria? bateria,
-      void Function(String, Object)? anotar)
+      void Function(String, Object)? anotar, LectorPawnio? pawnio, this._topologia, this._leerTopologia)
       : _anotar = anotar ?? _anotarLog,
+        _pawnio = pawnio ?? LectorPawnio(),
         _gpu = gpu ?? LectorGpu(_pdh),
         _discos = discos ?? LectorDiscos(),
         _agrupador = agrupador ?? Agrupador(nucleos: Platform.numberOfProcessors),
         _bateria = bateria ?? LectorBateria();
 
   factory Lector(
-      {FuentePdh? pdh, LectorGpu? gpu, LectorDiscos? discos, Agrupador? agrupador, LectorBateria? bateria, void Function(String fuente, Object error)? anotar}) {
-    if (pdh != null) return Lector._(pdh, null, null, gpu, discos, agrupador, bateria, anotar);
+      {FuentePdh? pdh,
+      LectorGpu? gpu,
+      LectorDiscos? discos,
+      Agrupador? agrupador,
+      LectorBateria? bateria,
+      void Function(String fuente, Object error)? anotar,
+      LectorPawnio? pawnio,
+      List<NucleoFisico>? topologia,
+      List<NucleoFisico> Function()? leerTopologia}) {
+    if (pdh != null) return Lector._(pdh, null, null, gpu, discos, agrupador, bateria, anotar, pawnio, topologia, leerTopologia ?? topologiaNucleos);
     final motores = Pdh(const [RutasGpu.motores]), lenta = Pdh(const [RutasPdh.cola]);
     final principales = [for (final r in [...RutasPdh.todas, RutasGpu.dedicada, RutasGpu.compartida]) if (r != RutasPdh.cola) r];
-    return Lector._(_PdhUnida(Pdh(principales), motores, lenta), motores, lenta, gpu, discos, agrupador, bateria, anotar);
+    return Lector._(_PdhUnida(Pdh(principales), motores, lenta), motores, lenta, gpu, discos, agrupador, bateria, anotar, pawnio, topologia, leerTopologia ?? topologiaNucleos);
   }
 
   static void _anotarLog(String fuente, Object error) => dev.log('falló la fuente $fuente: $error', name: 'lector');
@@ -217,7 +237,10 @@ class Lector {
     final e = _seguro<Energia?>('energia', energia, null);
     final tasa = bat?.tasaW;
     final potencia = _sostenerPotencia(pdh.potenciaCpuW);
-    final hw = _seguro('hwinfo', _hw, const <String, Object?>{'ok': false});
+    // Grados del procesador: PawnIO si el helper publica; si no, HWiNFO (si está abierto).
+    final pawnio = _seguro<LecturaPawnio?>('pawnio', _pawnio.leer, null);
+    final hw = combinarTemperaturas(pawnio, _seguro('hwinfo', _hw, const <String, Object?>{'ok': false}),
+        pawnio == null ? const [] : _nucleosFisicos());
     final presion = _evaluadorPresion.agregar(
         cpu: cpu, limiteRend: pdh.limiteRendPct, flags: pdh.limiteFlags, cpuTemp: hw['ok'] == true ? (hw['cpuTemp'] as num?)?.toDouble() : null, zonaC: pdh.zonaTermicaC);
 
@@ -234,6 +257,7 @@ class Lector {
       'energia': e == null ? [true, 255, -1] : [e.enchufada, e.porcentaje, e.segundosRestantes],
       'discos': discos,
       'hw': hw,
+      'pawnio': pawnio?.aMapa(),
       'sen': {
         'presion': presion.name,
         'potencia': potencia,
@@ -352,11 +376,27 @@ class Lector {
     _gpu.cerrar();
     _pdh.cerrar();
     hw.cerrar();
+    _pawnio.cerrar();
   }
+
+  /// Una topología vacía (falló o aún no está) no se guarda: se vuelve a pedir como mucho cada [reintentoTopologia].
+  List<NucleoFisico> _nucleosFisicos() {
+    final t = _topologia;
+    if (t != null && t.isNotEmpty) return t;
+    final ahora = DateTime.now();
+    if (t != null && ahora.difference(_ultimaTopologia) < reintentoTopologia) return t;
+    _ultimaTopologia = ahora;
+    return _topologia = _seguro<List<NucleoFisico>>('topologia', _leerTopologia, const <NucleoFisico>[]);
+  }
+
+  /// Tras instalar o quitar el helper: deja de leer la sección vieja y la vuelve a buscar en la próxima lectura.
+  void reintentarPawnio() => _pawnio.reintentarYa();
 }
 
 /// Lee cada 2 s, con la ventana visible u oculta (spec §9). Mensajes de la interfaz al lector: `'visible'` y `'oculta'`
-/// (GPU Engine cada 2 ticks visible y cada 5 oculta); otro String con ':' = URI a abrir.
+/// (GPU Engine cada 2 ticks visible y cada 5 oculta); `'pawnio:instalar'` y `'pawnio:quitar'` (corre el helper con UAC y
+/// responde por el stream de datos `{'evento': 'pawnio', 'accion': …, 'codigo': n}`); `'pawnio:revisar'` (y el
+/// arranque) responde `{'evento': 'pawnioDisponible', …}` ([ServicioPawnio]); otro String con ':' = URI a abrir.
 Future<(Stream<Map<String, Object?>>, SendPort)> iniciarLector() async {
   final entrada = ReceivePort();
   // Un error que escape del isolate (no debería: cada fuente y cada tick lo atrapan) se anota en vez de perderse.
@@ -395,8 +435,12 @@ void _principal(SendPort salida) {
   }
   Timer(const Duration(milliseconds: 400), tick);
   Timer.periodic(const Duration(seconds: 2), (_) => tick());
+  // PawnIO: registro, módulos y SHA-256 se miran acá, nunca en el isolate de la interfaz.
+  final pawnio = ServicioPawnio(enviar: salida.send, alTerminar: lector.reintentarPawnio)..anunciar();
   comandos.listen((m) {
-    if (m == 'visible') {
+    if (pawnio.atender(m)) {
+      return; // `pawnio:*` (una acción desconocida tampoco es una URI)
+    } else if (m == 'visible') {
       lector.oculta = false;
     } else if (m == 'oculta') {
       lector.oculta = true;

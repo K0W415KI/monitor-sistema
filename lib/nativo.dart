@@ -346,6 +346,63 @@ List<Tiempos> tiemposNucleos() {
   return out;
 }
 
+// ---------- Topología de núcleos físicos ----------
+
+/// Un núcleo físico: su clase de eficiencia (en Intel híbridos, la mayor es la de los P-cores) y los índices de sus
+/// procesadores lógicos, en el mismo orden que [tiemposNucleos].
+class NucleoFisico {
+  const NucleoFisico(this.eficiencia, this.logicos);
+  final int eficiencia;
+  final List<int> logicos;
+}
+
+final _getLogicalProcessorInformationEx = _k32.lookupFunction<Int32 Function(Int32, Pointer<Uint8>, Pointer<Uint32>),
+    int Function(int, Pointer<Uint8>, Pointer<Uint32>)>('GetLogicalProcessorInformationEx');
+final _getActiveProcessorCount = _k32.lookupFunction<Uint32 Function(Uint16), int Function(int)>('GetActiveProcessorCount');
+
+/// Núcleos físicos con `GetLogicalProcessorInformationEx(RelationProcessorCore)`: la misma API y el mismo orden que usa
+/// el helper de sensores para publicar los grados por núcleo (registros con máscara vacía se saltean; tope de 64).
+List<NucleoFisico> topologiaNucleos() {
+  final tam = calloc<Uint32>();
+  Pointer<Uint8> buf = nullptr;
+  try {
+    _getLogicalProcessorInformationEx(0, nullptr, tam); // RelationProcessorCore = 0
+    if (tam.value == 0) return const [];
+    buf = calloc<Uint8>(tam.value);
+    if (_getLogicalProcessorInformationEx(0, buf, tam) == 0) return const [];
+    final bases = <int>[0];
+    for (var g = 0; g < 16; g++) {
+        bases.add(bases.last + _getActiveProcessorCount(g));
+    }
+    return parsearTopologia(Uint8List.fromList(buf.asTypedList(tam.value)), bases: bases);
+  } finally {
+    calloc.free(tam);
+    if (buf != nullptr) calloc.free(buf);
+  }
+}
+
+/// Interpreta los registros `SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX` (offsets de tool/offsets.ps1: Relationship 0,
+/// Size 4, Processor 8; en PROCESSOR_RELATIONSHIP, EfficiencyClass 1, GroupCount 22, GroupMask 24; GROUP_AFFINITY de
+/// 16 bytes con Mask 0 y Group 8). [bases]: índice del primer procesador lógico de cada grupo.
+List<NucleoFisico> parsearTopologia(Uint8List b, {List<int> bases = const [0]}) {
+  final d = ByteData.sublistView(b);
+  final out = <NucleoFisico>[];
+  for (var off = 0; off + 8 <= b.length;) {
+    final rel = d.getUint32(off, Endian.little), tam = d.getUint32(off + 4, Endian.little);
+    if (tam == 0 || off + tam > b.length) break;
+    if (rel == 0 && tam >= 48 && out.length < 64) {
+      final eficiencia = d.getUint8(off + 9), grupos = d.getUint16(off + 30, Endian.little);
+      if (grupos > 0) {
+        final mascara = d.getUint64(off + 32, Endian.little), grupo = d.getUint16(off + 40, Endian.little);
+        final base = grupo < bases.length ? bases[grupo] : grupo * 64;
+        if (mascara != 0) out.add(NucleoFisico(eficiencia, [for (var i = 0; i < 64; i++) if ((mascara >>> i) & 1 == 1) base + i]));
+      }
+    }
+    off += tam;
+  }
+  return out;
+}
+
 // ---------- Memoria compartida de HWiNFO ----------
 class HwLectura {
   final String sensor, etiqueta, unidad;
@@ -420,4 +477,165 @@ class HwInfo {
   }
 
   double valor(int off) => (_v + off).cast<Double>().value;
+}
+
+// ---------- SHA-256, archivos bloqueados y ejecución elevada (PawnIO) ----------
+final _bcrypt = DynamicLibrary.open('bcrypt.dll');
+
+final _bcryptOpen = _bcrypt.lookupFunction<Int32 Function(Pointer<IntPtr>, Pointer<Utf16>, Pointer<Utf16>, Uint32),
+    int Function(Pointer<IntPtr>, Pointer<Utf16>, Pointer<Utf16>, int)>('BCryptOpenAlgorithmProvider');
+final _bcryptHash = _bcrypt.lookupFunction<Int32 Function(IntPtr, Pointer<Uint8>, Uint32, Pointer<Uint8>, Uint32, Pointer<Uint8>, Uint32),
+    int Function(int, Pointer<Uint8>, int, Pointer<Uint8>, int, Pointer<Uint8>, int)>('BCryptHash');
+final _bcryptClose = _bcrypt.lookupFunction<Int32 Function(IntPtr, Uint32), int Function(int, int)>('BCryptCloseAlgorithmProvider');
+
+/// SHA-256 de [datos] con CNG (`BCryptHash`, Windows 10 o posterior).
+Uint8List sha256(Uint8List datos) {
+  final alg = calloc<IntPtr>(), nombre = 'SHA256'.toNativeUtf16(), entrada = calloc<Uint8>(datos.isEmpty ? 1 : datos.length), salida = calloc<Uint8>(32);
+  try {
+    if (_bcryptOpen(alg, nombre, nullptr, 0) != 0) throw StateError('BCryptOpenAlgorithmProvider falló');
+    try {
+      entrada.asTypedList(datos.length).setAll(0, datos);
+      final st = _bcryptHash(alg.value, nullptr, 0, entrada, datos.length, salida, 32);
+      if (st != 0) throw StateError('BCryptHash falló (0x${(st & 0xFFFFFFFF).toRadixString(16)})');
+      return Uint8List.fromList(salida.asTypedList(32));
+    } finally {
+      _bcryptClose(alg.value, 0);
+    }
+  } finally {
+    calloc.free(alg);
+    calloc.free(nombre);
+    calloc.free(entrada);
+    calloc.free(salida);
+  }
+}
+
+/// Bytes en hexadecimal, en minúsculas.
+String hex(List<int> b) => [for (final x in b) x.toRadixString(16).padLeft(2, '0')].join();
+
+final _createFile = _k32.lookupFunction<IntPtr Function(Pointer<Utf16>, Uint32, Uint32, Pointer<Void>, Uint32, Uint32, IntPtr),
+    int Function(Pointer<Utf16>, int, int, Pointer<Void>, int, int, int)>('CreateFileW');
+final _getFileSizeEx = _k32.lookupFunction<Int32 Function(IntPtr, Pointer<Int64>), int Function(int, Pointer<Int64>)>('GetFileSizeEx');
+final _readFile = _k32.lookupFunction<Int32 Function(IntPtr, Pointer<Uint8>, Uint32, Pointer<Uint32>, Pointer<Void>),
+    int Function(int, Pointer<Uint8>, int, Pointer<Uint32>, Pointer<Void>)>('ReadFile');
+final _getFinalPath = _k32.lookupFunction<Uint32 Function(IntPtr, Pointer<Utf16>, Uint32, Uint32), int Function(int, Pointer<Utf16>, int, int)>(
+    'GetFinalPathNameByHandleW');
+
+/// Un archivo abierto para leer que, mientras siga abierto, nadie puede escribir, renombrar ni borrar
+/// (`FILE_SHARE_READ` solamente).
+class ArchivoBloqueado {
+  ArchivoBloqueado._(this._h);
+  int _h;
+
+  static ArchivoBloqueado? abrir(String ruta) {
+    final r = ruta.toNativeUtf16();
+    try {
+      const genericRead = 0x80000000, fileShareRead = 1, openExisting = 3, normal = 0x80;
+      final h = _createFile(r, genericRead, fileShareRead, nullptr, openExisting, normal, 0);
+      return h == -1 || h == 0 ? null : ArchivoBloqueado._(h);
+    } finally {
+      calloc.free(r);
+    }
+  }
+
+  /// Todo el contenido, leído por este mismo handle (lo que se hashea es lo que queda bloqueado). Tope: 64 MB.
+  Uint8List? leer() {
+    final tam = calloc<Int64>(), leidos = calloc<Uint32>();
+    Pointer<Uint8> buf = nullptr;
+    try {
+      if (_getFileSizeEx(_h, tam) == 0 || tam.value > 64 << 20) return null;
+      final n = tam.value;
+      buf = calloc<Uint8>(n == 0 ? 1 : n);
+      var total = 0;
+      while (total < n) {
+        if (_readFile(_h, buf + total, n - total, leidos, nullptr) == 0 || leidos.value == 0) return null;
+        total += leidos.value;
+      }
+      return Uint8List.fromList(buf.asTypedList(n));
+    } finally {
+      calloc.free(tam);
+      calloc.free(leidos);
+      if (buf != nullptr) calloc.free(buf);
+    }
+  }
+
+  /// Ruta actual del archivo abierto (sin el prefijo `\\?\`), o null.
+  String? ruta() {
+    final buf = calloc<Uint16>(1024).cast<Utf16>();
+    try {
+      final n = _getFinalPath(_h, buf, 1024, 0); // FILE_NAME_NORMALIZED | VOLUME_NAME_DOS
+      if (n == 0 || n >= 1024) return null;
+      final r = buf.toDartString(length: n);
+      if (r.startsWith(r'\\?\UNC\')) return '\\\\${r.substring(8)}';
+      return r.startsWith(r'\\?\') ? r.substring(4) : r;
+    } finally {
+      calloc.free(buf);
+    }
+  }
+
+  void cerrar() {
+    if (_h != 0) _closeHandle(_h);
+    _h = 0;
+  }
+}
+
+final _getCurrentProcessId = _k32.lookupFunction<Uint32 Function(), int Function()>('GetCurrentProcessId');
+
+/// La ventana en primer plano si es de este proceso (para que el UAC salga adelante), o 0.
+int ventanaPropiaAdelante() {
+  final w = _getForegroundWindow();
+  if (w == 0) return 0;
+  final p = calloc<Uint32>();
+  try {
+    _getWindowThreadProcessId(w, p);
+    return p.value == _getCurrentProcessId() ? w : 0;
+  } finally {
+    calloc.free(p);
+  }
+}
+
+/// Ejecuta [exe] con [parametros] pidiendo elevación, espera a que termine y devuelve su código de salida. −1 si el
+/// usuario canceló el UAC (error 1223); −4 si no se pudo lanzar o si el ejecutable no trae la exportación (pruebas).
+///
+/// Lo hace `MonitorAbrirElevado`, exportada por `monitor_sistema.exe` (windows/runner/sha256_sensores.cpp):
+/// `ShellExecuteExW` (verbo `runas`) y `GetLastError` se llaman en C++, y la llamada FFI **no** es hoja, así que la
+/// espera del UAC no frena el recolector de los otros isolates. Bloquea hasta que el proceso termina: llamarla en un
+/// isolate aparte.
+int abrirElevado(String exe, String parametros, {int ventana = 0}) {
+  final f = _abrirElevadoNativo;
+  if (f == null) return -4;
+  final e = exe.toNativeUtf16(), p = parametros.toNativeUtf16();
+  try {
+    return f(e, p, ventana);
+  } finally {
+    calloc.free(e);
+    calloc.free(p);
+  }
+}
+
+final int Function(Pointer<Utf16>, Pointer<Utf16>, int)? _abrirElevadoNativo = () {
+  try {
+    final exe = DynamicLibrary.executable();
+    if (!exe.providesSymbol('MonitorAbrirElevado')) return null;
+    return exe.lookupFunction<Int32 Function(Pointer<Utf16>, Pointer<Utf16>, IntPtr), int Function(Pointer<Utf16>, Pointer<Utf16>, int)>(
+        'MonitorAbrirElevado');
+  } catch (_) {
+    return null;
+  }
+}();
+
+/// La app trae la exportación `MonitorAbrirElevado` (false en las pruebas).
+bool get hayAbrirElevado => _abrirElevadoNativo != null;
+
+/// SHA-256 esperado de `monitor_sensores.exe`, en hexadecimal: lo incrusta en `monitor_sistema.exe` el paso de CMake
+/// que compila el helper (función exportada `MonitorSha256Sensores`). null si el ejecutable no la trae (pruebas).
+String? sha256EsperadoHelper() {
+  try {
+    final exe = DynamicLibrary.executable();
+    if (!exe.providesSymbol('MonitorSha256Sensores')) return null;
+    final f = exe.lookupFunction<Pointer<Utf8> Function(), Pointer<Utf8> Function()>('MonitorSha256Sensores');
+    final h = f().toDartString().toLowerCase();
+    return RegExp(r'^[0-9a-f]{64}$').hasMatch(h) ? h : null;
+  } catch (_) {
+    return null;
+  }
 }

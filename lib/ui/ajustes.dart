@@ -1,4 +1,4 @@
-// Sección Ajustes (spec §7.5): tarjetas de Apariencia, Inicio, Avisos, Actualizaciones y Acerca de.
+// Sección Ajustes (spec §7.5): tarjetas de Apariencia, Inicio, Avisos, Sensores, Actualizaciones y Acerca de.
 import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
@@ -6,9 +6,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../actualizador.dart';
 import '../formato.dart';
+import '../iconos.dart';
 import '../incidentes.dart';
 import '../paleta.dart';
 import '../preferencias.dart';
+import '../sensores/pawnio.dart';
 import '../textos.dart';
 import 'comunes.dart';
 import 'marco.dart';
@@ -26,6 +28,7 @@ class AjustesPantalla extends StatefulWidget {
     required this.act,
     this.almacen,
     this.almacenRun,
+    this.pawnio,
   });
 
   final ValueNotifier<TemaElegido> tema;
@@ -34,6 +37,10 @@ class AjustesPantalla extends StatefulWidget {
 
   /// Dónde se guardan las preferencias de la app y la clave Run (por defecto, el registro de Windows).
   final AlmacenPref? almacen, almacenRun;
+
+  /// Lectura y activación de PawnIO (tarjeta Sensores); sin él la tarjeta no se muestra. Si PawnIO y los módulos están
+  /// lo averigua el isolate del lector (registro, archivos y SHA-256 no se tocan desde la interfaz).
+  final ControlPawnio? pawnio;
 
   @override
   State<AjustesPantalla> createState() => _AjustesEstado();
@@ -149,6 +156,10 @@ class _AjustesEstado extends State<AjustesPantalla> {
         ]),
       );
       final acerca = _Acerca(compacto: compacto);
+      final pawnio = widget.pawnio;
+      final sensores = pawnio == null
+          ? null
+          : _Sensores(key: const Key('sensores'), control: pawnio, compacto: compacto);
       final act = _Actualizaciones(
           act: widget.act, control: widget.controlAct, auto: _auto, onAuto: _cambiarAuto, compacto: compacto);
 
@@ -167,11 +178,12 @@ class _AjustesEstado extends State<AjustesPantalla> {
               Expanded(child: _Pila([apariencia, inicio, avisos])),
               const SizedBox(width: 12),
               Expanded(
-                  child: _Pila(compacto
-                      ? [fusionada]
-                      : [Tarjeta(etiqueta: Tx.actualizaciones, child: act), Tarjeta(etiqueta: Tx.acercaDe, child: acerca)])),
+                  child: _Pila([
+                ?sensores,
+                if (compacto) fusionada else ...[Tarjeta(etiqueta: Tx.actualizaciones, child: act), Tarjeta(etiqueta: Tx.acercaDe, child: acerca)],
+              ])),
             ])
-          : _Pila([apariencia, inicio, avisos, fusionada]);
+          : _Pila([apariencia, inicio, avisos, ?sensores, fusionada]);
 
       return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         columnas,
@@ -280,12 +292,94 @@ class _Acerca extends StatelessWidget {
     final p = context.p;
     return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(Tx.version(_versionCompilada), style: TextStyle(fontSize: 12, color: p.tx, fontFeatures: tabulares)),
-      if (!compacto) ...[
-        const SizedBox(height: 2),
-        Text(Tx.creditoHwinfo, style: TextStyle(fontSize: 11, color: p.t2)),
-        Text(Tx.creditoIconos, style: TextStyle(fontSize: 11, color: p.t2)),
-      ],
+      // La nota de licencia de los módulos de PawnIO (LGPL) se muestra también en modo compacto.
+      const SizedBox(height: 2),
+      Text(compacto ? Tx.creditoPawnioCorto : Tx.creditoPawnio, style: TextStyle(fontSize: 11, color: p.t2)),
+      if (!compacto) Text(Tx.creditoIconos, style: TextStyle(fontSize: 11, color: p.t2)),
     ]);
+  }
+}
+
+/// Tarjeta «Sensores»: estado de PawnIO y el botón que corresponde. El UAC sólo sale tras tocar «Habilitar como
+/// administrador» o «Quitar»; cancelarlo deja todo como estaba.
+class _Sensores extends StatefulWidget {
+  const _Sensores({super.key, required this.control, required this.compacto});
+  final ControlPawnio control;
+  final bool compacto;
+
+  @override
+  State<_Sensores> createState() => _SensoresEstado();
+}
+
+class _SensoresEstado extends State<_Sensores> {
+  /// PawnIO y los módulos los vuelve a mirar el lector al abrir Ajustes (y después de cada acción del helper).
+  @override
+  void initState() {
+    super.initState();
+    widget.control.revisar();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    return ListenableBuilder(
+      listenable: widget.control,
+      builder: (context, _) {
+        final c = widget.control;
+        final lectura = c.lectura;
+        final d = c.disponible;
+        final estado = d == null
+            ? null
+            : estadoPawnio(instalado: d.instalado, habilitado: d.habilitado, hayModulos: d.modulos, lectura: lectura, ultimoCodigo: c.ultimoCodigo);
+        final habilitar = Boton(Tx.habilitarComoAdmin,
+            icono: Ic.administrador, tipo: TipoBoton.principal, onTap: c.ocupado ? null : () => c.pedir(AccionPawnio.instalar));
+        final quitar = Boton(Tx.quitar, onTap: c.ocupado ? null : () => c.pedir(AccionPawnio.quitar));
+        final (List<String> textos, Widget? control) = switch (estado) {
+          null => (const <String>[], null), // el lector todavía no informó
+          EstadoPawnio.noInstalado => ([Tx.pawnioFalta], Boton(Tx.irAPawnio, onTap: c.abrirSitio)),
+          EstadoPawnio.sinHabilitar => (c.ocupado ? [Tx.pawnioEsperando] : [Tx.pawnioUnaVez, Tx.pawnioAntitrampas], habilitar),
+          EstadoPawnio.sinModulos => ([Tx.faltanModulos, Tx.faltanModulosDesc], null),
+          EstadoPawnio.esperando => ([Tx.esperandoLectura], quitar),
+          EstadoPawnio.activo => (
+              [Tx.activa],
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                Text(_valor(lectura), style: TextStyle(fontSize: 12, color: p.tx, fontFeatures: tabulares)),
+                const SizedBox(width: 10),
+                quitar,
+              ])
+            ),
+          EstadoPawnio.desactualizado => ([Tx.pawnioActualizar], habilitar),
+          EstadoPawnio.error => ([Tx.pawnioError(codigoErrorPawnio(lectura, c.ultimoCodigo))], habilitar),
+        };
+        final aviso = estado == EstadoPawnio.error;
+        return Tarjeta(
+          etiqueta: Tx.sensores,
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            // El botón va debajo del texto: «Habilitar como administrador» no entra al lado en media ventana.
+            Padding(
+              padding: EdgeInsets.symmetric(vertical: widget.compacto ? 2 : 6),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(Tx.tempProcesador, style: TextStyle(fontSize: 12, color: p.tx)),
+                // Todos los textos, también en compacto (el de antitrampas es parte de lo que se acepta): sin recortar.
+                for (final t in textos) Text(t, style: TextStyle(fontSize: 11, color: aviso ? p.warn : p.t2)),
+                if (control != null) ...[
+                  SizedBox(height: widget.compacto ? 3 : 6),
+                  // Con una tipografía más ancha que la de Windows, se achica antes que desbordar.
+                  FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: control),
+                ],
+              ]),
+            ),
+            if (!widget.compacto) Text(Tx.creditoHwinfo, style: TextStyle(fontSize: 11, color: p.t3)),
+          ]),
+        );
+      },
+    );
+  }
+
+  static String _valor(LecturaPawnio? l) {
+    final nucleos = l?.nucleosC.whereType<double>() ?? const <double>[];
+    final v = l?.paqueteC ?? (nucleos.isEmpty ? null : nucleos.reduce((a, b) => a > b ? a : b));
+    return v == null ? sinDato : grados(v);
   }
 }
 

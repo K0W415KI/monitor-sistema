@@ -21,6 +21,7 @@ import 'modelo.dart';
 import 'nativo.dart' show registro;
 import 'paleta.dart';
 import 'preferencias.dart';
+import 'sensores/pawnio.dart';
 import 'simulacion.dart';
 import 'textos.dart';
 import 'ui/ajustes.dart';
@@ -142,6 +143,9 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
   Timer? _primeraBusqueda, _buscarAct;
 
   late final VentanaNativa _ventana = widget.ventana ?? VentanaNativa();
+
+  /// Estado de PawnIO para Ajustes: la lectura llega con cada muestra y el resultado del helper como evento.
+  late final _pawnio = ControlPawnio(enviar: widget.control.send);
   late final _bandeja = SincroBandeja(_ventana);
   late final Avisos _avisos;
   Timer? _salirDiag;
@@ -194,6 +198,13 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
     // Antes de la primera muestra, para no perder los incidentes que ya están abiertos al arrancar.
     _avisos = Avisos(_estado, _ventana, leerAvisos, anotar: _anotarAviso);
     _suscripciones.add(widget.datos.listen((mapa) {
+      // El lector manda por el mismo stream los resultados del helper de PawnIO y lo que averiguó (instalado, módulos):
+      // no son muestras.
+      if (mapa.containsKey('evento')) {
+        _pawnio.recibirEvento(mapa);
+        return;
+      }
+      _pawnio.recibirMuestra(mapa);
       final m = Muestra.desde(mapa);
       _estado.recibir(m);
       // El ícono muestra siempre lo vivo, aunque la ventana esté en pausa u oculta.
@@ -277,6 +288,7 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
       s.cancel();
     }
     _desliz.dispose();
+    _pawnio.dispose();
     _tema.dispose();
     _act.dispose();
     super.dispose();
@@ -293,7 +305,7 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
         Seccion.rendimiento: (_) => Rendimiento(estado: _estado, anim: _anim),
         Seccion.disco: (_) => DiscoPantalla(estado: _estado, onAbrirUri: (u) => widget.control.send(u)),
         Seccion.historial: (_) => HistorialPantalla(estado: _estado),
-        Seccion.ajustes: (_) => AjustesPantalla(tema: _tema, controlAct: widget.controlAct, act: _act),
+        Seccion.ajustes: (_) => AjustesPantalla(tema: _tema, controlAct: widget.controlAct, act: _act, pawnio: _pawnio),
       };
 
   @override

@@ -75,6 +75,21 @@ set(INSTALL_BUNDLE_LIB_DIR "${CMAKE_INSTALL_PREFIX}")
 install(TARGETS ${BINARY_NAME} RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}"
   COMPONENT Runtime)
 
+# Helper de sensores (PawnIO). Las pruebas (monitor_sensores_pruebas) no se
+# instalan.
+install(TARGETS monitor_sensores RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}"
+  COMPONENT Runtime)
+
+# Módulos de PawnIO (PawnIO.Modules 0.2.12, LGPL 2.1, con COPYING y LEEME.txt
+# con el enlace al código) en <app>/pawnio-modulos. El script falla si el
+# SHA-256 de un módulo no es el esperado.
+install(CODE "
+  set(PAWNIO_ORIGEN \"${CMAKE_CURRENT_SOURCE_DIR}/pawnio-modulos\")
+  set(PAWNIO_DESTINO \"${CMAKE_INSTALL_PREFIX}/pawnio-modulos\")
+  " COMPONENT Runtime)
+install(SCRIPT "${CMAKE_CURRENT_SOURCE_DIR}/pawnio_modulos.cmake"
+  COMPONENT Runtime)
+
 install(FILES "${FLUTTER_ICU_DATA_FILE}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
   COMPONENT Runtime)
 
