@@ -239,18 +239,27 @@ Uint8List _payloadHueco(int desdeMs, int hastaMs) {
   return (deszigzag(a), deszigzag(b));
 }
 
-Uint8List _payloadDiccionario(int id, String clave, String nombre, String? padre) {
+/// Tarea 14: el padre va al final (opcional; los registros viejos no lo traen; vacío = sin padre). Un registro con
+/// [desde] (ms) repite una clave ya registrada y dice que desde esa hora su padre es otro.
+Uint8List _payloadDiccionario(int id, String clave, String nombre, String? padre, {int? desde}) {
   final o = BytesBuilder();
   escribirVarint(o, id);
   _cadena(o, clave);
   _cadena(o, nombre);
-  // Tarea 14: padre al final (opcional; los registros viejos no lo traen).
-  if (padre != null) _cadena(o, padre);
+  if (padre != null || desde != null) _cadena(o, padre ?? '');
+  if (desde != null) escribirVarint(o, zigzag(desde));
   return o.toBytes();
 }
 
 /// (id, clave, nombre, padre); el padre es null si el registro no lo trae.
 (int, String, String, String?) decodificarDiccionario(Uint8List d) {
+  final (id, clave, nombre, padre, _) = decodificarEntrada(d);
+  return (id, clave, nombre, padre);
+}
+
+/// Como [decodificarDiccionario], más la hora (ms) desde la que vale el padre si es un cambio de padre (null si es el
+/// alta de la clave).
+(int, String, String, String?, int?) decodificarEntrada(Uint8List d) {
   var p = 0;
   int rv() {
     final (v, np) = leerVarint(d, p);
@@ -267,7 +276,9 @@ Uint8List _payloadDiccionario(int id, String clave, String nombre, String? padre
 
   final id = rv();
   final clave = s(), nombre = s();
-  return (id, clave, nombre, p < d.length ? s() : null);
+  final padre = p < d.length ? s() : null;
+  final desde = p < d.length ? deszigzag(rv()) : null;
+  return (id, clave, nombre, padre == null || padre.isEmpty ? null : padre, desde);
 }
 
 /// [v] redondeado a dos cifras significativas (0 si no es positivo).
@@ -390,6 +401,9 @@ class Almacen {
   /// Diccionario de apps del archivo crudo abierto: clave → id.
   final _dic = <String, int>{};
 
+  /// Tarea 14: último padre registrado de cada clave en el archivo crudo abierto.
+  final _padreArchivo = <String, String?>{};
+
   Directory _dir(int nivel) => Directory('${raiz.path}${Platform.pathSeparator}${switch (nivel) {
         Niveles.crudo => 'crudo',
         Niveles.minuto => 'minuto',
@@ -468,10 +482,13 @@ class Almacen {
     final f = _archivo(nivel, nombre);
     if (nivel == Niveles.crudo) {
       _dic.clear();
+      _padreArchivo.clear();
       for (final (tipo, pl) in leerSegmento(f)) {
         if (tipo != TipoRegistro.diccionario) continue;
-        final r = _probar(() => decodificarDiccionario(pl));
-        if (r != null) _dic[r.$2] = r.$1;
+        final r = _probar(() => decodificarEntrada(pl));
+        if (r == null) continue;
+        _dic[r.$2] = r.$1;
+        _padreArchivo[r.$2] = r.$4; // en orden: queda el último padre registrado
       }
     }
     final e = EscritorSegmento(f, nivel: nivel);
@@ -567,11 +584,16 @@ class Almacen {
     final filas = List.of(_filas);
     final e = _escritor(Niveles.crudo, _dia(DateTime.fromMillisecondsSinceEpoch(filas.first.t)));
     final nombres = <String>{for (final f in filas) ...f.valores.keys}.toList();
-    int idDe(String clave, String nombre, String? padre) {
+    // Alta de la clave con su padre; si ya estaba y el padre cambió, un registro de cambio que vale desde [t].
+    int idDe(String clave, String nombre, String? padre, int t) {
       var id = _dic[clave];
       if (id == null) {
         id = _dic[clave] = _dic.length;
+        _padreArchivo[clave] = padre;
         e.agregar(TipoRegistro.diccionario, _payloadDiccionario(id, clave, nombre, padre));
+      } else if (_padreArchivo[clave] != padre) {
+        _padreArchivo[clave] = padre;
+        e.agregar(TipoRegistro.diccionario, _payloadDiccionario(id, clave, nombre, padre, desde: t));
       }
       return id;
     }
@@ -586,7 +608,7 @@ class Almacen {
       final ws = <List<num>>[];
       for (final a in f.apps) {
         final cpu = _d(a[6]) ?? 0, duros = _d(a[7]) ?? 0, io = _d(a[9]) ?? 0;
-        final id = idDe(a[0] as String, a[1] is String ? a[1] as String : a[0] as String, padreDe(a));
+        final id = idDe(a[0] as String, a[1] is String ? a[1] as String : a[0] as String, padreDe(a), f.t);
         // Memoria en MB enteros y E/S con dos cifras significativas: el detalle fino es ruido y era la mitad del bloque.
         ts.add([id, cpu, ((_d(a[4]) ?? 0) / _mb).roundToDouble(), duros, dosCifras(io / 1024)]);
         if (f.instantanea) ws.add([filaWs, id, ((_d(a[5]) ?? 0) / _mb).roundToDouble(), 0, 0]);
@@ -594,7 +616,7 @@ class Almacen {
       ts.addAll(ws);
       final pp = f.primerPlano;
       if (pp != null) {
-        f.valores[columnaPrimerPlano] = idDe(pp[0] as String, pp[1] is String ? pp[1] as String : pp[0] as String, padreDe(pp)).toDouble();
+        f.valores[columnaPrimerPlano] = idDe(pp[0] as String, pp[1] is String ? pp[1] as String : pp[0] as String, padreDe(pp), f.t).toDouble();
         conPrimerPlano = true;
       }
       for (final clave in f.terminadas) {

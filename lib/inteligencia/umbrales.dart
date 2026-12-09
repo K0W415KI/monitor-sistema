@@ -178,7 +178,7 @@ abstract final class U {
   static const ventanaAumento = Duration(minutes: 5);
   static const ventanaAumentoMax = Duration(minutes: 65);
 
-  /// Penalización de la cuota de memoria de una víctima (R_i > 1 o en churn, con privados estables o en baja).
+  /// Penalización de la cuota de memoria de una víctima (R_i > 1, con privados estables o en baja).
   static const penalVictima = 0.5;
 
   /// Adelanto: la serie de la app pasa su base + 2σ entre 2 y 6 ticks antes que la del sistema.

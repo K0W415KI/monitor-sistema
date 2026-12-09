@@ -9,12 +9,6 @@ class Senales {
   final double hardRate, softRate, compGrowth, memStall, colaPorCpu, cpuP90;
   final bool saturacionCpu;
   final int nucleosSaturados;
-
-  /// R_i = S / L_i por app con fallos duros en la ventana (> 1: espera páginas más de lo que computa).
-  final Map<String, double> rPorApp;
-
-  /// Apps con working set privado en baja y fallos blandos sobre su mediana.
-  final Set<String> churn;
   final Presion presion;
   const Senales({
     required this.commitRatio,
@@ -27,8 +21,6 @@ class Senales {
     required this.cpuP90,
     required this.saturacionCpu,
     required this.nucleosSaturados,
-    required this.rPorApp,
-    required this.churn,
     required this.presion,
   });
 }
@@ -73,64 +65,7 @@ class CalculadorSenales {
       cpuP90: p90,
       saturacionCpu: colaCpu > U.colaPorCpuSatura && p90 > U.cpuP90Satura,
       nucleosSaturados: mediana([for (final x in v) x.nucleosSaturados.toDouble()]).round(),
-      rPorApp: rPorAppDe(v, s),
-      churn: _churn(v),
       presion: m.presion,
     );
-  }
-
-  /// L_i = Σ CPU_i / Σ fallos duros_i en la ventana (los valores de App son por intervalo); R_i = S / L_i.
-  static Map<String, double> rPorAppDe(List<Muestra> v, double s) {
-    if (!s.isFinite || s < 0) s = 0; // latencia no válida: sin espera medible
-    final cpu = <String, double>{}, duros = <String, double>{};
-    for (var i = 0; i < v.length; i++) {
-      // dt real entre muestras (Muestra.hora); la primera de la ventana no tiene anterior y usa los 2 s nominales.
-      // Una muestra duplicada o fuera de orden (dt <= 0) no aporta: no hay intervalo que medir, y por diseño se descartan
-      // también sus contadores (cpuSeg y fallos de esa muestra). Un hueco largo (suspensión) se topa en 3600 s.
-      final dtCrudo = i == 0 ? U.intervaloDefecto : v[i].hora.difference(v[i - 1].hora).inMilliseconds / 1000;
-      if (dtCrudo <= 0) continue;
-      final dt = dtCrudo > 3600 ? 3600.0 : dtCrudo;
-      for (final a in v[i].apps) {
-        if (!a.cpuSeg.isFinite || !a.fallosDurosSeg.isFinite) continue;
-        cpu[a.clave] = (cpu[a.clave] ?? 0) + a.cpuSeg;
-        duros[a.clave] = (duros[a.clave] ?? 0) + a.fallosDurosSeg * dt;
-      }
-    }
-    final r = <String, double>{};
-    duros.forEach((k, d) {
-      if (d <= 0) return;
-      final c = cpu[k] ?? 0;
-      // Sin CPU consumida, L = 0: espera pura (R = rMax) sólo si hay latencia; sin ella no hay espera (R = 0).
-      r[k] = c <= 0 ? (s > 0 ? U.rMax : 0.0) : (s / (c / d)).clamp(0.0, U.rMax).toDouble();
-    });
-    return r;
-  }
-
-  /// Working set privado en baja (último < primero de la ventana) con fallos blandos del último tick sobre su mediana.
-  /// Una sola pasada por la ventana, agrupando por clave (antes era apps × ventana × apps).
-  static Set<String> _churn(List<Muestra> v) {
-    if (v.length < 2) return {};
-    final ult = {for (final a in v.last.apps) a.clave: a};
-    final primerWs = <String, int>{}, ultimoWs = <String, int>{}, cuantos = <String, int>{};
-    final blandos = <String, List<double>>{};
-    for (final x in v) {
-      for (final b in x.apps) {
-        final k = b.clave;
-        if (!ult.containsKey(k)) continue;
-        primerWs.putIfAbsent(k, () => b.wsPrivBytes);
-        ultimoWs[k] = b.wsPrivBytes;
-        cuantos[k] = (cuantos[k] ?? 0) + 1;
-        if (b.fallosBlandosSeg.isFinite) (blandos[k] ??= []).add(b.fallosBlandosSeg);
-      }
-    }
-    final out = <String>{};
-    for (final a in ult.values) {
-      final k = a.clave;
-      if ((cuantos[k] ?? 0) < 2) continue;
-      final bl = blandos[k];
-      if (bl == null || bl.isEmpty || !a.fallosBlandosSeg.isFinite) continue;
-      if (ultimoWs[k]! < primerWs[k]! && a.fallosBlandosSeg > mediana(bl)) out.add(k);
-    }
-    return out;
   }
 }

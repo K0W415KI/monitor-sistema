@@ -167,7 +167,7 @@ void main() {
       expect(a.involucrados.every((i) => i.papel != Papel.causa), isTrue);
     });
 
-    test('MsMpEng arriba: esperado (Análisis de Windows Defender), papel esperado y sin causa', () {
+    test('MsMpEng arriba: esperado (Análisis de Microsoft Defender), papel esperado y sin causa', () {
       final e = _Escena();
       for (var i = 0; i < 20; i++) {
         e.tick([_app('MsMpEng', cpu: 70), ..._resto()]);
@@ -216,6 +216,7 @@ void main() {
           expect(a.causa(TipoIncidente.cpu), isNull);
           expect(a.involucrados.first.app, 'juego');
           expect(a.involucrados.first.papel, Papel.estable);
+          expect(a.confianza, Confianza.baja); // sin causa no hay atribución en la que confiar
         } else {
           expect(a.app, 'juego');
           expect(a.confianza, Confianza.media);
@@ -414,6 +415,7 @@ void main() {
       expect(a.cuota, closeTo(0.12, 0.01));
       expect(a.esperado, isNull);
       expect(a.repartida, isTrue);
+      expect(a.involucrados.where((i) => i.papel == Papel.esperado), isEmpty); // sin evidencia, tampoco el papel
     });
 
     test('«Parte de la CPU» es la cuota del tick, coherente con el consumo y el contrafactual', () {
@@ -455,13 +457,36 @@ void main() {
       expect(i.cargaRepartida, isFalse);
       expect(i.involucrados.first.app, 'juego');
       expect(i.involucrados.first.papel, Papel.estable);
+      expect(i.confianza, Confianza.baja);
     });
+
+    for (final (nombre, salto) in [('un hueco de 30 s', const Duration(seconds: 30)), ('un reloj que vuelve 1 min', const Duration(minutes: -1))]) {
+      test('la ventana de R_i vuelve a empezar tras $nombre: los fallos de antes no hacen víctima a nadie', () {
+        final e = _Escena();
+        List<App> apps(double duros) => [_app('ms-teams', cpu: 1, mb: 3000, duros: duros), _app('chrome', cpu: 5, mb: 1024)];
+        for (var i = 0; i < 10; i++) {
+          e.tick(apps(900), ramPct: 90);
+        }
+        bool teamsAfectado() =>
+            e.d.atribuir(TipoIncidente.memoria, e.t).involucrados.any((i) => i.app == 'Microsoft Teams' && i.papel == Papel.afectado);
+        expect(teamsAfectado(), isTrue);
+        e.tick(apps(0), ramPct: 90, paso: salto);
+        expect(teamsAfectado(), isFalse);
+        // Control: sin hueco, la ventana todavía recuerda los fallos y Teams sigue afectado.
+        final c = _Escena();
+        for (var i = 0; i < 10; i++) {
+          c.tick(apps(900), ramPct: 90);
+        }
+        c.tick(apps(0), ramPct: 90);
+        expect(c.d.atribuir(TipoIncidente.memoria, c.t).involucrados.any((i) => i.app == 'Microsoft Teams' && i.papel == Papel.afectado), isTrue);
+      });
+    }
   });
 
   group('reproducción', () {
     /// Lector simulado: 14 apps (más que las que se guardan por tick), Chrome crece, Teams termina a mitad, el juego en
     /// primer plano, un `node` hijo de `msbuild` que compila y CPU que varía.
-    List<Map<String, Object?>> grabacion() {
+    List<Map<String, Object?>> grabacion({String Function(int i)? padreNode}) {
       final r = math.Random(11);
       var t = DateTime(2026, 12, 10, 10, 0, 1);
       final out = <Map<String, Object?>>[];
@@ -471,7 +496,7 @@ void main() {
           _app('chrome', cpu: 30 + r.nextDouble() * 20, mb: 3000 + i * 5 + r.nextInt(3), wsMb: 2000 + i * 2, procesos: 12),
           _app('juego', cpu: 10 + r.nextDouble() * 5, mb: 1500, pp: true),
           if (i < 200) _app('ms-teams', cpu: r.nextDouble() * 2, mb: 900, duros: 600 + r.nextDouble() * 50, procesos: 6),
-          _app('node', cpu: 8 + r.nextDouble() * 4, mb: 400 + r.nextInt(40), padre: 'msbuild'),
+          _app('node', cpu: 8 + r.nextDouble() * 4, mb: 400 + r.nextInt(40), padre: padreNode == null ? 'msbuild' : padreNode(i)),
           for (var k = 0; k < 10; k++) _app('app$k', cpu: r.nextDouble() * 3, mb: 100 + 30 * k + r.nextInt(5)),
           _app('System', cpu: 1, mb: 1),
         ];
@@ -549,6 +574,33 @@ void main() {
       expect(ultimo.firstWhere((a) => a.nombre == 'node').padre, 'msbuild');
       expect(ultimo.any((a) => a.nombre == 'ms-teams'), isFalse);
       expect(ultimo.firstWhere((a) => a.nombre == 'chrome').wsPrivBytes, lessThan(ultimo.firstWhere((a) => a.nombre == 'chrome').privBytes));
+    });
+
+    test('padre actual: node bajo VS Code y después bajo msbuild a mitad del día, con un reinicio en el medio', () {
+      final mapas = grabacion(padreNode: (i) => i < 150 ? 'Code' : 'msbuild');
+      final dir = Directory.systemTemp.createTempSync('culpables_padre_');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final enVivo = <List<App>>[];
+      // Reinicio en el tick 300: Almacen relee el diccionario del archivo y la vista en vivo empieza de cero.
+      for (final (desde, hasta) in const [(0, 300), (300, 420)]) {
+        final almacen = Almacen(dir, reloj: () => Muestra.desde(mapas[hasta - 1]).hora);
+        final vivo = AppsComoGuardadas();
+        for (var i = desde; i < hasta; i++) {
+          almacen.agregar(mapas[i]);
+          enVivo.add(vivo.aplicar(Muestra.desde(mapas[i])).apps);
+        }
+        almacen.cerrar();
+      }
+      final ticks = reproducirCrudo(File('${dir.path}${Platform.pathSeparator}crudo${Platform.pathSeparator}2026-12-10.seg'));
+      expect(ticks, hasLength(mapas.length));
+      App node(List<App> l) => l.firstWhere((a) => a.nombre == 'node');
+      for (var i = 0; i < mapas.length; i++) {
+        expect(node(ticks[i].apps).padre, node(enVivo[i]).padre, reason: 'tick $i');
+      }
+      expect(node(ticks[100].apps).padre, 'Code');
+      expect(cargaConocida(node(ticks[100].apps)), isNull);
+      expect(node(ticks.last.apps).padre, 'msbuild');
+      expect(cargaConocida(node(ticks.last.apps)), Tx.cargaCompilacion);
     });
   });
 }

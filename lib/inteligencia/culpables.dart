@@ -238,10 +238,17 @@ class DetectorCulpables {
   /// R_i = S / L_i, con L_i = Σ CPU_i / Σ fallos duros_i en la ventana de U.ventanaSenales ticks (CPU en s a partir del
   /// % guardado, el intervalo real y los procesadores lógicos).
   void _ventana(Muestra m, DateTime? ant) {
-    final dtCrudo = ant == null ? U.intervaloDefecto : m.hora.difference(ant).inMilliseconds / 1000;
+    var dtCrudo = ant == null ? U.intervaloDefecto : m.hora.difference(ant).inMilliseconds / 1000;
+    // Tras un hueco o un reloj que volvió atrás, la ventana vuelve a empezar (sus fallos no son de este intervalo).
+    if (ant != null && (m.hora.isBefore(ant) || m.hora.difference(ant) > U.huecoDeteccion)) {
+      _ventanaR.clear();
+      _sumaCpuSeg.clear();
+      _sumaDuros.clear();
+      dtCrudo = U.intervaloDefecto;
+    }
     final tick = <String, (double, double)>{};
     if (dtCrudo > 0) {
-      final dt = dtCrudo > 3600 ? 3600.0 : dtCrudo;
+      final dt = dtCrudo;
       final n = math.max(1, m.nucleosLogicos);
       for (final e in _apps.values) {
         final duros = e.app.fallosDurosSeg.isFinite ? e.app.fallosDurosSeg * dt : 0.0;
@@ -419,7 +426,7 @@ class DetectorCulpables {
     // Calor sin CPU fuera de lo normal: es del sistema (base, ambiente, otra pieza), no de una app.
     if (tipo == TipoIncidente.temperatura && !(m.cpu >= U.cpuCalorAtribuible && (!_cpuMadura || _zCpu >= U.zAdelanto))) {
       _causaPrevia[r] = null;
-      return Atribucion(repartida: true, motivo: Tx.baseDelSistema, involucrados: _involucrados(r, cands, null, null));
+      return Atribucion(repartida: true, motivo: Tx.baseDelSistema, involucrados: _involucrados(r, cands, null, null, evidencia: false));
     }
 
     // La de más cuota (sin las que nunca son culpables); la anterior se queda salvo que otra la supere por δ.
@@ -434,7 +441,7 @@ class DetectorCulpables {
     }
     if (mejor == null || mejor.cuota <= 0) {
       _causaPrevia[r] = null;
-      return Atribucion(repartida: true, involucrados: _involucrados(r, cands, null, null));
+      return Atribucion(repartida: true, involucrados: _involucrados(r, cands, null, null, evidencia: false));
     }
     var segunda = 0.0;
     for (final c in cands.values) {
@@ -471,10 +478,11 @@ class DetectorCulpables {
       aumento: mejor.aumento,
       contrafactual: contrafactual,
       adelanto: adelanto,
-      confianza: evidencia ? confianza : Confianza.baja,
+      // Sin causa por ser la app del usuario: no hay atribución en la que confiar.
+      confianza: evidencia && !primerPlano ? confianza : Confianza.baja,
       repartida: !evidencia,
       esperado: esperado,
-      involucrados: _involucrados(r, cands, causa, esperado != null || primerPlano ? e.clave : null),
+      involucrados: _involucrados(r, cands, causa, esperado != null || primerPlano ? e.clave : null, evidencia: evidencia),
       consumo: r == _cpu ? e.cpu : e.priv.toDouble(),
       parte: mejor.parte,
       ventana: ventana,
@@ -482,8 +490,9 @@ class DetectorCulpables {
   }
 
   /// Causa (o carga esperada, o app en primer plano) primero; después los del top-k en su orden estable, sin poner
-  /// delante a uno dominado por δ en cuota y en aumento (frente de Pareto); al final, en memoria, las víctimas.
-  List<Involucrado> _involucrados(int r, Map<String, _Cand> cands, String? causa, String? delante) {
+  /// delante a uno dominado por δ en cuota y en aumento (frente de Pareto); al final, en memoria, las víctimas. Sin
+  /// [evidencia] (carga repartida) ninguna carga conocida lleva el papel «esperado».
+  List<Involucrado> _involucrados(int r, Map<String, _Cand> cands, String? causa, String? delante, {required bool evidencia}) {
     final primero = causa ?? delante;
     final orden = [for (final c in _miembros[r]) if (c != primero && cands.containsKey(c)) cands[c]!];
     bool domina(_Cand a, _Cand b) => a.cuota >= b.cuota + U.deltaTopK && a.aumento >= b.aumento;
@@ -507,7 +516,7 @@ class DetectorCulpables {
     Involucrado fila(_Cand c) {
       final papel = c.e.clave == causa
           ? Papel.causa
-          : c.e.carga != null
+          : evidencia && c.e.carga != null
               ? Papel.esperado
               : r == _mem && c.victima
                   ? Papel.afectado

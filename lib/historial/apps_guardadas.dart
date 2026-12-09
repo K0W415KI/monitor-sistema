@@ -10,7 +10,7 @@ import 'dart:io';
 
 import '../inteligencia/umbrales.dart';
 import '../modelo.dart';
-import 'almacen.dart' show cpuTerminada, decodificarDiccionario, decodificarHueco, dosCifras, filaInstantanea, filaWs, columnaPrimerPlano;
+import 'almacen.dart' show cpuTerminada, decodificarEntrada, decodificarHueco, dosCifras, filaInstantanea, filaWs, columnaPrimerPlano;
 import 'codec.dart';
 import 'segmentos.dart';
 
@@ -97,7 +97,7 @@ class _EnVista {
 class VistaApps {
   final _v = <String, _EnVista>{};
 
-  /// Padre de cada app según el diccionario del archivo del día (el de la primera vez que se guardó ese día).
+  /// Padre actual de cada app según el diccionario del archivo del día (alta y cambios de padre).
   final _padres = <String, String?>{};
   String? _dia;
 
@@ -110,8 +110,8 @@ class VistaApps {
     _padres.clear();
   }
 
-  /// Registra el padre de [clave] si todavía no tiene entrada en el diccionario del día.
-  void registrar(String clave, String? padre) => _padres.putIfAbsent(clave, () => padre);
+  /// Padre de [clave] desde ahora (`Almacen` registra el alta y cada cambio cuando la guarda o está en primer plano).
+  void padre(String clave, String? padre) => _padres[clave] = padre;
 
   void tick({required bool instantanea, required List<FilaGuardada> filas, Map<String, double> ws = const {}, List<String> terminadas = const []}) {
     if (instantanea) {
@@ -174,13 +174,13 @@ class AppsComoGuardadas {
     final filas = <FilaGuardada>[];
     for (final a in elegidas) {
       filas.add(guardada(a.clave, a.cpuPct, a.privBytes, a.fallosDurosSeg, a.ioBytesSeg));
-      vista.registrar(a.clave, a.padre);
+      vista.padre(a.clave, a.padre);
     }
     String? pp;
     for (final a in m.apps) {
       if (a.primerPlano) {
         pp = a.clave;
-        vista.registrar(a.clave, a.padre);
+        vista.padre(a.clave, a.padre);
         break;
       }
     }
@@ -202,12 +202,14 @@ List<TickApps> reproducirCrudo(File f) {
   final dic = <int, String>{};
   final vista = VistaApps();
   final out = <TickApps>[];
+  // Cambios de padre (hora, clave, padre) que valen desde un tick del bloque que sigue.
+  final cambios = <(int, String, String?)>[];
   vista.nuevoDia(f.path);
   for (final (tipo, pl) in leerSegmento(f)) {
     if (tipo == TipoRegistro.diccionario) {
-      final (id, clave, _, padre) = decodificarDiccionario(pl);
+      final (id, clave, _, padre, desde) = decodificarEntrada(pl);
       dic[id] = clave;
-      vista.registrar(clave, padre);
+      desde == null ? vista.padre(clave, padre) : cambios.add((desde, clave, padre));
     } else if (tipo == TipoRegistro.hueco) {
       decodificarHueco(pl);
       vista.hueco();
@@ -215,6 +217,10 @@ List<TickApps> reproducirCrudo(File f) {
       final b = decodificarBloque(pl);
       final colPp = b.columnas.indexWhere((c) => c.nombre == columnaPrimerPlano);
       for (var i = 0; i < b.tiemposMs.length; i++) {
+        while (cambios.isNotEmpty && cambios.first.$1 <= b.tiemposMs[i]) {
+          final (_, c, p) = cambios.removeAt(0);
+          vista.padre(c, p);
+        }
         final rows = b.apps[i];
         final instantanea = rows.isNotEmpty && rows.first[0] == filaInstantanea[0];
         final filas = <FilaGuardada>[];

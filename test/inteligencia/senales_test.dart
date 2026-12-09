@@ -119,44 +119,6 @@ void main() {
     expect(s.nucleosSaturados, 1);
   });
 
-  test('R_i > 1: 50 ms de CPU y 500 fallos duros en 2 s con S = 2 ms', () {
-    final s = CalculadorSenales(nucleos: 4).calcular(_m(
-      discos: [discoMap(latenciaMs: 2)],
-      apps: [_app('a.exe|C:/a', cpuSeg: 0.05, duros: 250), _app('b.exe|C:/b', cpuSeg: 1.5, duros: 1)],
-    ));
-    expect(s.rPorApp['a.exe|C:/a']!, closeTo(20, 1e-6)); // L = 0,05 / 500 = 0,1 ms; R = 2 / 0,1
-    expect(s.rPorApp['b.exe|C:/b']!, lessThan(1));
-  });
-
-  test('R_i sólo para apps con fallos duros', () {
-    final s = CalculadorSenales(nucleos: 4).calcular(_m(apps: [_app('x', cpuSeg: 1)]));
-    expect(s.rPorApp, isEmpty);
-  });
-
-  test('churn: working set en baja con fallos blandos sobre su mediana', () {
-    final c = CalculadorSenales(nucleos: 4);
-    late Senales s;
-    for (var i = 0; i < 6; i++) {
-      s = c.calcular(_m(apps: [
-        _app('r', ws: 1000 - i * 100, blandos: i == 5 ? 900 : 100), // recortada y reintegrada
-        _app('e', ws: 1000, blandos: i == 5 ? 900 : 100), // estable
-        _app('b', ws: 1000 - i * 100, blandos: 100), // baja sin fallos extra
-      ]));
-    }
-    expect(s.churn, {'r'});
-  });
-
-  test('R_i acotado: fallos duros sin CPU da U.rMax finito', () {
-    final s = CalculadorSenales(nucleos: 4).calcular(_m(discos: [discoMap(latenciaMs: 2)], apps: [_app('z', cpuSeg: 0, duros: 100)]));
-    expect(s.rPorApp['z'], U.rMax);
-    expect(s.rPorApp['z']!.isFinite, isTrue);
-  });
-
-  test('R_i nunca supera U.rMax aunque la CPU sea mínima', () {
-    final s = CalculadorSenales(nucleos: 4).calcular(_m(discos: [discoMap(latenciaMs: 50)], apps: [_app('z', cpuSeg: 1e-9, duros: 100)]));
-    expect(s.rPorApp['z'], U.rMax);
-  });
-
   test('la ventana descarta lo anterior a 15 muestras', () {
     final c = CalculadorSenales(nucleos: 1);
     for (var i = 0; i < 5; i++) {
@@ -187,11 +149,10 @@ void main() {
     expect(s.memStall, closeTo(0.01, 1e-9));
   });
 
-  test('marcas de tiempo repetidas no rompen R_i ni compGrowth', () {
+  test('marcas de tiempo repetidas no rompen compGrowth', () {
     final c = CalculadorSenales(nucleos: 4);
     c.calcular(_m(comprimida: 1000, discos: [discoMap(latenciaMs: 2)], apps: [_app('a', cpuSeg: 0.05, duros: 250)]));
     final s = c.calcular(_m(mismaHora: true, comprimida: 2000, discos: [discoMap(latenciaMs: 2)], apps: [_app('a', cpuSeg: 0.05, duros: 250)]));
-    expect(s.rPorApp['a']!.isFinite, isTrue);
     expect(s.compGrowth.isFinite, isTrue);
   });
 
@@ -203,23 +164,6 @@ void main() {
     }
     expect(s.colaPorCpu, 0);
     expect(s.saturacionCpu, isFalse);
-  });
-
-  test('una muestra duplicada (dt 0) no cambia R_i', () {
-    List<List<Object?>> apps() => [_app('a', cpuSeg: 0.05, duros: 250)];
-    final d = [discoMap(latenciaMs: 2)];
-    final c1 = CalculadorSenales(nucleos: 4);
-    final r1 = c1.calcular(_m(discos: d, apps: apps())).rPorApp['a']!;
-    final c2 = CalculadorSenales(nucleos: 4);
-    c2.calcular(_m(discos: d, apps: apps()));
-    final r2 = c2.calcular(_m(mismaHora: true, discos: d, apps: [_app('a', cpuSeg: 0.5, duros: 10)])).rPorApp['a']!;
-    expect(r2, r1);
-  });
-
-  test('S = 0: sin espera, R = 0 aun sin CPU; S > 0 sin CPU da rMax', () {
-    final m = _m(apps: [_app('z', cpuSeg: 0, duros: 10)]);
-    expect(CalculadorSenales.rPorAppDe([m], 0)['z'], 0);
-    expect(CalculadorSenales.rPorAppDe([m], 0.002)['z'], U.rMax);
   });
 
   test('entradas NaN no se propagan', () {
@@ -235,18 +179,7 @@ void main() {
     expect(s.softRate, 0);
     expect(s.memStall, 0);
     expect(s.colaPorCpu, 0);
-    expect(s.rPorApp.containsKey('n'), isFalse);
-    expect(s.rPorApp['ok']!.isFinite, isTrue);
     expect(s.compGrowth.isNaN, isFalse);
-  });
-
-  test('un hueco largo topa dt en 3600 s', () {
-    final d = [discoMap(latenciaMs: 2)];
-    final c = CalculadorSenales(nucleos: 4);
-    c.calcular(_m(discos: d));
-    final s = c.calcular(_m(discos: d, paso: const Duration(days: 2), apps: [_app('a', cpuSeg: 1, duros: 1)]));
-    // duros = 1 * 3600 (tope), cpu = 1: L = 1/3600; R = 0,002 * 3600 = 7,2
-    expect(s.rPorApp['a'], closeTo(7.2, 1e-9));
   });
 
   test('cpu infinita se filtra antes del percentil', () {
@@ -258,19 +191,4 @@ void main() {
     expect(s.cpuP90, closeTo(30, 1e-9));
   });
 
-  test('fallos blandos infinitos no entran en churn', () {
-    final c = CalculadorSenales(nucleos: 4);
-    late Senales s;
-    for (var i = 0; i < 6; i++) {
-      s = c.calcular(_m(apps: [_app('r', ws: 1000 - i * 100, blandos: i == 5 ? double.infinity : 100)]));
-    }
-    expect(s.churn, isEmpty);
-    expect(s.compGrowth.isFinite, isTrue);
-  });
-
-  test('rPorAppDe con S no finito se trata como 0', () {
-    final m = _m(apps: [_app('z', cpuSeg: 0.05, duros: 250)]);
-    expect(CalculadorSenales.rPorAppDe([m], double.nan)['z'], 0);
-    expect(CalculadorSenales.rPorAppDe([m], double.infinity)['z'], 0);
-  });
 }

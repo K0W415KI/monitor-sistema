@@ -23,8 +23,6 @@ Senales _s({double? commit = 0.4, double? avail = 0.5, double hard = 0}) => Sena
       cpuP90: 0,
       saturacionCpu: false,
       nucleosSaturados: 0,
-      rPorApp: const {},
-      churn: const {},
       presion: Presion.normal,
     );
 

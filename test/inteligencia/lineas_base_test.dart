@@ -31,8 +31,6 @@ Senales _s({double? commit = 0.4, double hard = 10, double memStall = 0.01}) => 
       cpuP90: 0,
       saturacionCpu: false,
       nucleosSaturados: 0,
-      rPorApp: const {},
-      churn: const {},
       presion: Presion.normal,
     );
 
