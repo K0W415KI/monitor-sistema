@@ -1125,6 +1125,7 @@ Proyeccion? _freno(List<_Entrada> rec, AnalisisHorario? a, bool Function(String)
         id: id, titulo: Tx.frenoTemperatura, valor: Tx.frenoEn(segundos), nivel: Nivel.advertencia, mostrar: ver, pideIncidente: true);
   }
   if (veces > 0) return Proyeccion(id: id, titulo: Tx.frenoTemperatura, valor: Tx.vecesHoy(veces), mostrar: ver);
+  if (!conGrados) return null; // sin grados no hay con qué afirmar «sin riesgo»
   if (conGrados && !ajuste.creible && !lejos) return null; // ajuste rechazado cerca del freno: no se afirma nada
   return Proyeccion(id: id, titulo: Tx.frenoTemperatura, valor: Tx.sinRiesgo, mostrar: ver);
 }

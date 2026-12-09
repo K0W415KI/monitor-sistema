@@ -459,6 +459,16 @@ void main() {
       expect(f.pideIncidente, isFalse);
     });
 
+    test('sin grados y sin frenos: nunca «sin riesgo» (no hay con qué afirmarlo)', () {
+      final recientes = [
+        for (var k = 0; k < 20; k++)
+          Muestra.desde(mapaMuestra(hora: _fin.add(Duration(seconds: 2 * k)), temp: null, hwOk: false)
+            ..['sen'] = {...(mapaMuestra(hora: _fin)['sen'] as Map), 'presion': 'elevada'}),
+      ];
+      expect(recientes.last.presion, Presion.elevada);
+      expect(proyectar(DatosProyeccion(horarias: const {}, recientes: recientes), const {}).where((p) => p.id == 'freno'), isEmpty);
+    });
+
     test('sin grados: veces que frenó en las últimas 24 h', () {
       final recientes = [
         for (var k = 0; k < 20; k++)
