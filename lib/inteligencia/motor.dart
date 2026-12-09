@@ -75,10 +75,10 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
   /// [leer] lee un archivo de la carpeta de datos (null si no existe); por omisión, en otro isolate.
   MotorInteligente({ReglasDePiso? piso, this.datos, this.reloj = DateTime.now, Future<Uint8List?> Function(String ruta)? leer})
       : piso = piso ?? ReglasDePiso(),
-        _leer = leer ?? _leerAparte,
+        _lector = leer ?? _leerAparte,
         _lb = LineasBase(reloj: reloj);
 
-  final Future<Uint8List?> Function(String ruta) _leer;
+  final Future<Uint8List?> Function(String ruta) _lector;
 
   final ReglasDePiso piso;
 
@@ -174,7 +174,7 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
           ? _Fuente('memoria:', TipoIncidente.memoria, nm, _presion.desde ?? t, Tx.presionMemoria, Tx.comprometida(pct(c * 100)), 'commit',
               limite: U.commitCritico * 100, prioridad: 2)
           : _Fuente('memoria:', TipoIncidente.memoria, nm, _presion.desde ?? t, Tx.presionMemoria, Tx.enUso(pct(m.ramPct)), 'ram',
-              limite: (1 - U.disponibleMinFraccion) * 100, prioridad: 2));
+              limite: limiteRamPresion(m.ramTotal), prioridad: 2));
     }
     final nc = _sobrecarga.agregar(m.cpu, m.enchufada || !m.tieneBateria, s.saturacionCpu, t: t);
     if (nc != null) {
@@ -332,7 +332,7 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
     if (d == null) return;
     final sep = Platform.pathSeparator;
     try {
-      final bytes = await _leer('${d.path}$sep$archivoLineasBase');
+      final bytes = await _lector('${d.path}$sep$archivoLineasBase');
       if (bytes != null) _lb.cargar(bytes);
     } catch (e) {
       dev.log('No se pudieron leer las líneas base: $e', name: 'motor');
@@ -342,7 +342,7 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
       det.restaurada = _lb.congelada(det.serie);
     }
     try {
-      final bytes = await _leer('${d.path}$sep$archivoEstadoMotor');
+      final bytes = await _lector('${d.path}$sep$archivoEstadoMotor');
       if (bytes != null) _cargarEstado(jsonDecode(utf8.decode(bytes)));
     } catch (e) {
       dev.log('No se pudo leer el estado del motor: $e', name: 'motor');

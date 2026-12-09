@@ -232,6 +232,36 @@ void main() {
       expect(correr(d, 8, const Duration(minutes: 2), t0.add(const Duration(hours: 3))), isNotNull);
     });
 
+    test('en silencio CUSUM no acumula; al despertar, abrir vuelve a pedir la confirmación de CUSUM', () {
+      final d = DetectorSerie('cpu')..silenciar();
+      var t = t0;
+      // Cambio sostenido tras el reinicio: silenciada, sin abrir y sin que CUSUM junte nada.
+      correr(d, 8, const Duration(minutes: 10), t, cada: (_) => expect(d.cusum.s, 0));
+      expect(d.abierta, isFalse);
+      t = t.add(const Duration(minutes: 10));
+      var n = 0;
+      while (d.silenciada) {
+        d.agregar(-1, sobrePiso: true, dt: paso, t: t = t.add(paso));
+        n++;
+      }
+      expect(n, greaterThan(1));
+      expect(d.cusum.s, 0);
+      // Una muestra alta no alcanza: CUSUM tiene que volver a juntar evidencia y la histéresis sostenerla.
+      final abrio = correr(d, 8, const Duration(minutes: 2), t)!;
+      expect(abrio.difference(t).inSeconds, inInclusiveRange(30, 60));
+    });
+
+    test('un hueco no le cambia el z suavizado a una serie silenciada', () {
+      final d = DetectorSerie('cpu')..silenciar();
+      correr(d, 3, const Duration(seconds: 20), t0);
+      final zs = d.suave.valor!;
+      expect(zs, lessThan(U.zTope));
+      expect(zs, greaterThan(U.zSalir));
+      d.reiniciar();
+      expect(d.suave.valor, zs);
+      expect(d.silenciada, isTrue);
+    });
+
     test('un hueco con la alarma abierta no empieza una racha de cierre', () {
       final d = DetectorSerie('cpu');
       correr(d, 8, const Duration(minutes: 2), t0);
@@ -247,8 +277,8 @@ void main() {
     final c = SobrecargaCpu();
     final t0 = DateTime(2026, 12, 10, 10);
     expect(c.agregar(10, true, true, t: t0), isNull);
-    expect(c.agregar(10, true, true, t: t0.add(const Duration(seconds: 60))), isNull); // hueco: vale 2 s
-    var t = t0.add(const Duration(seconds: 60));
+    expect(c.agregar(10, true, true, t: t0.add(const Duration(minutes: 10))), isNull); // hueco: vale 2 s
+    var t = t0.add(const Duration(minutes: 10));
     Nivel? n;
     var muestras = 0;
     while (n == null) {
@@ -271,5 +301,22 @@ void main() {
     expect(p.porCommit, isTrue);
     p.agregar(_s(commit: 0.5, avail: 0.5, hard: 0), ram); // calma: conserva el último disparo
     expect(p.porCommit, isTrue);
+  });
+
+  test('sobrecarga de CPU: con el lector atrasado 12 s cuenta el tiempo real', () {
+    final c = SobrecargaCpu();
+    final t0 = DateTime(2026, 12, 10, 10);
+    var t = t0;
+    expect(c.agregar(10, true, true, t: t), isNull);
+    for (var i = 0; i < 2; i++) {
+      expect(c.agregar(10, true, true, t: t = t.add(const Duration(seconds: 12))), isNull);
+    }
+    expect(c.agregar(10, true, true, t: t.add(const Duration(seconds: 12))), Nivel.advertencia); // 36 s ≥ 30 s
+  });
+
+  test('límite de la presión por RAM: el disparo real en % de RAM en uso', () {
+    expect(limiteRamPresion(16 * _gb), closeTo(95, 1e-9)); // 5 % > 500 MB
+    expect(limiteRamPresion(4 * _gb), closeTo(100 * (1 - 500 / 4096), 1e-9)); // 500 MB > 5 %
+    expect(limiteRamPresion(256 << 20), 0);
   });
 }

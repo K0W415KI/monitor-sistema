@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:monitor_sistema/incidentes.dart';
+import 'package:monitor_sistema/inteligencia/deteccion.dart';
 import 'package:monitor_sistema/inteligencia/lineas_base.dart';
 import 'package:monitor_sistema/inteligencia/motor.dart';
 import 'package:monitor_sistema/inteligencia/senales.dart';
@@ -532,7 +533,7 @@ void main() {
     expect(i.titulo, Tx.presionMemoria);
     expect(i.dato, Tx.enUso('97 %'));
     expect(i.serie.last, closeTo(97, 0.01));
-    expect(i.limite, closeTo((1 - U.disponibleMinFraccion) * 100, 1e-9));
+    expect(i.limite, closeTo(limiteRamPresion(16 * _gb), 1e-9));
     g.tick(commit: 0.9, hard: 800, ramPct: 97);
     i = g.de('memoria:')!;
     expect(i.dato, Tx.comprometida('90 %'));
@@ -606,5 +607,24 @@ void main() {
     addTearDown(() => archivo.parent.deleteSync(recursive: true));
     final m = MotorInteligente(datos: Directory(archivo.path), reloj: () => _ahora);
     await expectLater(m.guardar(), completes);
+  });
+
+  test('presión por RAM en un equipo de 4 GB: el límite del gráfico es el disparo real (500 MB libres)', () {
+    _ahora = _t0;
+    final m = MotorInteligente(reloj: () => _ahora);
+    Incidente? i;
+    var t = _t0;
+    for (var n = 0; n < 3; n++) {
+      t = t.add(_paso);
+      final x = mapaMuestra(hora: t, ramPct: 90); // 10 % libre de 4 GB ≈ 410 MB < 500 MB
+      const total = 4 * _gb;
+      x['ram'] = [(total * 0.9).round(), total];
+      x['com'] = [12 * _gb, 24 * _gb];
+      (x['sen'] as Map)['hardRate'] = 800.0;
+      i = m.actualizar(Muestra.desde(x)).where((x) => x.id == 'memoria:').firstOrNull;
+    }
+    expect(i, isNotNull);
+    expect(i!.limite, closeTo(100 * (1 - 500 / 4096), 1e-9));
+    expect(i.serie.last, closeTo(90, 0.01));
   });
 }

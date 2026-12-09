@@ -120,10 +120,17 @@ class DetectorSerie {
     var zz = z.isFinite ? z.clamp(-U.zTope, U.zTope).toDouble() : 0.0;
     if (!sobrePiso) zz = math.min(zz, 0);
     final zs = suave.agregar(zz, dt);
-    if (silenciada && zs < U.zSalir) silenciada = false;
+    if (silenciada && !abierta) {
+      // En silencio CUSUM no acumula; al terminar arranca de cero, así abrir vuelve a pedir su confirmación.
+      if (zs < U.zSalir) {
+        silenciada = false;
+        cusum.reiniciar();
+      }
+      return;
+    }
     final c = cusum.agregar(zz);
     final antes = hist.estado;
-    if (!(silenciada && !abierta)) hist.agregar(zs, c, t);
+    hist.agregar(zs, c, t);
     if (hist.estado != antes) {
       cusum.reiniciar();
       _abierta = Duration.zero;
@@ -150,14 +157,18 @@ class DetectorSerie {
   }
 
   /// Hueco en las muestras o serie sin línea base: olvida lo pendiente. Una alarma abierta sigue abierta y conserva su
-  /// z suavizado (no empieza una racha de cierre por el hueco).
+  /// z suavizado (no empieza una racha de cierre por el hueco); una serie silenciada también lo conserva.
   void reiniciar() {
     cusum.reiniciar();
     hist.reiniciar();
-    if (!abierta) suave.reiniciar(silenciada ? U.zTope : 0);
+    if (!abierta && !silenciada) suave.reiniciar(0);
     _calma = null;
   }
 }
+
+/// RAM en uso (%) desde la que el disponible queda bajo max(5 % de la RAM, 500 MB): el disparo real de la presión.
+double limiteRamPresion(int ramTotal) =>
+    ramTotal <= 0 ? (1 - U.disponibleMinFraccion) * 100 : (100 * (1 - math.max(U.disponibleMinFraccion, U.disponibleMinBytes / ramTotal))).clamp(0.0, 100.0).toDouble();
 
 /// Presión de memoria (02-memoria), sin líneas base (vale durante «aprendiendo»): advertencia si (commit ≥ 85 % o
 /// disponible < max(5 % RAM, 500 MB)) y fallos duros > 500/s durante 3 muestras; crítico con commit ≥ 95 %; sale con
@@ -228,7 +239,8 @@ class SobrecargaCpu {
   bool _abierta = false;
   DateTime? _desde, _ultima, _inicio;
 
-  /// Tiempo observado de la racha en curso (los huecos de más de U.huecoDeteccion cuentan como un intervalo nominal).
+  /// Tiempo observado de la racha en curso: un lector atrasado suma su tiempo real; un hueco de más de U.huecoMaxBase
+  /// (suspensión, cierre) o hacia atrás cuenta como un intervalo nominal.
   Duration? _racha;
 
   double? get ewma => _ewma.valor;
@@ -239,7 +251,7 @@ class SobrecargaCpu {
     final ult = _ultima;
     final ahora = t ?? (ult ?? DateTime.fromMillisecondsSinceEpoch(0)).add(Duration(milliseconds: (U.intervaloDefecto * 1000).round()));
     var dt = ult == null ? Duration.zero : ahora.difference(ult);
-    if (dt.isNegative || dt > U.huecoDeteccion) dt = Duration(milliseconds: (U.intervaloDefecto * 1000).round());
+    if (dt.isNegative || dt > U.huecoMaxBase) dt = Duration(milliseconds: (U.intervaloDefecto * 1000).round());
     _ultima = ahora;
     final v = cpu.isFinite ? _ewma.agregar(cpu, dt) : (_ewma.valor ?? 0);
     final sigue = _abierta
