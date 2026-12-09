@@ -113,7 +113,7 @@ class _Tarjetas extends StatelessWidget {
           hi: 100,
           anim: anim,
           compacto: compacto,
-          sinDato: _SinTemperatura(presion: m.presion, compacto: compacto, alVer: () => estado.ir(Seccion.ajustes))),
+          sinDato: _SinTemperatura(presion: m.presion, sinSenal: m.sinSenalTermica, compacto: compacto, alVer: () => estado.ir(Seccion.ajustes))),
       _Kpi(
           etiqueta: Tx.potencia,
           serie: h.pot,
@@ -214,15 +214,16 @@ class _Kpi extends StatelessWidget {
 /// Temperatura sin dato: la presión térmica deducida del límite de rendimiento, qué falta y un botón que lleva a Ajustes
 /// (PawnIO o HWiNFO abierto).
 class _SinTemperatura extends StatelessWidget {
-  const _SinTemperatura({required this.presion, required this.compacto, required this.alVer});
+  const _SinTemperatura({required this.presion, required this.sinSenal, required this.compacto, required this.alVer});
   final Presion presion;
+  final bool sinSenal;
   final bool compacto;
   final VoidCallback alVer;
 
   @override
   Widget build(BuildContext context) {
     final p = context.p;
-    final (texto, color) = switch (presion) {
+    final (texto, color) = sinSenal ? (Tx.sinDatos, p.t2) : switch (presion) {
       Presion.normal => (Tx.presionNormal, p.tx),
       Presion.elevada => (Tx.presionElevada, p.warn),
       Presion.frenando => (Tx.presionFrenando, p.warn),

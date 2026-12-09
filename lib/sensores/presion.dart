@@ -8,6 +8,7 @@ class EvaluadorPresion {
   final _limitadas = <bool>[];
   final _calientes = <bool>[];
   Presion _estado = Presion.normal;
+  int _tibias = 0;
 
   Presion agregar({required double cpu, double? limiteRend, int? flags, double? cpuTemp, double? tjMax, double? zonaC}) {
     final hayLimite = limiteRend != null || flags != null;
@@ -21,11 +22,14 @@ class EvaluadorPresion {
     final fraccion = _limitadas.where((x) => x).length / U.ventanaPresion;
     final sostenida = _calientes.length == U.ventanaTemp && _calientes.every((x) => x);
     final tibia = (cpuTemp != null && cpuTemp >= U.tempElevada) || (zonaC != null && zonaC >= U.tempElevada);
+    _tibias = tibia ? _tibias + 1 : 0;
 
     var nuevo = Presion.normal;
-    if (fraccion >= 0.5 || sostenida) {
+    // Bandas de histéresis: se entra a frenando con 50 % limitada y se sale por debajo de 40 %; el calor de 85 °C o más
+    // debe sostenerse tres muestras seguidas para subir a elevada.
+    if (fraccion >= 0.5 || sostenida || (_estado == Presion.frenando && fraccion >= 0.4)) {
       nuevo = Presion.frenando;
-    } else if (fraccion >= 0.2 || tibia) {
+    } else if (fraccion >= 0.2 || _tibias >= U.muestrasTibia) {
       nuevo = Presion.elevada;
     } else if (_estado != Presion.normal && fraccion >= 0.1) {
       // Histéresis: sólo vuelve a normal con menos de 10 % limitada en toda la ventana.

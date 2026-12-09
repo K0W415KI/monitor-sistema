@@ -171,6 +171,17 @@ void main() {
     expect(con.titulo, Tx.frenoCpu);
   });
 
+  test('freno por límite con grados fríos es advertencia; sin límite no hay texto vacío', () {
+    final fria = ReglasDePiso().actualizar(muestra(freno: true, temp: 60, limiteRend: 62)).single;
+    expect(fria.nivel, Nivel.advertencia);
+    expect(fria.titulo, Tx.frenoRendimiento);
+    expect(fria.dato, 'rinde al 62 %');
+    final caliente = ReglasDePiso().actualizar(muestra(freno: true, temp: 85, limiteRend: 62)).single;
+    expect(caliente.nivel, Nivel.critico);
+    final sinLimite = ReglasDePiso().actualizar(muestra(freno: true, temp: null, hwOk: false)).single;
+    expect(sinLimite.dato, isNot(contains('rinde al')));
+  });
+
   test('presión elevada o normal no abre incidente de freno', () {
     expect(ReglasDePiso().actualizar(muestra(presion: Presion.elevada, temp: null, hwOk: false)), isEmpty);
   });

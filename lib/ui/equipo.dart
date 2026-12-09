@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../formato.dart';
 import '../incidentes.dart';
+import '../inteligencia/umbrales.dart';
 import '../modelo.dart';
 import '../paleta.dart';
 import '../reglas.dart';
@@ -74,9 +75,13 @@ class _Nucleos extends StatelessWidget {
     final temps = m.nucleos.map((n) => n.temp).whereType<double>();
     final maxT = temps.isEmpty ? null : temps.reduce(math.max);
     final estado = m.freno
-        ? (m.cpuTemp != null ? Pildora(Tx.frenandoPorCalor, nivel: Nivel.critico) : Pildora(Tx.presionFrenando, nivel: Nivel.advertencia))
+        ? ((m.cpuTemp ?? 0) >= U.tempElevada
+            ? Pildora(Tx.frenandoPorCalor, nivel: Nivel.critico)
+            : Pildora(Tx.rendimientoLimitado, nivel: Nivel.advertencia))
         : m.presion == Presion.elevada
         ? Pildora(Tx.presionElevada, nivel: Nivel.advertencia)
+        : m.sinSenalTermica
+        ? Pildora(Tx.sinDatos)
         : maxT == null
             ? Pildora(Tx.sinTemperaturas)
             : switch (nivelBarra(Metrica.temperatura, maxT, abiertos)) {

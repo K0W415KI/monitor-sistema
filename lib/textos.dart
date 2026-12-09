@@ -44,6 +44,8 @@ abstract final class Tx {
   static const temperatura = 'Temperatura';
   static const potencia = 'Potencia';
   static const presionTermica = 'Presión térmica';
+  static const sinDatos = 'Sin datos';
+  static const rendimientoLimitado = 'Rendimiento limitado';
   static const presionNormal = 'Normal';
   static const presionElevada = 'Elevada';
   static const presionFrenando = 'Frenando';

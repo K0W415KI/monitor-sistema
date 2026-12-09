@@ -197,6 +197,9 @@ class Muestra {
   }
 
   /// El procesador está limitando su rendimiento (por calor o por potencia).
+  /// No hay ninguna señal térmica: ni límite de rendimiento, ni zona térmica, ni grados.
+  bool get sinSenalTermica => limiteRend == null && zonaTermica == null && cpuTemp == null;
+
   bool get freno => presion == Presion.frenando;
 
   /// La primera placa dedicada o, si no hay, la primera.

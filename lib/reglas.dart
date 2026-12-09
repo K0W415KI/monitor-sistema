@@ -1,5 +1,6 @@
 import 'formato.dart';
 import 'incidentes.dart';
+import 'inteligencia/umbrales.dart';
 import 'modelo.dart';
 import 'textos.dart';
 
@@ -126,7 +127,7 @@ class ReglasDePiso implements ProveedorIncidentes {
     // Temperatura: freno de CPU con grados (crítico, instantáneo) > sostenida (crítica). Sin grados, el freno se deduce del
     // límite de rendimiento y es advertencia. La tarjeta gráfica no tiene fuente nativa de freno térmico.
     final tc = m.cpuTemp;
-    if (m.freno && tc != null) {
+    if (m.freno && tc != null && tc >= U.tempElevada) {
       out.add(_instantaneo(t, TipoIncidente.temperatura, Nivel.critico, Tx.frenoCpu, grados(tc),
           serie: _temperatura.serie, limite: _temperatura.limite));
     } else if (_temperatura.abierto) {

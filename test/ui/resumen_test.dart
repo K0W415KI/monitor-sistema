@@ -17,10 +17,10 @@ import '../ayudas.dart';
 
 const _gb = 1 << 30;
 
-EstadoApp _estado(ProveedorIncidentes prov, {Presion presion = Presion.normal, int n = 5, double ramPct = 40, double? temp = 61, double? potencia = 9.4, List<List<Object>>? topMem}) {
+EstadoApp _estado(ProveedorIncidentes prov, {Presion presion = Presion.normal, double? limiteRend, int n = 5, double ramPct = 40, double? temp = 61, double? potencia = 9.4, List<List<Object>>? topMem}) {
   final e = EstadoApp(proveedor: prov);
   for (var i = 0; i < n; i++) {
-    e.recibir(muestra(ramPct: ramPct, temp: temp, potencia: potencia, hwOk: temp != null, presion: presion, topMem: topMem ?? const []));
+    e.recibir(muestra(ramPct: ramPct, temp: temp, potencia: potencia, hwOk: temp != null, presion: presion, limiteRend: limiteRend, topMem: topMem ?? const []));
   }
   return e;
 }
@@ -75,9 +75,10 @@ void main() {
 
   testWidgets('sin grados: la tarjeta Temperatura muestra la presión térmica; frenando en warn', (t) async {
     await _montar(t, _estado(ReglasDePiso(), temp: null, potencia: null));
-    expect(find.textContaining(Tx.presionTermica), findsOneWidget);
-    expect(find.textContaining(Tx.presionNormal, findRichText: true), findsOneWidget);
-    await _montar(t, _estado(ReglasDePiso(), presion: Presion.frenando, temp: null, potencia: null));
+    expect(find.textContaining(Tx.presionTermica, findRichText: true), findsOneWidget);
+    expect(find.textContaining('${Tx.presionTermica} · ${Tx.sinDatos}', findRichText: true), findsOneWidget);
+    expect(find.textContaining(Tx.presionNormal, findRichText: true), findsNothing);
+    await _montar(t, _estado(ReglasDePiso(), presion: Presion.frenando, limiteRend: 60, temp: null, potencia: null));
     final p = Paleta.oscura;
     final r = t.widget<RichText>(find.byWidgetPredicate((w) => w is RichText && w.text.toPlainText().contains(Tx.presionFrenando)));
     final hojas = <TextSpan>[];
@@ -87,6 +88,12 @@ void main() {
     });
     expect(hojas.single.style!.color, p.warn);
     expect(find.text(Tx.sinTemperaturaCpu), findsOneWidget);
+  });
+
+  testWidgets('800 × 520 con el estado más largo (Frenando): sin desbordes', (t) async {
+    await _montar(t, _estado(ReglasDePiso(), presion: Presion.frenando, limiteRend: 60, temp: null, potencia: null), tam: const Size(800, 520), compacto: true);
+    expect(t.takeException(), isNull);
+    expect(find.textContaining(Tx.presionFrenando, findRichText: true), findsOneWidget);
   });
 
   testWidgets('sin temperatura ni potencia a 800 × 520 (compacto): sin excepciones y con «Ver cómo»', (t) async {

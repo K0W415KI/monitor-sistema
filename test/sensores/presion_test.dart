@@ -52,8 +52,8 @@ void main() {
   });
 
   test('con grados: 85 o más es elevada; tjMax menos 10 sostenido 10 muestras es frenando', () {
-    expect(EvaluadorPresion().agregar(cpu: 10, cpuTemp: 86), Presion.elevada);
-    expect(EvaluadorPresion().agregar(cpu: 10, zonaC: 86), Presion.elevada);
+    expect(_repetir(EvaluadorPresion(), 3, cpu: 10, limite: null, temp: 86), Presion.elevada);
+    expect(_repetir(EvaluadorPresion(), 3, cpu: 10, limite: null, zona: 86), Presion.elevada);
     final e = EvaluadorPresion();
     var p = Presion.normal;
     for (var i = 0; i < 9; i++) {
@@ -62,5 +62,29 @@ void main() {
     expect(p, Presion.elevada);
     expect(e.agregar(cpu: 10, cpuTemp: 92), Presion.frenando);
     expect(_repetir(EvaluadorPresion(), 10, cpu: 10, limite: null, temp: 88), Presion.elevada);
+  });
+
+  test('calor de 85 °C o más necesita tres muestras seguidas; una intermitente no hace parpadear', () {
+    final e = EvaluadorPresion();
+    expect(e.agregar(cpu: 10, cpuTemp: 86), Presion.normal);
+    expect(e.agregar(cpu: 10, cpuTemp: 86), Presion.normal);
+    expect(e.agregar(cpu: 10, cpuTemp: 70), Presion.normal);
+    expect(e.agregar(cpu: 10, cpuTemp: 86), Presion.normal);
+    expect(e.agregar(cpu: 10, cpuTemp: 86), Presion.normal);
+    expect(e.agregar(cpu: 10, cpuTemp: 86), Presion.elevada);
+  });
+
+  test('histéresis de frenando: entra con 50 % y sale por debajo de 40 %', () {
+    final e = EvaluadorPresion();
+    _repetir(e, 15);
+    expect(_repetir(e, 7, limite: 100), Presion.frenando); // 8 de 15 = 53 %
+    expect(_repetir(e, 1, limite: 100), Presion.frenando); // 7 de 15 = 47 %: se mantiene
+    expect(_repetir(e, 1, limite: 100), Presion.frenando); // 6 de 15 = 40 %: se mantiene
+    expect(_repetir(e, 1, limite: 100), Presion.elevada); // 5 de 15 = 33 %: sale
+  });
+
+  test('sólo flags o sólo zona (sin límite ni grados) también alcanzan', () {
+    expect(_repetir(EvaluadorPresion(), 15, limite: null, flags: 1), Presion.frenando);
+    expect(_repetir(EvaluadorPresion(), 3, cpu: 5, limite: null, zona: 90), Presion.elevada);
   });
 }

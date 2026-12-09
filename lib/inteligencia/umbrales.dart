@@ -23,4 +23,7 @@ abstract final class U {
   static const tempElevada = 85;
   static const tjMaxSupuesto = 100;
   static const margenFreno = 10;
+
+  /// Muestras seguidas con calor de [tempElevada] o más para pasar a elevada.
+  static const muestrasTibia = 3;
 }

@@ -51,4 +51,18 @@ void main() {
       expect(t.takeException(), isNull);
     });
   }
+
+  testWidgets('píldora de núcleos: sin señal térmica dice Sin datos', (t) async {
+    await _montar(t, muestra(temp: null, hwOk: false));
+    expect(find.text(Tx.sinDatos), findsOneWidget);
+    expect(find.text(Tx.sinTemperaturas), findsNothing);
+  });
+
+  testWidgets('píldora de núcleos: freno por límite con grados fríos es neutro; con 85 o más, por calor', (t) async {
+    await _montar(t, muestra(freno: true, temp: 60, limiteRend: 62));
+    expect(find.text(Tx.rendimientoLimitado), findsOneWidget);
+    expect(find.text(Tx.frenandoPorCalor), findsNothing);
+    await _montar(t, muestra(freno: true, temp: 90, limiteRend: 62));
+    expect(find.text(Tx.frenandoPorCalor), findsOneWidget);
+  });
 }
