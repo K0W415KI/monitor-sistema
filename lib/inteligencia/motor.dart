@@ -296,7 +296,8 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps, ConPisoDe
     }
     // Culpables antes de que la base aprenda esta muestra: z y cruces contra lo normal de antes.
     _culpables.agregar(m, s, _lb);
-    _lb.agregar(m, s, corte: corte);
+    // La primera muestra de la sesión cuenta como un intervalo nominal (no el tiempo desde lo guardado).
+    _lb.agregar(m, s, corte: corte || ult == null);
     _enAumento = aprendido ? _culpables.enAumento : const {};
     _recientes.agregar(m);
     _autoevaluar(t);
@@ -368,6 +369,7 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps, ConPisoDe
   /// autocorrelacionadas). Nunca más de U.pendientesPorClave por clave: si sobran, se conservan las que vencen antes.
   void _emitirBandas(DateTime t, List<Muestra> recientes, AnalisisHorario a, Map<String, double> escalas, {required bool discos}) {
     void emitir(String clave, Duration h, double lo, double hi) {
+      if (!lo.isFinite || !hi.isFinite) return; // no se puede verificar ni guardar en JSON
       final l = _pendientesAci.putIfAbsent(clave, () => []);
       if (l.length >= U.pendientesPorClave) return;
       l.add((t.add(h), lo, hi));
@@ -768,11 +770,21 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps, ConPisoDe
   Future<void> _guardar() async {
     final d = datos;
     if (d == null) return;
+    // Cada archivo se serializa por su lado: un valor que no se puede pasar a JSON no se lleva las líneas base.
+    final archivos = <String, Uint8List>{};
     try {
-      await _escribirAparte(d.path, {
-        archivoLineasBase: _lb.guardar(),
-        archivoEstadoMotor: Uint8List.fromList(utf8.encode(jsonEncode(_estado()))),
-      });
+      archivos[archivoLineasBase] = _lb.guardar();
+    } catch (e) {
+      dev.log('No se pudieron serializar las líneas base: $e', name: 'motor');
+    }
+    try {
+      archivos[archivoEstadoMotor] = Uint8List.fromList(utf8.encode(jsonEncode(_estado())));
+    } catch (e) {
+      dev.log('No se pudo serializar el estado del motor: $e', name: 'motor');
+    }
+    if (archivos.isEmpty) return;
+    try {
+      await _escribirAparte(d.path, archivos);
     } catch (e) {
       dev.log('No se pudo guardar el estado del motor: $e', name: 'motor');
     }

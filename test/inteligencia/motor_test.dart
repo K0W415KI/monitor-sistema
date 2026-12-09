@@ -8,6 +8,7 @@ import 'package:monitor_sistema/inteligencia/autoevaluacion.dart';
 import 'package:monitor_sistema/inteligencia/deteccion.dart';
 import 'package:monitor_sistema/inteligencia/lineas_base.dart';
 import 'package:monitor_sistema/inteligencia/motor.dart';
+import 'package:monitor_sistema/inteligencia/pronostico.dart';
 import 'package:monitor_sistema/inteligencia/senales.dart';
 import 'package:monitor_sistema/inteligencia/umbrales.dart';
 import 'package:monitor_sistema/modelo.dart';
@@ -160,6 +161,31 @@ void main() {
     final i = g.de('cpu:')!;
     expect(i.titulo, Tx.cpuAlta);
     expect(i.medida, isNull);
+  });
+
+  test('la primera muestra de la sesión cuenta como un intervalo nominal en la base (corte)', () async {
+    final mo = await _aprendido();
+    final antes = mo.lineasBase.horasObservadas;
+    // Lo aprendido termina en _t0 − 1 min; la app vuelve a abrir 4 min después (menos que el hueco máximo de la base).
+    mo.actualizar(_m(_t0.add(const Duration(minutes: 3))));
+    expect((mo.lineasBase.horasObservadas - antes) * 3600, closeTo(U.intervaloDefecto, 0.01));
+  });
+
+  test('una banda o un ACI no finitos no rompen el guardado: cada archivo se escribe por su lado', () async {
+    final mo = await _aprendido();
+    mo.aci['commit'] = Aci(gamma: double.nan)..registrar(1, 0, 2);
+    final g = _Guion(mo);
+    for (var i = 0; i < 30; i++) {
+      g.tick();
+    }
+    expect(mo.pendientesAci('commit'), 0, reason: 'una banda con lo/hi no finitos no se guarda');
+    final dir = mo.datos!;
+    for (final n in const [archivoLineasBase, archivoEstadoMotor]) {
+      final f = File('${dir.path}${Platform.pathSeparator}$n');
+      if (f.existsSync()) f.deleteSync();
+    }
+    await mo.guardar();
+    expect(File('${dir.path}${Platform.pathSeparator}$archivoLineasBase').existsSync(), isTrue);
   });
 
   test('pico de 10 s al 95 % no abre nada', () async {

@@ -473,7 +473,9 @@ class LineasBase {
       _minFranja.setAll(0, franjas);
       _segObs = seg;
       _ultima = ultima == null ? null : DateTime.fromMillisecondsSinceEpoch(ultima);
-      _horaMax = j['horaMax'] as int?;
+      // Una hora guardada en el futuro (reloj adelantado) no puede podar los sketches buenos: tope, la hora actual + 1.
+      final hm = j['horaMax'] as int?, tope = reloj().millisecondsSinceEpoch ~/ _msHora + 1;
+      _horaMax = hm == null ? null : math.min(hm, tope);
     } catch (_) {
       _vaciar();
     }

@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:convert';
 import 'dart:io' show ZLibCodec;
 import 'dart:math' as math;
@@ -91,6 +92,15 @@ void main() {
     final c = LineasBase()..cargar(b.guardar());
     expect(c.nacioTarde('commit'), isTrue);
     expect(c.nacioTarde('cpu'), isFalse);
+  });
+
+  test('cargar: una horaMax guardada en el futuro se limita a la hora actual + 1', () {
+    final futuro = _lunes.add(const Duration(days: 30));
+    final b = LineasBase(reloj: () => futuro);
+    _alimentar(b, futuro, 10);
+    final c = LineasBase(reloj: () => _lunes)..cargar(b.guardar());
+    final j = jsonDecode(utf8.decode(ZLibCodec().decode(c.guardar().sublist(1)))) as Map;
+    expect(j['horaMax'], _lunes.millisecondsSinceEpoch ~/ 3600000 + 1);
   });
 
   test('aprendiendo: null a las 24 h si se cubren 24 franjas', () {
