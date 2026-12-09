@@ -70,6 +70,7 @@ Muestra muestraDeColumnas(DateTime t, Map<String, double> v, {List<App> apps = c
       'softRate': v['soft'],
       'cola': v['cola'],
       'zonaTermica': v['zona'],
+      'tjMax': v['tjMax'],
       'bat': {
         'disenoWh': diseno,
         'desgaste': diseno == null || llena == null || diseno <= 0 ? null : (1 - llena / diseno) * 100,

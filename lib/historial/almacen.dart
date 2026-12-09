@@ -93,6 +93,7 @@ List<(Columna, double?)> medidasDe(Map<String, Object?> m) {
   c('mhz', 10, _d(sen['mhzEfectivo']));
   c('presion', 1, presion is String ? switch (presion) { 'normal' => 0, 'elevada' => 1, 'frenando' => 2, _ => null } : null);
   c('zona', 0.1, _d(sen['zonaTermica']));
+  c('tjMax', 1, _d(sen['tjMax']));
   c('gpu', 0.1, _d(gpu['carga']));
   c('gpuTemp', 0.1, _d(gpu['temp']));
   c('bat', 1, batPct == null || batPct >= 255 ? null : batPct);

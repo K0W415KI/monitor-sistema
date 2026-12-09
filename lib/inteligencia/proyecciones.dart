@@ -50,6 +50,7 @@ Map<String, double> medidasProyeccion(Muestra m) {
   c('temp', 0.1, m.cpuTemp);
   c('potencia', 0.1, m.potencia);
   c('presion', 1, m.presion.index.toDouble());
+  c('tjMax', 1, m.tjMax);
   c('bat', 1, m.batPct >= 255 ? null : m.batPct.toDouble());
   final carga = m.batTasaCarga, descarga = m.batTasaDescarga;
   c('batW', 0.1, carga == null && descarga == null ? null : (carga ?? 0) - (descarga ?? 0));
@@ -1083,13 +1084,16 @@ List<_Entrada> _colaTermica(List<_Entrada> rec) {
   return sinFreno;
 }
 
+/// Grados del freno: TjMax del helper (o el supuesto) menos el margen; lo mismo que usa la presión térmica del lector.
+double limiteFreno(double? tjMax) => (tjMax ?? U.tjMaxSupuesto.toDouble()) - U.margenFreno;
+
 /// Freno térmico: con grados, modelo RC con RLS y predicción a U.horizonteTermico con la potencia actual (si cruza
 /// TjMax − margen, pide incidente); siempre, episodios de freno en las últimas 24 h. Sin ninguna señal térmica, nada.
 Proyeccion? _freno(List<_Entrada> rec, AnalisisHorario? a, bool Function(String) mostrar) {
   const id = 'freno';
   if (rec.isEmpty) return null;
   final ult = rec.last;
-  final umbral = (U.tjMaxSupuesto - U.margenFreno).toDouble();
+  final umbral = limiteFreno(ult.v['tjMax']);
   final hayEpisodios = (a?.episodiosFreno ?? const []).isNotEmpty;
   if (!hayEpisodios && rec.every((m) => m.v['temp'] == null && (m.v['presion'] ?? 0) == 0)) return null; // sin señal
   final cola = _colaTermica(rec);
@@ -1285,7 +1289,7 @@ List<Incidente> incidentesDe(List<Proyeccion> l, DateTime t, List<Muestra> recie
         titulo: Tx.riesgoFreno,
         dato: p.valor,
         serie: serie(rec, (m) => m.v['temp']),
-        limite: (U.tjMaxSupuesto - U.margenFreno).toDouble(),
+        limite: limiteFreno(rec.isEmpty ? null : rec.last.v['tjMax']),
       ));
     }
   }

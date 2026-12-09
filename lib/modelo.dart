@@ -139,6 +139,9 @@ class Muestra {
   final int? limiteFlags;
   final double? limiteRend, mhzEfectivo, hardRate, softRate, cola, zonaTermica;
 
+  /// TjMax del procesador que publica el helper de PawnIO (null: no se conoce; se supone U.tjMaxSupuesto).
+  final double? tjMax;
+
   /// Working set del proceso «Memory Compression».
   final int comprimidaBytes;
 
@@ -189,6 +192,7 @@ class Muestra {
     required this.softRate,
     required this.cola,
     required this.zonaTermica,
+    this.tjMax,
     required this.comprimidaBytes,
     required this.cpuMaxNucleo,
     required this.nucleosSaturados,
@@ -251,6 +255,7 @@ class Muestra {
         softRate: softRate,
         cola: cola,
         zonaTermica: zonaTermica,
+        tjMax: tjMax,
         comprimidaBytes: comprimidaBytes,
         cpuMaxNucleo: cpuMaxNucleo,
         nucleosSaturados: nucleosSaturados,
@@ -383,6 +388,7 @@ class Muestra {
       softRate: d(sen['softRate']),
       cola: d(sen['cola']),
       zonaTermica: d(sen['zonaTermica']),
+      tjMax: d(sen['tjMax']),
       comprimidaBytes: mapa(m['memx'])['comprimida'] as int? ?? 0,
       cpuMaxNucleo: maxNucleo,
       nucleosSaturados: saturados,

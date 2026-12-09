@@ -408,6 +408,21 @@ void main() {
       expect(f.valor, startsWith(Tx.frenoEn(0).split('0').first));
     });
 
+    test('con el TjMax del helper (110 °C) los mismos grados no piden incidente: el límite es TjMax − margen', () {
+      var t = 70.0;
+      final recientes = <Muestra>[];
+      for (var k = 0; k < 50; k++) {
+        final p = k < 40 ? 10.0 : 25.0;
+        final mapa = mapaMuestra(hora: _fin.add(Duration(seconds: 2 * k)), temp: t, potencia: p);
+        (mapa['sen'] as Map)['tjMax'] = 110.0;
+        recientes.add(Muestra.desde(mapa));
+        t = 0.95 * t + 0.1 * p + 2.5;
+      }
+      final f = proyectar(DatosProyeccion(horarias: const {}, recientes: recientes), const {}).where((p) => p.id == 'freno');
+      expect(f.where((p) => p.pideIncidente), isEmpty);
+      expect(medidasProyeccion(recientes.last)['tjMax'], 110);
+    });
+
     test('grados enteros con ruido a potencia constante cerca del freno: ajuste rechazado, no se muestra nada', () {
       final r = math.Random(21);
       final recientes = [

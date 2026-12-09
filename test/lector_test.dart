@@ -34,6 +34,14 @@ class _CompartidaFalsa implements FuenteCompartida {
   void cerrar() {}
 }
 
+/// PawnIO publicando 95 °C con TjMax 110 °C.
+class _CompartidaCaliente implements FuenteCompartida {
+  @override
+  Uint8List? leerBytes() => compartida(marcaMs: 100000, paqueteDc: 950, tjMaxDc: 1100, nucleosDc: const [950]);
+  @override
+  void cerrar() {}
+}
+
 class _DiscosRotos extends LectorDiscos {
   @override
   List<DiscoFisico> leer(DateTime ahora) => throw StateError('IOCTL roto');
@@ -149,6 +157,28 @@ void main() {
       l.cerrar();
     }
   });
+
+  test('el TjMax de PawnIO se usa para la presión térmica y viaja en la muestra: 95 °C con TjMax 110 no es freno', () {
+    final pdh = _PdhFalso();
+    final l = Lector(
+        pdh: pdh,
+        gpu: LectorGpu(pdh, enumerar: () => const []),
+        discos: _DiscosRotos(),
+        anotar: (_, _) {},
+        pawnio: LectorPawnio(abrir: _CompartidaCaliente.new, reloj: () => 101000));
+    try {
+      late Map<String, Object?> mapa;
+      for (var i = 0; i < 12; i++) {
+        mapa = l.leer();
+      }
+      final m = Muestra.desde(mapa);
+      expect(m.cpuTemp, 95.0);
+      expect(m.tjMax, 110.0);
+      expect(m.presion, isNot(Presion.frenando));
+    } finally {
+      l.cerrar();
+    }
+  }, tags: ['nativo']);
 
   test('con PawnIO publicando, los grados del procesador salen de PawnIO y la muestra trae la lectura', () {
     final pdh = _PdhFalso();

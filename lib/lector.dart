@@ -246,8 +246,15 @@ class Lector {
     final pawnio = _seguro<LecturaPawnio?>('pawnio', _pawnio.leer, null);
     final hw = combinarTemperaturas(pawnio, _seguro('hwinfo', _hw, const <String, Object?>{'ok': false}),
         pawnio == null ? const [] : _nucleosFisicos());
+    // TjMax real del helper (si publica); sin él, el supuesto. El mismo límite usa la proyección del freno.
+    final tjMax = pawnio?.util == true ? pawnio!.tjMaxC : null;
     final presion = _evaluadorPresion.agregar(
-        cpu: cpu, limiteRend: pdh.limiteRendPct, flags: pdh.limiteFlags, cpuTemp: hw['ok'] == true ? (hw['cpuTemp'] as num?)?.toDouble() : null, zonaC: pdh.zonaTermicaC);
+        cpu: cpu,
+        limiteRend: pdh.limiteRendPct,
+        flags: pdh.limiteFlags,
+        cpuTemp: hw['ok'] == true ? (hw['cpuTemp'] as num?)?.toDouble() : null,
+        tjMax: tjMax,
+        zonaC: pdh.zonaTermicaC);
 
     return {
       't': ahora.millisecondsSinceEpoch,
@@ -274,6 +281,7 @@ class Lector {
         'softRate': pdh.fallosTransicionSeg,
         'cola': pdh.cola,
         'zonaTermica': pdh.zonaTermicaC,
+        'tjMax': tjMax,
         'bat': bat == null
             ? null
             : {
