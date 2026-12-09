@@ -414,6 +414,20 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  // Mientras se espera a Dart para salir no se abren menús ni ventanas: se ignoran
+  // el pedido de mostrar, la X y lo que llegue del ícono. Un fin de sesión en
+  // medio sale ya, sin esperar más.
+  if (avisando_salida_) {
+    if (message == WM_ENDSESSION && wparam) {
+      listo_para_salir_ = true;
+      Salir();
+      return 0;
+    }
+    if (message == MensajeMostrar() || message == WM_CLOSE ||
+        message == Bandeja::kMensaje || message == WM_COMMAND) {
+      return 0;
+    }
+  }
   // Antes que Flutter: su manejo del ciclo de vida convierte WM_CLOSE en salida.
   switch (message) {
     case WM_CLOSE:

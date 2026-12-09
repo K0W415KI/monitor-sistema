@@ -285,13 +285,35 @@ T? _probar<T>(T Function() f) {
   }
 }
 
+/// Fila de apps que marca un tick con instantánea completa (todas las apps del lector en ese tick).
+const List<num> filaInstantanea = [-1, 0, 0, 0, 0];
+
+/// CPU de una fila de app que marca que la app salió de la lista del lector («app terminada»).
+const double cpuTerminada = -1;
+
 class _Fila {
-  _Fila(this.t, this.valores, this.apps);
+  _Fila(this.t, this.valores, this.apps, this.terminadas, {required this.instantanea});
   final int t;
   final Map<String, double?> valores;
   final List<List<Object?>> apps;
+
+  /// (clave, nombre) de las apps que estaban en el tick anterior y ya no están.
+  final List<(String, String)> terminadas;
+  final bool instantanea;
 }
 
+/// Escribe el historial persistente.
+///
+/// **Contrato de reproducción de las apps del crudo.** Cada tick de un bloque trae filas `[appId, cpu, privMB, duros,
+/// ioKBs]` (ids del diccionario del mismo archivo):
+/// - Un tick cuya primera fila es [filaInstantanea] trae todas las apps del lector en ese tick (una vez por minuto,
+///   alineada con la cubeta de 1 min, y siempre en el primer tick tras arrancar, tras un hueco o en un archivo nuevo).
+///   Al menos un punto por minuto y por app.
+/// - Los demás ticks traen sólo algunas apps (las de más CPU y las que cambiaron mucho de memoria).
+/// - Una fila con cpu == [cpuTerminada] dice que la app salió de la lista del lector en ese tick.
+///
+/// Para reconstruir la serie de una app se lleva su último valor guardado hacia adelante hasta su próxima fila, una
+/// instantánea que no la incluye, una marca de terminada, un registro `hueco` o el fin del archivo.
 class Almacen {
   /// [monotono]: tiempo transcurrido que no salta con los cambios de hora (por omisión, un Stopwatch); sirve para no
   /// aplicar la retención con un reloj que acaba de saltar.
@@ -309,6 +331,10 @@ class Almacen {
   /// Referencia para comparar el reloj con el tiempo monótono (se renueva en cada retención).
   late DateTime _refReloj;
   late Duration _refMono;
+
+  /// «Ahora» con que se aplicó la última retención (al arrancar, el último tiempo de los archivos o el reloj). Una
+  /// retención nunca avanza más de un día sobre esta.
+  DateTime? _ahoraRetencion;
   Duration? _ultimaRetencionMono;
   final _anotados = <String>{};
 
@@ -316,8 +342,16 @@ class Almacen {
     if (_anotados.add(que)) dev.log(texto, name: 'historial');
   }
 
-  /// Último privado guardado de cada app (por clave), para guardar también las que cambiaron mucho de memoria.
+  /// Último privado guardado de cada app (por clave), para guardar también las que cambiaron mucho de memoria. Se
+  /// borra la entrada cuando la app sale de la lista del lector.
   final _privGuardada = <String, double>{};
+
+  /// Apps (clave → nombre) del tick anterior, para marcar las que salen de la lista.
+  var _vivas = <String, String>{};
+
+  /// Minuto (ms ~/ 60000) de la última instantánea completa de apps; null = la próxima es instantánea (al arrancar,
+  /// tras un hueco o un archivo nuevo).
+  int? _minutoInstantanea;
 
   final _filas = <_Fila>[];
   final _escalas = <String, Columna>{};
@@ -445,33 +479,49 @@ class Almacen {
       _escalasNum.putIfAbsent(c.nombre, () => c.escala);
       valores[c.nombre] = v;
     }
-    _filas.add(_Fila(t, valores, _appsAGuardar(_lista(muestra['apps']))));
+    _filas.add(_filaApps(t, valores, _lista(muestra['apps'])));
     // Si no se pudo escribir por un buen rato, se descartan las filas más viejas (a lo sumo 1 h en memoria).
     if (_filas.length > 1800) _filas.removeRange(0, _filas.length - 1800);
     _min.agregar(tt, valores);
     _ultimoT = t;
   }
 
-  /// Apps de un tick que se guardan: las [U.appsTopHistorial] de más CPU y las que cambiaron de memoria privada en
-  /// [U.cambioPrivHistorialMB] o más desde su última fila guardada (o que todavía no tienen ninguna).
-  List<List<Object?>> _appsAGuardar(List<Object?> apps) {
+  /// Apps de un tick que se guardan (contrato de reproducción en [Almacen]):
+  /// - una vez por minuto (el primer tick de cada minuto, y el primero tras arrancar, un hueco o un archivo nuevo),
+  ///   una instantánea con todas las apps del lector;
+  /// - en los demás ticks, las [U.appsTopHistorial] de más CPU y las que cambiaron de memoria privada en
+  ///   [U.cambioPrivHistorialMB] o más desde su última fila guardada (o que todavía no tienen ninguna);
+  /// - una marca «app terminada» por cada app que estaba en el tick anterior y ya no está.
+  _Fila _filaApps(int t, Map<String, double?> valores, List<Object?> apps) {
     final validas = [
       for (final x in apps)
         if (_lista(x) case final a when a.length >= 10 && a[0] is String) a
     ]..sort((a, b) => (_d(b[6]) ?? 0).compareTo(_d(a[6]) ?? 0));
+    final minuto = t ~/ 60000;
+    final instantanea = _minutoInstantanea != minuto;
+    if (instantanea) _minutoInstantanea = minuto;
     final out = <List<Object?>>[];
+    final vivas = <String, String>{};
     for (var i = 0; i < validas.length; i++) {
       final a = validas[i];
       final clave = a[0] as String;
+      vivas[clave] = a[1] is String ? a[1] as String : clave;
       final priv = (_d(a[4]) ?? 0) / _mb;
       final ant = _privGuardada[clave];
-      if (i < U.appsTopHistorial || ant == null || (priv - ant).abs() >= U.cambioPrivHistorialMB) {
+      if (instantanea || i < U.appsTopHistorial || ant == null || (priv - ant).abs() >= U.cambioPrivHistorialMB) {
         _privGuardada[clave] = priv;
         out.add(a);
       }
     }
-    if (_privGuardada.length > 4096) _privGuardada.clear(); // acota la memoria con muchas apps distintas
-    return out;
+    final terminadas = [
+      for (final MapEntry(:key, :value) in _vivas.entries)
+        if (!vivas.containsKey(key)) (key, value)
+    ];
+    for (final (clave, _) in terminadas) {
+      _privGuardada.remove(clave);
+    }
+    _vivas = vivas;
+    return _Fila(t, valores, out, terminadas, instantanea: instantanea);
   }
 
   /// Cierra todas las cubetas abiertas (cambio de hora hacia atrás): ya no se van a completar.
@@ -481,16 +531,33 @@ class Almacen {
     _escribirHoras(_hora.cerrarTodo());
   }
 
-  void _escribirHoras(List<(DateTime, Map<String, Cubeta>)> cs) {
-    for (final (ini, c) in cs) {
-      if (c.isEmpty) continue;
-      _escritor(Niveles.hora, _mes(ini)).agregar(TipoRegistro.rollup, codificarRollup(ini, _hora.paso, c, escalas: _escalasNum));
+  /// Escribe cubetas cerradas de [r]; si una escritura lanza, las que faltan vuelven a [r] (se reintentan en el
+  /// próximo volcado) y se relanza.
+  void _escribirCubetas(Rollup r, List<(DateTime, Map<String, Cubeta>)> cs, void Function(DateTime, Map<String, Cubeta>) escribir) {
+    var i = 0;
+    try {
+      for (; i < cs.length; i++) {
+        if (cs[i].$2.isNotEmpty) escribir(cs[i].$1, cs[i].$2);
+      }
+    } catch (_) {
+      for (final (ini, c) in cs.skip(i)) {
+        r.agregarCubetas(ini, c);
+      }
+      rethrow;
     }
   }
+
+  void _escribirHoras(List<(DateTime, Map<String, Cubeta>)> cs) => _escribirCubetas(_hora, cs, (ini, c) {
+        _escritor(Niveles.hora, _mes(ini)).agregar(TipoRegistro.rollup, codificarRollup(ini, _hora.paso, c, escalas: _escalasNum));
+      });
 
   /// Marca un hueco (suspensión o app cerrada) en los archivos crudo, de 1 min y de 1 h.
   void _hueco(int desde, int hasta) {
     _volcarCrudo();
+    // La reproducción no lleva valores de apps a través de un hueco: lo que sigue empieza con una instantánea y sin
+    // marcas de terminadas por las apps de antes.
+    _minutoInstantanea = null;
+    _vivas = {};
     final p = _payloadHueco(desde, hasta);
     final t = DateTime.fromMillisecondsSinceEpoch(hasta);
     _escritor(Niveles.crudo, _dia(t)).agregar(TipoRegistro.hueco, p);
@@ -503,19 +570,25 @@ class Almacen {
     final filas = List.of(_filas);
     final e = _escritor(Niveles.crudo, _dia(DateTime.fromMillisecondsSinceEpoch(filas.first.t)));
     final nombres = <String>{for (final f in filas) ...f.valores.keys}.toList();
+    int idDe(String clave, String nombre) {
+      var id = _dic[clave];
+      if (id == null) {
+        id = _dic[clave] = _dic.length;
+        e.agregar(TipoRegistro.diccionario, _payloadDiccionario(id, clave, nombre));
+      }
+      return id;
+    }
+
     final apps = <List<List<num>>>[];
     for (final f in filas) {
-      final ts = <List<num>>[];
+      final ts = <List<num>>[if (f.instantanea) filaInstantanea];
       for (final a in f.apps) {
-        if (a.length < 10 || a[0] is! String) continue;
-        final clave = a[0] as String;
-        var id = _dic[clave];
-        if (id == null) {
-          id = _dic[clave] = _dic.length;
-          e.agregar(TipoRegistro.diccionario, _payloadDiccionario(id, clave, a[1] is String ? a[1] as String : clave));
-        }
+        final id = idDe(a[0] as String, a[1] is String ? a[1] as String : a[0] as String);
         // Memoria en MB enteros y E/S con dos cifras significativas: el detalle fino es ruido y era la mitad del bloque.
         ts.add([id, _d(a[6]) ?? 0, ((_d(a[4]) ?? 0) / _mb).roundToDouble(), _d(a[7]) ?? 0, dosCifras((_d(a[9]) ?? 0) / 1024)]);
+      }
+      for (final (clave, nombre) in f.terminadas) {
+        ts.add([idDe(clave, nombre), cpuTerminada, 0, 0, 0]);
       }
       apps.add(ts);
     }
@@ -531,13 +604,10 @@ class Almacen {
     _filas.removeRange(0, filas.length);
   }
 
-  void _escribirMinutos(List<(DateTime, Map<String, Cubeta>)> cs, {required bool aHora}) {
-    for (final (ini, c) in cs) {
-      if (c.isEmpty) continue;
-      _escritor(Niveles.minuto, _dia(ini)).agregar(TipoRegistro.rollup, codificarRollup(ini, _min.paso, c, escalas: _escalasNum));
-      if (aHora) _hora.agregarCubetas(ini, c);
-    }
-  }
+  void _escribirMinutos(List<(DateTime, Map<String, Cubeta>)> cs, {required bool aHora}) => _escribirCubetas(_min, cs, (ini, c) {
+        _escritor(Niveles.minuto, _dia(ini)).agregar(TipoRegistro.rollup, codificarRollup(ini, _min.paso, c, escalas: _escalasNum));
+        if (aHora) _hora.agregarCubetas(ini, c);
+      });
 
   /// Escribe el bloque crudo pendiente y las cubetas que cerraron (flush, sin fsync). Una vez por hora aplica la
   /// retención.
@@ -560,15 +630,21 @@ class Almacen {
   /// en más de 5 min desde la última retención (cambio de hora o suspensión), no borra nada esta vez y toma la hora
   /// actual como nueva referencia: un reloj que saltó hacia adelante no puede borrar el historial.
   void retener() {
-    final ahora = reloj(), mono = _monotono();
+    final reloj0 = reloj(), mono = _monotono();
     _ultimaRetencionMono = mono;
-    final desvio = ahora.difference(_refReloj) - (mono - _refMono);
-    _refReloj = ahora;
+    final ant = _ahoraRetencion ??
+        (_ultimoT == null ? reloj0 : DateTime.fromMillisecondsSinceEpoch(_ultimoT!));
+    final tope = ant.add(const Duration(days: 1));
+    final ahora = reloj0.isAfter(tope) ? tope : reloj0;
+    if (reloj0.isAfter(tope)) _anotarUnaVez('tope', 'retención limitada a un día más que la anterior (reloj en $reloj0)');
+    final desvio = reloj0.difference(_refReloj) - (mono - _refMono);
+    _refReloj = reloj0;
     _refMono = mono;
     if (desvio.abs() > const Duration(minutes: 5)) {
       dev.log('el reloj se apartó $desvio del tiempo monótono: no se aplica la retención esta vez', name: 'historial');
       return;
     }
+    if (_ahoraRetencion == null || ahora.isAfter(_ahoraRetencion!)) _ahoraRetencion = ahora;
     for (final (nivel, ret) in [
       (Niveles.crudo, U.retencionCrudo),
       (Niveles.minuto, U.retencionMinuto),
