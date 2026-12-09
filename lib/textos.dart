@@ -239,6 +239,24 @@ abstract final class Tx {
   static const notifNoMolestarDesc =
       'No muestra avisos mientras una app usa toda la pantalla.';
 
+  // Ajustes: privacidad
+  static const privacidad = 'Privacidad';
+  static const abrirCarpeta = 'Abrir carpeta';
+  static const exportar = 'Exportar historial';
+  static const exportando = 'Exportando…';
+  static const exportarFallo = 'No se pudo exportar el historial.';
+  static String exportadoEn(String ruta) => 'Exportado en $ruta';
+  static const borrarHistorial = 'Borrar historial';
+  static const borrar = 'Borrar';
+  static const cancelar = 'Cancelar';
+  static const borrando = 'Borrando…';
+  static const historialBorrado = 'Historial borrado. La app vuelve a aprender lo normal.';
+  static const borrarFallo = 'No se pudo borrar todo el historial.';
+  static const borrarConfirmar =
+      'Se borra todo el historial y la app vuelve a aprender lo normal de este equipo. No se puede deshacer.';
+  static const privacidadNota =
+      'Sólo se guardan nombres de programas y métricas; nunca líneas de comando ni títulos de ventana. Nada sale del equipo.';
+
   // Ajustes: secciones y créditos
   static const apariencia = 'Apariencia';
   static const inicioTitulo = 'Inicio';

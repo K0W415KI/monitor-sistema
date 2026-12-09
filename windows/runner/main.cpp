@@ -1,6 +1,7 @@
 #include <flutter/dart_project.h>
 #include <flutter/flutter_view_controller.h>
 #include <windows.h>
+#include <filesystem>
 #include <shobjidl.h>
 
 #include "flutter_window.h"
@@ -23,6 +24,14 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
       ::RegDeleteKeyValueW(HKEY_CURRENT_USER,
                            L"Software\\Microsoft\\Windows\\CurrentVersion\\Run",
                            L"Monitor del sistema");
+      // El historial (métricas y nombres de programas) se borra con la app.
+      wchar_t local[MAX_PATH];
+      if (::GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH) > 0 &&
+          ::GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH) < MAX_PATH) {
+        std::error_code error;
+        std::filesystem::remove_all(
+            std::filesystem::path(local) / L"MonitorDelSistema" / L"historial", error);
+      }
     }
     return EXIT_SUCCESS;
   }

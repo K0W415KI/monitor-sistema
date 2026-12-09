@@ -37,6 +37,8 @@ class _Rastro {
   }
 
   List<double> get lista => List.unmodifiable(_v);
+
+  void limpiar() => _v.clear();
 }
 
 /// Una condición abierta del motor, antes de juntarse por id.
@@ -87,8 +89,8 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
   final DateTime Function() reloj;
   final LineasBase _lb;
   CalculadorSenales? _calc;
-  final _presion = PresionMemoria();
-  final _sobrecarga = SobrecargaCpu();
+  var _presion = PresionMemoria();
+  var _sobrecarga = SobrecargaCpu();
   final _detectores = [for (final s in const ['cpu', 'commit', 'memStall', 'potencia', 'temp']) DetectorSerie(s)];
   final _rastros = {for (final s in const ['cpu', 'commit', 'memStall', 'potencia', 'temp', 'ram']) s: _Rastro()};
 
@@ -325,6 +327,31 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps {
     return true;
   }
 
+  /// Olvida todo lo aprendido y vuelve a «aprendiendo» (Ajustes → Borrar historial): líneas base, detectores, cierres y
+  /// avisos recientes. De inmediato en memoria; el futuro termina cuando se quitó también lo guardado (espera a que
+  /// termine un guardado en curso, para que no reaparezca) y no lanza.
+  Future<void> reiniciar() {
+    _lb.cargar(Uint8List(0));
+    _presion = PresionMemoria();
+    _sobrecarga = SobrecargaCpu();
+    _detectores.replaceRange(0, _detectores.length, [for (final d in _detectores) DetectorSerie(d.serie)]);
+    for (final r in _rastros.values) {
+      r.limpiar();
+    }
+    _calc = null;
+    _ultima = null;
+    _crudos = const [];
+    _mostrados.clear();
+    _cierres.clear();
+    _avisosHora.clear();
+    _enAumento = const {};
+    final d = datos;
+    final espera = _guardando;
+    return (d == null ? Future<void>.value() : (espera ?? Future<void>.value()).then((_) => _borrarGuardado(d.path))).catchError((Object e) {
+      dev.log('No se pudo borrar el estado guardado del motor: $e', name: 'motor');
+    });
+  }
+
   /// Lee las líneas base y el estado del motor guardados (fuera del isolate de la interfaz). Sin archivo, o con uno
   /// roto o ilegible, aprende de cero.
   Future<void> cargar() async {
@@ -408,6 +435,15 @@ Uint8List? _leer(String ruta) {
     return null;
   }
 }
+
+Future<void> _borrarGuardado(String dir) => Isolate.run(() {
+  for (final n in const [archivoLineasBase, archivoEstadoMotor]) {
+    for (final sufijo in const ['', '.tmp']) {
+      final f = File('$dir${Platform.pathSeparator}$n$sufijo');
+      if (f.existsSync()) f.deleteSync();
+    }
+  }
+});
 
 Future<void> _escribirAparte(String dir, Map<String, Uint8List> archivos) => Isolate.run(() => _escribir(dir, archivos));
 
