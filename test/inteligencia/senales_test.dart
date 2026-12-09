@@ -19,8 +19,9 @@ Muestra _m({
   List<double>? logicos,
   bool mismaHora = false,
   bool sinTotales = false,
+  Duration paso = const Duration(seconds: 2),
 }) {
-  if (!mismaHora) _hora = _hora.add(const Duration(seconds: 2));
+  if (!mismaHora) _hora = _hora.add(paso);
   final m = mapaMuestra(cpu: cpu, discos: discos, hora: _hora);
   (m['sen'] as Map)
     ..['hardRate'] = hard
@@ -40,6 +41,8 @@ List<Object?> _app(String clave, {double cpuSeg = 0, double duros = 0, double bl
     [clave, clave, null, 1, ws, ws, 0.0, duros, blandos, 0.0, cpuSeg, false];
 
 void main() {
+  setUp(() => _hora = DateTime(2026, 12, 8, 9));
+
   test('theilSen recupera y = 2x + 1 con 20 % de atípicos', () {
     final x = [for (var i = 0; i < 20; i++) i.toDouble()];
     final y = [for (var i = 0; i < 20; i++) (i % 5 == 0) ? 500.0 - i : 2.0 * i + 1];
@@ -235,5 +238,39 @@ void main() {
     expect(s.rPorApp.containsKey('n'), isFalse);
     expect(s.rPorApp['ok']!.isFinite, isTrue);
     expect(s.compGrowth.isNaN, isFalse);
+  });
+
+  test('un hueco largo topa dt en 3600 s', () {
+    final d = [discoMap(latenciaMs: 2)];
+    final c = CalculadorSenales(nucleos: 4);
+    c.calcular(_m(discos: d));
+    final s = c.calcular(_m(discos: d, paso: const Duration(days: 2), apps: [_app('a', cpuSeg: 1, duros: 1)]));
+    // duros = 1 * 3600 (tope), cpu = 1: L = 1/3600; R = 0,002 * 3600 = 7,2
+    expect(s.rPorApp['a'], closeTo(7.2, 1e-9));
+  });
+
+  test('cpu infinita se filtra antes del percentil', () {
+    final c = CalculadorSenales(nucleos: 4);
+    late Senales s;
+    for (var i = 0; i < 5; i++) {
+      s = c.calcular(_m(cpu: i == 2 ? double.infinity : 30));
+    }
+    expect(s.cpuP90, closeTo(30, 1e-9));
+  });
+
+  test('fallos blandos infinitos no entran en churn', () {
+    final c = CalculadorSenales(nucleos: 4);
+    late Senales s;
+    for (var i = 0; i < 6; i++) {
+      s = c.calcular(_m(apps: [_app('r', ws: 1000 - i * 100, blandos: i == 5 ? double.infinity : 100)]));
+    }
+    expect(s.churn, isEmpty);
+    expect(s.compGrowth.isFinite, isTrue);
+  });
+
+  test('rPorAppDe con S no finito se trata como 0', () {
+    final m = _m(apps: [_app('z', cpuSeg: 0.05, duros: 250)]);
+    expect(CalculadorSenales.rPorAppDe([m], double.nan)['z'], 0);
+    expect(CalculadorSenales.rPorAppDe([m], double.infinity)['z'], 0);
   });
 }

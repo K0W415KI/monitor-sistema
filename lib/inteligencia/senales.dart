@@ -4,7 +4,7 @@ import 'umbrales.dart';
 
 /// Señales derivadas de memoria, CPU y thrashing sobre una ventana de muestras.
 class Senales {
-  /// Null si el total es 0 (sin dato): los consumidores lo tratan como «sin dato», no como 0.
+  /// Null si el total es <= 0 (sin dato): los consumidores lo tratan como «sin dato», no como 0.
   final double? commitRatio, availRatio;
   final double hardRate, softRate, compGrowth, memStall, colaPorCpu, cpuP90;
   final bool saturacionCpu;
@@ -60,11 +60,11 @@ class CalculadorSenales {
     final hard = _finito(m.hardRate) ?? 0;
     final cola = mediana([for (final x in v) if (_finito(x.cola) != null) x.cola!]);
     final colaCpu = nucleos > 0 ? cola / nucleos : 0.0;
-    final p90 = percentil([for (final x in v) if (!x.cpu.isNaN) x.cpu], 0.9);
+    final p90 = percentil([for (final x in v) if (x.cpu.isFinite) x.cpu], 0.9);
 
     return Senales(
-      commitRatio: m.comTotal <= 0 ? null : m.comUsada / m.comTotal,
-      availRatio: m.ramTotal <= 0 ? null : (m.ramTotal - m.ramUsada) / m.ramTotal,
+      commitRatio: m.comTotal <= 0 ? null : _finito(m.comUsada / m.comTotal),
+      availRatio: m.ramTotal <= 0 ? null : _finito((m.ramTotal - m.ramUsada) / m.ramTotal),
       hardRate: hard,
       softRate: _finito(m.softRate) ?? 0,
       compGrowth: comp,
@@ -81,14 +81,17 @@ class CalculadorSenales {
 
   /// L_i = Σ CPU_i / Σ fallos duros_i en la ventana (los valores de App son por intervalo); R_i = S / L_i.
   static Map<String, double> rPorAppDe(List<Muestra> v, double s) {
+    if (!s.isFinite || s < 0) s = 0; // latencia no válida: sin espera medible
     final cpu = <String, double>{}, duros = <String, double>{};
     for (var i = 0; i < v.length; i++) {
       // dt real entre muestras (Muestra.hora); la primera de la ventana no tiene anterior y usa los 2 s nominales.
-      // Una muestra duplicada o fuera de orden (dt <= 0) no aporta: no hay intervalo que medir.
-      final dt = i == 0 ? U.intervaloDefecto : v[i].hora.difference(v[i - 1].hora).inMilliseconds / 1000;
-      if (dt <= 0) continue;
+      // Una muestra duplicada o fuera de orden (dt <= 0) no aporta: no hay intervalo que medir, y por diseño se descartan
+      // también sus contadores (cpuSeg y fallos de esa muestra). Un hueco largo (suspensión) se topa en 3600 s.
+      final dtCrudo = i == 0 ? U.intervaloDefecto : v[i].hora.difference(v[i - 1].hora).inMilliseconds / 1000;
+      if (dtCrudo <= 0) continue;
+      final dt = dtCrudo > 3600 ? 3600.0 : dtCrudo;
       for (final a in v[i].apps) {
-        if (a.cpuSeg.isNaN || a.fallosDurosSeg.isNaN || a.cpuSeg.isInfinite || a.fallosDurosSeg.isInfinite) continue;
+        if (!a.cpuSeg.isFinite || !a.fallosDurosSeg.isFinite) continue;
         cpu[a.clave] = (cpu[a.clave] ?? 0) + a.cpuSeg;
         duros[a.clave] = (duros[a.clave] ?? 0) + a.fallosDurosSeg * dt;
       }
@@ -114,11 +117,12 @@ class CalculadorSenales {
         for (final b in x.apps) {
           if (b.clave == a.clave) {
             ws.add(b.wsPrivBytes);
-            blandos.add(b.fallosBlandosSeg);
+            if (b.fallosBlandosSeg.isFinite) blandos.add(b.fallosBlandosSeg);
           }
         }
       }
       if (ws.length < 2) continue;
+      if (blandos.isEmpty || !a.fallosBlandosSeg.isFinite) continue;
       if (ws.last < ws.first && a.fallosBlandosSeg > mediana(blandos)) out.add(a.clave);
     }
     return out;
