@@ -40,7 +40,7 @@ class CalculadorSenales {
   static double latenciaS(Muestra m) {
     final c = m.discos.where((d) => d.letras.contains('C')).firstOrNull ?? m.discos.firstOrNull;
     if (c == null) return U.latenciaOtroBus;
-    if (c.latenciaMs != null) return c.latenciaMs! / 1000;
+    if (c.latenciaMs != null && c.latenciaMs! > 0) return c.latenciaMs! / 1000;
     return U.latenciaPorBus[c.bus] ?? U.latenciaOtroBus;
   }
 
@@ -79,6 +79,7 @@ class CalculadorSenales {
   static Map<String, double> _rPorApp(List<Muestra> v, double s) {
     final cpu = <String, double>{}, duros = <String, double>{};
     for (var i = 0; i < v.length; i++) {
+      // dt real entre muestras (Muestra.hora); la primera de la ventana no tiene anterior y usa los 2 s nominales.
       final dt = i == 0 ? U.intervaloDefecto : (v[i].hora.difference(v[i - 1].hora).inMilliseconds / 1000).clamp(0.001, 3600).toDouble();
       for (final a in v[i].apps) {
         cpu[a.clave] = (cpu[a.clave] ?? 0) + a.cpuSeg;
@@ -89,8 +90,8 @@ class CalculadorSenales {
     duros.forEach((k, d) {
       if (d <= 0) return;
       final c = cpu[k] ?? 0;
-      // Sin CPU consumida, L = 0: espera pura; se acota para que el valor siga siendo finito.
-      r[k] = c <= 0 ? double.maxFinite : s / (c / d);
+      // Sin CPU consumida, L = 0: espera pura; R se acota en U.rMax para que siga siendo finito.
+      r[k] = c <= 0 ? U.rMax : (s / (c / d)).clamp(0.0, U.rMax).toDouble();
     });
     return r;
   }

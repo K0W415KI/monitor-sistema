@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:monitor_sistema/inteligencia/estadistica.dart';
 import 'package:monitor_sistema/inteligencia/senales.dart';
+import 'package:monitor_sistema/inteligencia/umbrales.dart';
 import 'package:monitor_sistema/modelo.dart';
 
 import '../ayudas.dart';
@@ -16,8 +17,10 @@ Muestra _m({
   List<Map<String, Object?>>? discos,
   List<List<Object?>> apps = const [],
   List<double>? logicos,
+  bool mismaHora = false,
+  bool sinTotales = false,
 }) {
-  _hora = _hora.add(const Duration(seconds: 2));
+  if (!mismaHora) _hora = _hora.add(const Duration(seconds: 2));
   final m = mapaMuestra(cpu: cpu, discos: discos, hora: _hora);
   (m['sen'] as Map)
     ..['hardRate'] = hard
@@ -26,6 +29,10 @@ Muestra _m({
   m['memx'] = {'comprimida': comprimida};
   m['apps'] = apps;
   if (logicos != null) m['logicos'] = logicos;
+  if (sinTotales) {
+    m['ram'] = [0, 0];
+    m['com'] = [0, 0];
+  }
   return Muestra.desde(m);
 }
 
@@ -134,5 +141,64 @@ void main() {
       ]));
     }
     expect(s.churn, {'r'});
+  });
+
+  test('R_i acotado: fallos duros sin CPU da U.rMax finito', () {
+    final s = CalculadorSenales(nucleos: 4).calcular(_m(discos: [discoMap(latenciaMs: 2)], apps: [_app('z', cpuSeg: 0, duros: 100)]));
+    expect(s.rPorApp['z'], U.rMax);
+    expect(s.rPorApp['z']!.isFinite, isTrue);
+  });
+
+  test('R_i nunca supera U.rMax aunque la CPU sea mínima', () {
+    final s = CalculadorSenales(nucleos: 4).calcular(_m(discos: [discoMap(latenciaMs: 50)], apps: [_app('z', cpuSeg: 1e-9, duros: 100)]));
+    expect(s.rPorApp['z'], U.rMax);
+  });
+
+  test('la ventana descarta lo anterior a 15 muestras', () {
+    final c = CalculadorSenales(nucleos: 1);
+    for (var i = 0; i < 5; i++) {
+      c.calcular(_m(cola: 100, cpu: 99));
+    }
+    late Senales s;
+    for (var i = 0; i < U.ventanaSenales; i++) {
+      s = c.calcular(_m(cola: 0, cpu: 10));
+    }
+    expect(s.colaPorCpu, 0);
+    expect(s.cpuP90, closeTo(10, 1e-9));
+    expect(s.saturacionCpu, isFalse);
+  });
+
+  test('totales en cero no dividen por cero', () {
+    final s = CalculadorSenales(nucleos: 4).calcular(_m(sinTotales: true));
+    expect(s.commitRatio, 0);
+    expect(s.availRatio, 0);
+  });
+
+  test('bus sata sin latencia usa 0,5 ms', () {
+    final s = CalculadorSenales(nucleos: 4).calcular(_m(hard: 100, discos: [discoMap(bus: 'sata')]));
+    expect(s.memStall, closeTo(0.05, 1e-9));
+  });
+
+  test('latenciaMs == 0 se trata como ausente', () {
+    final s = CalculadorSenales(nucleos: 4).calcular(_m(hard: 100, discos: [discoMap(bus: 'nvme', latenciaMs: 0)]));
+    expect(s.memStall, closeTo(0.01, 1e-9));
+  });
+
+  test('marcas de tiempo repetidas no rompen R_i ni compGrowth', () {
+    final c = CalculadorSenales(nucleos: 4);
+    c.calcular(_m(comprimida: 1000, discos: [discoMap(latenciaMs: 2)], apps: [_app('a', cpuSeg: 0.05, duros: 250)]));
+    final s = c.calcular(_m(mismaHora: true, comprimida: 2000, discos: [discoMap(latenciaMs: 2)], apps: [_app('a', cpuSeg: 0.05, duros: 250)]));
+    expect(s.rPorApp['a']!.isFinite, isTrue);
+    expect(s.compGrowth.isFinite, isTrue);
+  });
+
+  test('cola ausente en toda la ventana: colaPorCpu 0 y sin saturación', () {
+    final c = CalculadorSenales(nucleos: 4);
+    late Senales s;
+    for (var i = 0; i < 5; i++) {
+      s = c.calcular(_m(cpu: 99));
+    }
+    expect(s.colaPorCpu, 0);
+    expect(s.saturacionCpu, isFalse);
   });
 }

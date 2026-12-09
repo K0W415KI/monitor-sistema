@@ -22,6 +22,9 @@ abstract final class U {
   static const colaPorCpuSatura = 2.0;
   static const cpuP90Satura = 90.0;
 
+  /// Tope de R_i (espera de páginas / cómputo); evita valores infinitos o enormes.
+  static const rMax = 1000.0;
+
   /// Intervalo (s) cuando no se puede medir entre dos muestras.
   static const intervaloDefecto = 2.0;
 }
