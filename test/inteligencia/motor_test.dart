@@ -442,6 +442,7 @@ void main() {
       g.tick(potencia: w += 0.2);
     }
     final abrio = g.t;
+    expect(g.de('potencia:')!.medida, MedidaSerie.vatios, reason: 'el gráfico del incidente va en W');
     while (g.t.difference(abrio) < const Duration(minutes: 50)) {
       g.tick(potencia: w += 0.2);
       expect(g.de('potencia:'), isNotNull, reason: 'a ${g.t.difference(abrio)} con ${w.toStringAsFixed(1)} W');

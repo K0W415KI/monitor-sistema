@@ -61,7 +61,8 @@ class _Fuente {
   const _Fuente(this.id, this.tipo, this.nivel, this.desde, this.titulo, this.dato, this.rastro, {this.limite, this.prioridad = 0});
 }
 
-Incidente _copia(Incidente i, {Nivel? nivel, DateTime? desde, String? titulo, String? dato, String? unidad, List<double>? serie, double? limite}) =>
+Incidente _copia(Incidente i,
+        {Nivel? nivel, DateTime? desde, String? titulo, String? dato, String? unidad, List<double>? serie, double? limite, MedidaSerie? medida}) =>
     Incidente(
       id: i.id,
       tipo: i.tipo,
@@ -76,6 +77,7 @@ Incidente _copia(Incidente i, {Nivel? nivel, DateTime? desde, String? titulo, St
       unidad: unidad ?? i.unidad,
       serie: serie ?? i.serie,
       limite: serie != null ? limite : i.limite,
+      medida: serie != null ? medida : i.medida,
     );
 
 /// Proveedor de incidentes con inteligencia. Las reglas de piso siempre corren y ninguno de sus incidentes se pierde;
@@ -491,6 +493,9 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps, ConPisoDe
     };
   }
 
+  /// Medida del gráfico según la serie que lo dibuja (null: la del tipo, % o °C).
+  static MedidaSerie? _medidaRastro(String rastro) => rastro == 'potencia' ? MedidaSerie.vatios : null;
+
   /// Un incidente por id: nivel máximo, desde más temprano; título y dato de la fuente de más nivel y prioridad.
   List<Incidente> _juntar(List<_Fuente> fuentes) {
     _rastroDe.clear();
@@ -513,6 +518,7 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps, ConPisoDe
             dato: p.dato,
             serie: _rastros[p.rastro]!.lista,
             limite: p.limite,
+            medida: _medidaRastro(p.rastro),
           );
         }(),
     ];
@@ -566,6 +572,7 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps, ConPisoDe
       unidad: i.unidad,
       serie: i.serie,
       limite: i.limite,
+      medida: i.medida,
     );
   }
 
@@ -579,7 +586,8 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps, ConPisoDe
         dato: gana.dato,
         unidad: mo.unidad ?? p.unidad,
         serie: gana.serie,
-        limite: gana.limite);
+        limite: gana.limite,
+        medida: gana.medida);
   }
 
   /// Un incidente nuevo reabre el anterior del mismo id si se cerró hace menos de U.agrupar (mismo desde); mientras

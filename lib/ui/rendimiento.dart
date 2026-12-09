@@ -364,10 +364,12 @@ class _Detalle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.p;
-    final temp = inc.tipo == TipoIncidente.temperatura;
-    final recurso = switch (inc.tipo) {
-      TipoIncidente.cpu => Tx.cpu,
-      TipoIncidente.temperatura => Tx.temperatura,
+    final (lo, hi) = rangoSerie(inc);
+    final recurso = switch ((medidaDe(inc), inc.tipo)) {
+      (MedidaSerie.vatios, _) => Tx.potencia,
+      (MedidaSerie.megabytes, _) => Tx.memoria,
+      (_, TipoIncidente.cpu) => Tx.cpu,
+      (_, TipoIncidente.temperatura) => Tx.temperatura,
       _ => Tx.memoria,
     };
     final papelTabla = switch (inc.tipo) {
@@ -386,8 +388,8 @@ class _Detalle extends StatelessWidget {
                 datos: inc.serie,
                 total: inc.serie.length,
                 version: Object.hash(inc.serie.length, inc.serie.last),
-                lo: temp ? 30 : 0,
-                hi: 100,
+                lo: lo,
+                hi: hi,
                 linea: colorDeNivel(p, inc.nivel),
                 grilla: p.ln,
                 texto: p.t3,

@@ -1268,6 +1268,7 @@ List<Incidente> incidentesDe(List<Proyeccion> l, DateTime t, List<Muestra> recie
         confianza: p.confianza,
         involucrados: [Involucrado(nombre, 0, p.valor, Papel.causa)],
         serie: serie(mins, (m) => m.apps[clave]?.$2),
+        medida: MedidaSerie.megabytes,
       ));
     } else if (p.id == 'commit' && p.pideIncidente) {
       out.add(Incidente(

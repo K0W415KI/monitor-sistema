@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'formato_base.dart';
 import 'modelo.dart';
 
@@ -17,6 +19,9 @@ Seccion seccionDe(TipoIncidente t) => switch (t) {
       TipoIncidente.espacio || TipoIncidente.saludDisco => Seccion.disco,
     };
 
+
+/// En qué se mide la serie del gráfico de un incidente.
+enum MedidaSerie { porcentaje, grados, vatios, megabytes }
 
 class Involucrado {
   final String app;
@@ -54,6 +59,9 @@ class Incidente {
   final List<double> serie;
   final double? limite;
 
+  /// Medida de [serie] cuando no es la del tipo (% o, en temperatura, °C): potencia en W, fuga en MB.
+  final MedidaSerie? medida;
+
   const Incidente({
     required this.id,
     required this.tipo,
@@ -68,7 +76,23 @@ class Incidente {
     this.unidad,
     this.serie = const [],
     this.limite,
+    this.medida,
   });
+}
+
+/// Medida de la serie del incidente: la propia o la de su tipo.
+MedidaSerie medidaDe(Incidente i) => i.medida ?? (i.tipo == TipoIncidente.temperatura ? MedidaSerie.grados : MedidaSerie.porcentaje);
+
+/// Ejes del gráfico del incidente (lo, hi): % de 0 a 100, °C de 30 a 100, W de 0 al máximo × 1,25 (entre 20 y 400) y MB
+/// de 0 al máximo × 1,25 (al menos 64 MB).
+(double, double) rangoSerie(Incidente i) {
+  double maximo() => i.serie.where((x) => x.isFinite).fold(0.0, math.max);
+  return switch (medidaDe(i)) {
+    MedidaSerie.porcentaje => (0.0, 100.0),
+    MedidaSerie.grados => (30.0, 100.0),
+    MedidaSerie.vatios => (0.0, (maximo() * 1.25).clamp(20.0, 400.0)),
+    MedidaSerie.megabytes => (0.0, math.max(64.0, maximo() * 1.25)),
+  };
 }
 
 class Proyeccion {

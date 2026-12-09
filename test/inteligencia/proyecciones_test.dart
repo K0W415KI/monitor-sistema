@@ -306,6 +306,11 @@ void main() {
     expect(f.valor, '+40 MB/h');
     expect(f.nivel, Nivel.advertencia);
     expect(l.where((p) => p.id == 'fuga:code'), isEmpty);
+    // El incidente de una fuga lleva la serie en MB.
+    const pf = Proyeccion(id: 'fuga:teams', titulo: 'Posible fuga', valor: '+40 MB/h', nivel: Nivel.advertencia, p10Dias: 1);
+    final inc = incidentesDe(const [pf], _fin, recientes).single;
+    expect(inc.medida, MedidaSerie.megabytes);
+    expect(inc.serie.last, closeTo(540, 2));
   });
 
   List<Muestra> unaApp(List<double> mb, {int desde = 0}) => [

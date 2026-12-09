@@ -112,6 +112,38 @@ void main() {
     expect(g.datos.length, 1800);
   });
 
+  testWidgets('incidente de potencia: gráfico en W (hasta máx × 1,25) con el título de potencia', (t) async {
+    final inc = Incidente(
+        id: 'cpu:',
+        tipo: TipoIncidente.cpu,
+        nivel: Nivel.advertencia,
+        desde: DateTime(2026, 12, 8, 8, 22),
+        titulo: Tx.potenciaAlta,
+        dato: '40 W',
+        serie: const [10, 20, 40],
+        medida: MedidaSerie.vatios);
+    await _montar(t, _estado(_Fijo([inc])));
+    final g = t.widget<Grafico>(find.byType(Grafico));
+    expect(g.lo, 0);
+    expect(g.hi, 50);
+    expect(find.text('${Tx.potencia}$sepPunto${Tx.ultimaHora}'.toUpperCase()), findsOneWidget);
+  });
+
+  testWidgets('incidente de fuga: gráfico en MB con tope adaptativo', (t) async {
+    final inc = Incidente(
+        id: 'fuga:app',
+        tipo: TipoIncidente.fuga,
+        nivel: Nivel.advertencia,
+        desde: DateTime(2026, 12, 8, 8, 22),
+        titulo: 'Fuga',
+        dato: '',
+        serie: const [800, 1000, 1200],
+        medida: MedidaSerie.megabytes);
+    await _montar(t, _estado(_Fijo([inc])));
+    final g = t.widget<Grafico>(find.byType(Grafico));
+    expect(g.hi, 1500);
+  });
+
   testWidgets('el papel causa va en advertencia y el resto neutro', (t) async {
     await _montar(t, _estado(ProveedorSimulado()));
     expect(t.widget<Pildora>(find.widgetWithText(Pildora, Tx.causa)).nivel, Nivel.advertencia);

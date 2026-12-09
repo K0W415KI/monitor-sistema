@@ -259,6 +259,31 @@ void main() {
     expect(g().datos2, isNull);
   });
 
+  testWidgets('incidente de potencia: el gráfico de 15 minutos resalta la potencia en W', (t) async {
+    final prov = _Mut();
+    final e = EstadoApp(proveedor: prov);
+    for (var i = 0; i < 5; i++) {
+      e.recibir(muestra(potencia: 10.0 + 5 * i));
+    }
+    prov.lista = [
+      Incidente(
+          id: 'cpu:',
+          tipo: TipoIncidente.cpu,
+          nivel: Nivel.advertencia,
+          desde: DateTime(2026, 12, 8),
+          titulo: Tx.potenciaAlta,
+          dato: '',
+          medida: MedidaSerie.vatios)
+    ];
+    e.recibir(muestra(potencia: 40));
+    await _montar(t, e);
+    final g = t.widget<Grafico>(find.byType(Grafico).last);
+    expect(listEquals(g.datos, e.historial.pot.ventana(450).$1), isTrue);
+    expect(g.linea, Paleta.oscura.warn);
+    expect(g.datos2, isNull);
+    expect(g.hi, 50);
+  });
+
   testWidgets('con varios incidentes la franja muestra el de mayor nivel', (t) async {
     final prov = _Mut()..lista = [incidente(TipoIncidente.cpu, Nivel.advertencia), incidente(TipoIncidente.memoria, Nivel.critico), incidente(TipoIncidente.espacio, Nivel.info)];
     final e = EstadoApp(proveedor: prov)..recibir(muestra());

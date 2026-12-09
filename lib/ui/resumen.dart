@@ -270,13 +270,18 @@ class _Ultimos15 extends StatelessWidget {
     final h = estado.historial;
     // Serie del recurso del incidente en warn; la otra, en chart. Sin incidente, CPU y memoria.
     // Los incidentes de disco (espacio, saludDisco) no tienen serie propia: muestran el gráfico por defecto, CPU y memoria.
+    // Un incidente de potencia resalta la potencia, en W (máximo de la ventana × 1,25, entre 20 y 400).
+    final vatios = inc?.medida == MedidaSerie.vatios && !h.pot.vacia;
     final (String id, Serie principal, Color c1, Serie? segunda, Color? c2, double lo) = switch (inc?.tipo) {
+      _ when vatios => ('pot', h.pot, p.warn, null, null, 0.0),
       TipoIncidente.memoria || TipoIncidente.fuga => ('ram', h.ram, p.warn, h.cpu, p.chart, 0.0),
       TipoIncidente.cpu => ('cpu', h.cpu, p.warn, h.ram, p.chart, 0.0),
       TipoIncidente.temperatura when !h.temp.vacia => ('temp', h.temp, p.warn, null, null, 30.0),
       _ => ('defecto', h.ram, p.chart, h.cpu, p.t3, 0.0),
     };
     final v1 = principal.ventana(_n), v2 = segunda?.ventana(_n);
+    final maxPot = vatios ? h.pot.maximo(_n) : double.nan;
+    final hi = vatios ? (maxPot.isNaN ? 20.0 : (maxPot * 1.25).clamp(20.0, 400.0)) : 100.0;
     return Tarjeta(
       etiqueta: Tx.ultimos15,
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
@@ -290,7 +295,7 @@ class _Ultimos15 extends StatelessWidget {
                 total: v1.$2,
                 version: principal.version,
                 lo: lo,
-                hi: 100,
+                hi: hi,
                 linea: c1,
                 datos2: v2?.$1,
                 linea2: c2,
