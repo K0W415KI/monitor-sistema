@@ -490,8 +490,9 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps, ConPisoDe
           prioridad: 1),
       'memStall' =>
         _Fuente('memoria:', TipoIncidente.memoria, Nivel.advertencia, desde, Tx.esperasMemoria, conHabitual(pct, Tx.esperandoPaginas), 'memStall'),
-      'potencia' => _Fuente('potencia:', TipoIncidente.cpu, Nivel.advertencia, desde, Tx.potenciaAlta, conHabitual(vatios, (v) => v), 'potencia',
-          prioridad: 1),
+      // Un pico que sube CPU y potencia es un solo incidente: la potencia se junta con la CPU (gana el texto de la CPU
+      // si están las dos; «Potencia alta» si sólo está la potencia).
+      'potencia' => _Fuente('cpu:', TipoIncidente.cpu, Nivel.advertencia, desde, Tx.potenciaAlta, conHabitual(vatios, (v) => v), 'potencia'),
       _ => _Fuente('temperatura:', TipoIncidente.temperatura, Nivel.advertencia, desde, Tx.temperaturaAlta, conHabitual(grados, (v) => v), 'temp',
           prioridad: 1),
     };

@@ -147,6 +147,21 @@ void main() {
     }
   });
 
+  test('un escalón que sube CPU y potencia a la vez es un solo incidente, con el texto de la CPU', () async {
+    final g = _Guion(await _aprendido());
+    for (var i = 0; i < 30; i++) {
+      g.tick();
+    }
+    final vistos = <String>{};
+    for (var i = 0; i < 150; i++) {
+      vistos.addAll(g.tick(cpu: 70, potencia: 40).map((x) => x.id));
+    }
+    expect(vistos, {'cpu:'});
+    final i = g.de('cpu:')!;
+    expect(i.titulo, Tx.cpuAlta);
+    expect(i.medida, isNull);
+  });
+
   test('pico de 10 s al 95 % no abre nada', () async {
     final g = _Guion(await _aprendido());
     for (var i = 0; i < 30; i++) {
@@ -466,15 +481,16 @@ void main() {
     // base adoptando, cualquier rampa termina cerrando (la EWMA la sigue con un retraso y su σ crece con ese retraso,
     // z → 1); acá se verifica que sigue abierta bastante después de descongelar.
     var w = 10.0;
-    while (g.de('potencia:') == null) {
+    while (g.de('cpu:') == null) {
       expect(w, lessThan(200), reason: 'la rampa no abrió');
       g.tick(potencia: w += 0.2);
     }
     final abrio = g.t;
-    expect(g.de('potencia:')!.medida, MedidaSerie.vatios, reason: 'el gráfico del incidente va en W');
+    expect(g.de('cpu:')!.medida, MedidaSerie.vatios, reason: 'el gráfico del incidente va en W');
+    expect(g.de('cpu:')!.titulo, Tx.potenciaAlta, reason: 'sólo la potencia: «Potencia alta»');
     while (g.t.difference(abrio) < const Duration(minutes: 50)) {
       g.tick(potencia: w += 0.2);
-      expect(g.de('potencia:'), isNotNull, reason: 'a ${g.t.difference(abrio)} con ${w.toStringAsFixed(1)} W');
+      expect(g.de('cpu:'), isNotNull, reason: 'a ${g.t.difference(abrio)} con ${w.toStringAsFixed(1)} W');
     }
     expect(g.motor.lineasBase.congelada('potencia'), isFalse);
   });
