@@ -25,6 +25,7 @@ class ControlPrivacidad extends ChangeNotifier {
     Future<void> Function(String ruta)? abrirCarpeta,
     Future<void> Function(String ruta)? mostrarArchivo,
     this.duracionMensaje = const Duration(seconds: 6),
+    this.esperaBorrado = esperaBorradoPorOmision,
   })  : _destino = destino ?? _descargas,
         _exportar = exportar ?? ((d, o) => exportarCsv(d, o)),
         _abrirCarpeta = abrirCarpeta ?? _abrirCarpetaReal,
@@ -37,6 +38,11 @@ class ControlPrivacidad extends ChangeNotifier {
   /// Cuánto se muestra el resultado de una acción antes de volver a la nota de privacidad.
   final Duration duracionMensaje;
   Timer? _vence;
+
+  /// Tiempo límite de «Borrando…»: si el lector no contesta, se avisa el fallo (B-m6).
+  final Duration esperaBorrado;
+  static const esperaBorradoPorOmision = Duration(seconds: 10);
+  Timer? _limiteBorrado;
   final Future<Directory> Function() _destino;
   final Future<File> Function(Directory, Directory) _exportar;
   final Future<void> Function(String) _abrirCarpeta, _mostrarArchivo;
@@ -69,6 +75,7 @@ class ControlPrivacidad extends ChangeNotifier {
   @override
   void dispose() {
     _vence?.cancel();
+    _limiteBorrado?.cancel();
     super.dispose();
   }
 
@@ -103,12 +110,20 @@ class ControlPrivacidad extends ChangeNotifier {
     _mensaje = Tx.borrando;
     _error = false;
     _enviar('borrarHistorial');
+    _limiteBorrado?.cancel();
+    _limiteBorrado = Timer(esperaBorrado, () {
+      if (!_borrando) return;
+      _borrando = false;
+      _resultado(Tx.borrarFallo, fallo: true);
+      notifyListeners();
+    });
     notifyListeners();
   }
 
   /// Mensajes del lector; devuelve true si era de este control.
   bool recibirEvento(Map<String, Object?> m) {
     if (m['evento'] != 'historialBorrado') return false;
+    _limiteBorrado?.cancel();
     _borrando = false;
     final ok = m['ok'] != false;
     if (ok) alBorrar?.call();

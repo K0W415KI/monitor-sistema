@@ -53,7 +53,40 @@ class _GpuRota extends LectorGpu {
   List<GpuLeida> leer({bool completo = true}) => throw StateError('D3DKMT roto');
 }
 
+/// Lector de mentira para iniciarLector: avisa que arrancó, contesta «pong» y termina con «morir».
+void _lectorFalso((SendPort, String?) args) {
+  final (salida, _) = args;
+  final comandos = ReceivePort();
+  salida.send(comandos.sendPort);
+  salida.send('hola');
+  comandos.listen((m) {
+    if (m == 'fallar') throw StateError('error que se escapó');
+    if (m == 'morir') Isolate.exit();
+    if (m == 'ping') salida.send('pong');
+  });
+}
+
 void main() {
+  test('iniciarLector: un error que se escapa no mata al lector; si el isolate termina, se vuelve a lanzar', () async {
+    final (_, control, avisos) = await iniciarLector(principal: _lectorFalso, relanzarTras: const Duration(milliseconds: 10));
+    final vistos = <String>[];
+    final sub = avisos.listen(vistos.add);
+    addTearDown(sub.cancel);
+    Future<void> esperar() => Future<void>.delayed(const Duration(milliseconds: 300));
+    control.send('fallar');
+    control.send('ping');
+    await esperar();
+    int cuantos(String x) => vistos.where((v) => v == x).length;
+    expect(cuantos('pong'), 1, reason: 'errorsAreFatal: false');
+    final holas = cuantos('hola');
+    control.send('morir');
+    await esperar();
+    control.send('ping');
+    await esperar();
+    expect(cuantos('hola'), holas + 1, reason: 'relanzado');
+    expect(cuantos('pong'), 2, reason: 'con el mismo control');
+  });
+
   group('volcarHistorial', () {
     test('manda «salir» y vuelve en cuanto el lector avisa', () async {
       final control = ReceivePort();

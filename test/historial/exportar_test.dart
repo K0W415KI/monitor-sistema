@@ -150,6 +150,22 @@ void main() {
     expect(f.readAsLinesSync(), [encabezadoCsv]);
   });
 
+  test('borrarHistorial: un archivo ocupado se reintenta dos veces; si sigue ocupado, falla', () async {
+    File('${dir.path}/motor.json').writeAsStringSync('x');
+    var intentos = 0;
+    Future<void> ocupadoDos(FileSystemEntity e) async {
+      if (++intentos <= 2) throw FileSystemException('ocupado', e.path);
+      await e.delete(recursive: true);
+    }
+
+    await borrarHistorial(dir, borrar: ocupadoDos);
+    expect(intentos, 3);
+    expect(File('${dir.path}/motor.json').existsSync(), isFalse);
+    File('${dir.path}/motor.json').writeAsStringSync('x');
+    intentos = 0;
+    await expectLater(borrarHistorial(dir, borrar: (e) async => throw FileSystemException('ocupado', e.path)), throwsA(isA<FileSystemException>()));
+  });
+
   test('borrarHistorial: sin .seg ni .bin; deja lo que no es del historial', () async {
     _grabar(dir, horas: 1);
     for (final n in ['lineas-base.bin', 'lineas-base.bin.tmp', 'motor.json', 'evaluacion.json']) {
@@ -306,6 +322,18 @@ void main() {
       c.recibirEvento({'evento': 'historialBorrado', 'ok': false});
       expect(reinicios, 1, reason: 'si no se pudo borrar, el motor conserva lo aprendido');
       expect(c.error, isTrue);
+    });
+
+    test('borrar: si el lector no contesta en el tiempo límite, deja «Borrando…» y avisa el fallo', () async {
+      final c = ControlPrivacidad(datos: dir, enviar: (_) {}, esperaBorrado: const Duration(milliseconds: 50));
+      addTearDown(c.dispose);
+      c.borrar();
+      expect(c.mensaje, Tx.borrando);
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      expect(c.ocupado, isFalse);
+      expect(c.mensaje, Tx.borrarFallo);
+      expect(c.error, isTrue);
+      expect(ControlPrivacidad.esperaBorradoPorOmision, const Duration(seconds: 10));
     });
   });
 }

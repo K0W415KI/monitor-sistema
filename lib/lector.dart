@@ -418,24 +418,52 @@ class Lector {
 /// arranque) responde `{'evento': 'pawnioDisponible', …}` ([ServicioPawnio]); `'borrarHistorial'` (cierra el escritor, borra el historial y responde `{'evento': 'historialBorrado', 'ok': bool}`); `'salir'` (vuelca y cierra el historial y
 /// contesta [historialCerrado] por el tercer stream); otro String con ':' = URI a abrir. Con [datos], cada muestra se
 /// guarda en el historial persistente de esa carpeta.
-Future<(Stream<Map<String, Object?>>, SendPort, Stream<String>)> iniciarLector({Directory? datos}) async {
+///
+/// Si el isolate del lector termina (un error fatal que se escapó), se vuelve a lanzar a los [relanzarTras]: el
+/// [SendPort] devuelto sigue sirviendo (reenvía al lector vigente; lo que llega mientras no hay uno se guarda).
+/// [principal] sólo se reemplaza en pruebas (función de nivel superior).
+Future<(Stream<Map<String, Object?>>, SendPort, Stream<String>)> iniciarLector(
+    {Directory? datos, void Function((SendPort, String?))? principal, Duration relanzarTras = const Duration(seconds: 2)}) async {
   final entrada = ReceivePort();
   // Un error que escape del isolate (no debería: cada fuente y cada tick lo atrapan) se anota en vez de perderse.
   final errores = ReceivePort()..listen((e) => dev.log('error en el isolate del lector: $e', name: 'lector'));
-  await Isolate.spawn(_principal, (entrada.sendPort, datos?.path), debugName: 'lector', onError: errores.sendPort);
+  final fin = ReceivePort();
+  final entrar = principal ?? _principal;
+  Future<void> lanzar() => Isolate.spawn(entrar, (entrada.sendPort, datos?.path),
+      debugName: 'lector', onError: errores.sendPort, onExit: fin.sendPort, errorsAreFatal: false);
   final c = StreamController<Map<String, Object?>>();
   final avisos = StreamController<String>.broadcast();
-  final control = Completer<SendPort>();
+  final primero = Completer<void>();
+  // Control estable para la interfaz: reenvía al lector vigente.
+  final control = ReceivePort();
+  SendPort? destino;
+  final enEspera = <Object?>[];
+  control.listen((m) {
+    final d = destino;
+    d == null ? enEspera.add(m) : d.send(m);
+  });
+  fin.listen((_) {
+    destino = null;
+    dev.log('el isolate del lector terminó: se vuelve a lanzar', name: 'lector');
+    Timer(relanzarTras, () => lanzar().catchError((Object e) => dev.log('no se pudo relanzar el lector: $e', name: 'lector')));
+  });
   entrada.listen((m) {
     if (m is SendPort) {
-      control.complete(m);
+      destino = m;
+      for (final x in enEspera) {
+        m.send(x);
+      }
+      enEspera.clear();
+      if (!primero.isCompleted) primero.complete();
     } else if (m is Map<String, Object?>) {
       c.add(m);
     } else if (m is String) {
       avisos.add(m);
     }
   });
-  return (c.stream, await control.future, avisos.stream);
+  await lanzar();
+  await primero.future;
+  return (c.stream, control.sendPort, avisos.stream);
 }
 
 /// Aviso del lector: el historial quedó volcado y cerrado.
@@ -580,7 +608,8 @@ void _principal((SendPort, String?) args) {
       // El borrado es asíncrono: los ticks siguen y se descartan hasta que termina.
       (historial?.borrar() ?? Future.value(true)).then((ok) => salida.send({'evento': 'historialBorrado', 'ok': ok}));
     } else if (m is String && m.contains(':')) {
-      abrir(m, mostrar: 1);
+      // ShellExecute puede tardar segundos: fuera del isolate del lector, que no pierde ticks.
+      Isolate.run(() => abrir(m, mostrar: 1)).catchError((Object e) => dev.log('no se pudo abrir $m: $e', name: 'lector'));
     }
   });
 }

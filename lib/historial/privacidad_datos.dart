@@ -156,28 +156,43 @@ File _exportar(String datos, String destino, DateTime ahora, void Function(Strin
 /// Borra `crudo/`, `minuto/`, `hora/`, las líneas base, el estado del motor y la evaluación. Quien llama se encarga de que
 /// nadie tenga abierto lo que se borra (el lector cierra su escritor antes). Sigue con el resto si algo falla y lanza al
 /// final con lo que no pudo borrar.
-Future<void> borrarHistorial(Directory datos) async {
+///
+/// Un archivo ocupado (el antivirus o el indexador lo tienen abierto un instante) se reintenta dos veces, con
+/// [reintentoBorrado] de por medio. [borrar] sólo se reemplaza en pruebas.
+Future<void> borrarHistorial(Directory datos, {Future<void> Function(FileSystemEntity e)? borrar}) async {
   final sep = Platform.pathSeparator;
   final fallos = <String>[];
-  Future<void> intentar(Future<void> Function() f, String que) async {
-    try {
-      await f();
-    } on PathNotFoundException {
-      // ya no estaba
-    } on FileSystemException catch (e) {
-      fallos.add('$que: ${e.osError?.message ?? e.message}');
+  final quitar = borrar ?? (FileSystemEntity e) => e.delete(recursive: true);
+  Future<void> intentar(FileSystemEntity e, String que) async {
+    for (var vez = 0;; vez++) {
+      try {
+        await quitar(e);
+        return;
+      } on PathNotFoundException {
+        return; // ya no estaba
+      } on FileSystemException catch (x) {
+        if (vez < 2) {
+          await Future<void>.delayed(reintentoBorrado);
+          continue;
+        }
+        fallos.add('$que: ${x.osError?.message ?? x.message}');
+        return;
+      }
     }
   }
 
   for (final d in const ['crudo', 'minuto', 'hora']) {
     final dir = Directory('${datos.path}$sep$d');
-    if (await dir.exists()) await intentar(() async => await dir.delete(recursive: true), d);
+    if (await dir.exists()) await intentar(dir, d);
   }
   for (final n in const [archivoLineasBase, archivoEstadoMotor, archivoEvaluacion]) {
     for (final sufijo in const ['', '.tmp']) {
       final f = File('${datos.path}$sep$n$sufijo');
-      if (await f.exists()) await intentar(() async => await f.delete(), n);
+      if (await f.exists()) await intentar(f, n);
     }
   }
   if (fallos.isNotEmpty) throw FileSystemException('No se pudo borrar todo el historial: ${fallos.join('; ')}', datos.path);
 }
+
+/// Espera entre los reintentos de [borrarHistorial] ante un archivo ocupado.
+const reintentoBorrado = Duration(milliseconds: 200);
