@@ -11,15 +11,17 @@ import '../modelo.dart';
 import '../paleta.dart';
 import '../textos.dart';
 import 'comunes.dart';
+import 'caracteristicas.dart';
 import 'equipo.dart';
 import 'marco.dart';
 
-enum VistaRendimiento { incidentes, procesos, equipo }
+enum VistaRendimiento { incidentes, procesos, equipo, caracteristicas }
 
 class Rendimiento extends StatefulWidget {
-  const Rendimiento({super.key, required this.estado, required this.anim});
+  const Rendimiento({super.key, required this.estado, required this.anim, this.datosEquipo = const DatosEquipo()});
 
   final EstadoApp estado;
+  final DatosEquipo datosEquipo;
 
   /// Animación de deslizamiento (Cuadros) que posee la app.
   final ValueListenable<double> anim;
@@ -97,6 +99,7 @@ class _RendimientoEstado extends State<Rendimiento> {
                     (VistaRendimiento.incidentes, Tx.incidentesN(propios.length)),
                     (VistaRendimiento.procesos, Tx.procesos),
                     (VistaRendimiento.equipo, Tx.equipo),
+                    (VistaRendimiento.caracteristicas, Tx.caracteristicas),
                   ],
                   valor: _vista,
                   onCambio: (v) => setState(() => _vista = v),
@@ -114,6 +117,7 @@ class _RendimientoEstado extends State<Rendimiento> {
                     ),
                   VistaRendimiento.procesos => m == null ? const SizedBox.shrink() : _Procesos(m: m, aumento: e.enAumento),
                   VistaRendimiento.equipo => m == null ? const SizedBox.shrink() : Equipo(m: m, compacto: ModoMarco.de(context) == ModoMarco.compacto, abiertos: e.incidentes),
+                  VistaRendimiento.caracteristicas => m == null ? const SizedBox.shrink() : Caracteristicas(m: m, datos: widget.datosEquipo),
                 },
               ),
             ],

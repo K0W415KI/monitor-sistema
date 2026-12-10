@@ -46,6 +46,9 @@ causando y proyecta cuándo se va a llenar un disco o agotar la memoria.
   más), con «en aumento» cuando crecen sobre su propio normal.
 - **Historial**: 1 h, 24 h, 7 días y 30 días.
 
+En **Rendimiento → Características** están los datos fijos del equipo: tipo, velocidad, ranuras y módulos de memoria, placa
+base, BIOS y procesador. Salen del firmware (SMBIOS), sin administrador; los números de serie no se leen.
+
 Otras lecturas no se muestran como cifra pero alimentan la presión térmica y la detección: límite de rendimiento,
 cola del procesador, fallos de página y memoria comprimida (contadores de rendimiento de Windows).
 

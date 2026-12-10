@@ -2,6 +2,14 @@
 
 Cada entrada: fecha, decisión, motivo. Las más nuevas arriba.
 
+## 2026-12-10 — Versión 2.0.3
+
+1. **Vista «Características» en Rendimiento, y tipo y velocidad de la memoria en el encabezado.** Los datos salen de la
+   tabla SMBIOS (`GetSystemFirmwareTable`), que se lee una vez al abrir. No hace falta administrador ni WMI.
+   *Motivo:* la app sólo mostraba el total de memoria. Los números de serie y el UUID que trae la tabla no se leen.
+2. **La velocidad se muestra en MT/s**, como el Administrador de tareas. Con módulos distintos vale la del más lento. Si el
+   firmware informa un código de fabricante que no se conoce, no se muestra.
+
 ## 2026-12-10 — Versión 2.0.2
 
 1. **Las versiones se buscan en la descarga pública del último release** (`releases/latest/download`), no en la API de

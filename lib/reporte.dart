@@ -17,6 +17,7 @@ class DatosReporte {
     required this.equipo,
     required this.ahora,
     required this.inicio,
+    this.memoria,
     this.rssMB,
     this.escala,
     this.aprendiendo,
@@ -28,6 +29,9 @@ class DatosReporte {
   final String version, windows, equipo;
   final DateTime ahora, inicio;
   final int? rssMB;
+
+  /// Módulos de memoria instalados.
+  final String? memoria;
   final double? escala;
   final (int, int)? aprendiendo;
 
@@ -51,6 +55,7 @@ String textoReporte(DatosReporte d, {required bool nombres}) {
   fila('Versión', d.version);
   fila('Windows', d.windows);
   fila('Equipo', d.equipo);
+  fila('Módulos de memoria', d.memoria);
   fila('App abierta desde', d.inicio.toIso8601String());
   fila('Memoria de la app', d.rssMB == null ? null : '${d.rssMB} MB');
   fila('Escala de pantalla', d.escala == null ? null : '${(d.escala! * 100).round()} %');
