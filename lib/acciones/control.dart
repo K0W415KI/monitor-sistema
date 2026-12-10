@@ -183,12 +183,24 @@ class ControlAcciones extends ChangeNotifier {
     _avisar();
   }
 
-  bool ignorado(Incidente i) => _ignorados.any((g) {
-        if (!_dentroDe(U.ignorarDurante, g.cuando) || g.tipo != i.tipo) return false;
-        if (g.clave == null || g.clave == i.objetivo?.clave) return true;
-        // El mismo incidente puede quedarse un rato sin causa clara: eso no es otra causa.
-        return i.objetivo == null && g.id == i.id && g.desde == i.desde;
-      });
+  bool ignorado(Incidente i) => _ignorados.any((g) => _calla(g, i));
+
+  /// Hasta cuándo está ignorado; null si no lo está.
+  DateTime? ignoradoHasta(Incidente i) {
+    DateTime? hasta;
+    for (final g in _ignorados.where((g) => _calla(g, i))) {
+      final vence = g.cuando.add(U.ignorarDurante);
+      if (hasta == null || vence.isAfter(hasta)) hasta = vence;
+    }
+    return hasta;
+  }
+
+  bool _calla(_Ignorado g, Incidente i) {
+    if (!_dentroDe(U.ignorarDurante, g.cuando) || g.tipo != i.tipo) return false;
+    if (g.clave == null || g.clave == i.objetivo?.clave) return true;
+    // El mismo incidente puede quedarse un rato sin causa clara: eso no es otra causa.
+    return i.objetivo == null && g.id == i.id && g.desde == i.desde;
+  }
 
   /// false también si el reloj del equipo se atrasó: mejor repetir algo que esperar de más.
   bool _dentroDe(Duration d, DateTime desde) {

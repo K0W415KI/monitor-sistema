@@ -43,6 +43,9 @@ class EstadoApp extends ChangeNotifier {
   /// Último estado real del proveedor, aunque la ventana esté en pausa (bandeja y notificaciones).
   List<Incidente> get incidentesVivos => _ultimosIncidentes;
 
+  /// Cuántos procesos tiene ahora ese programa, aunque la ventana esté en pausa; null si no está en la última lectura.
+  int? procesosDe(String clave) => _ultimaMuestra?.apps.where((a) => a.clave == clave).firstOrNull?.procesos;
+
   /// Mayor nivel entre [incidentesVivos]; null si no hay ninguno.
   Nivel? get nivelVivo => _ultimosIncidentes.isEmpty ? null : _ultimosIncidentes.map((i) => i.nivel).reduce((a, b) => a.index >= b.index ? a : b);
 

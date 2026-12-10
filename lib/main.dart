@@ -8,6 +8,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'acciones/control.dart';
+import 'acciones/pedidos.dart';
 import 'actualizador.dart';
 import 'avisos.dart';
 import 'diagnostico.dart';
@@ -289,6 +290,10 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
     );
   }
 
+  /// Los pedidos de la ventana viven lo que la app: cambiar de sección no pierde uno sin contestar.
+  late final PedidosAcciones? _pedidos =
+      widget.acciones == null ? null : PedidosAcciones(widget.acciones!, procesosDe: widget.estado.procesosDe);
+
   late final _bandeja = SincroBandeja(_ventana);
   late final Avisos _avisos;
   Timer? _salirDiag;
@@ -472,6 +477,7 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
     }
     _desliz.dispose();
     _pawnio.dispose();
+    _pedidos?.dispose();
     widget.privacidad?.dispose();
     _reporte?.dispose();
     _tema.dispose();
@@ -487,7 +493,7 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
 
   Map<Seccion, WidgetBuilder> get _secciones => {
         Seccion.resumen: (_) => Resumen(estado: _estado, anim: _anim),
-        Seccion.rendimiento: (_) => Rendimiento(estado: _estado, anim: _anim, datosEquipo: widget.datosEquipo),
+        Seccion.rendimiento: (_) => Rendimiento(estado: _estado, anim: _anim, datosEquipo: widget.datosEquipo, acciones: _pedidos),
         Seccion.disco: (_) => DiscoPantalla(estado: _estado, onAbrirUri: (u) => widget.control.send(u)),
         Seccion.historial: (_) => HistorialPantalla(estado: _estado),
         Seccion.ajustes: (_) => AjustesPantalla(tema: _tema, controlAct: widget.controlAct, act: _act, pawnio: _pawnio, privacidad: widget.privacidad, reporte: _reporte),

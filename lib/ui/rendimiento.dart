@@ -1,7 +1,12 @@
 // Sección Rendimiento (spec §7.2): Incidentes, Procesos y Equipo.
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../acciones/control.dart' show EnCurso;
+import '../acciones/modelo.dart' show TipoAccion;
+import '../acciones/pedidos.dart';
 import '../estado.dart';
 import '../formato.dart';
 import '../graficos.dart';
@@ -10,6 +15,7 @@ import '../inteligencia/cargas_conocidas.dart';
 import '../modelo.dart';
 import '../paleta.dart';
 import '../textos.dart';
+import 'acciones.dart';
 import 'comunes.dart';
 import 'caracteristicas.dart';
 import 'equipo.dart';
@@ -18,10 +24,13 @@ import 'marco.dart';
 enum VistaRendimiento { incidentes, procesos, equipo, caracteristicas }
 
 class Rendimiento extends StatefulWidget {
-  const Rendimiento({super.key, required this.estado, required this.anim, this.datosEquipo = const DatosEquipo()});
+  const Rendimiento({super.key, required this.estado, required this.anim, this.datosEquipo = const DatosEquipo(), this.acciones});
 
   final EstadoApp estado;
   final DatosEquipo datosEquipo;
+
+  /// Acciones sobre programas; null: la pantalla sólo muestra.
+  final PedidosAcciones? acciones;
 
   /// Animación de deslizamiento (Cuadros) que posee la app.
   final ValueListenable<double> anim;
@@ -84,10 +93,12 @@ class _RendimientoEstado extends State<Rendimiento> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: widget.estado,
+        listenable: Listenable.merge([widget.estado, widget.acciones]),
         builder: (context, _) {
           final e = widget.estado;
           final propios = _propios;
+          final acciones = widget.acciones;
+          final elegido = propios.isEmpty ? null : propios.firstWhere((i) => i.id == _idSel, orElse: () => propios.first);
           final m = e.muestra;
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -106,16 +117,27 @@ class _RendimientoEstado extends State<Rendimiento> {
                 ),
               ),
               const SizedBox(height: 10),
+              if (acciones != null)
+                LineaEnCurso(
+                  pedidos: acciones,
+                  enTarjeta: _vista == VistaRendimiento.incidentes ? elegido?.objetivo?.clave : null,
+                  abajo: ModoMarco.de(context) == ModoMarco.compacto ? 8 : 10,
+                ),
               Expanded(
                 child: switch (_vista) {
                   VistaRendimiento.incidentes => _Incidentes(
                       estado: e,
                       lista: propios,
-                      idSel: _idSel,
+                      elegido: elegido,
+                      acciones: acciones,
                       anim: widget.anim,
                       alElegir: (id) => setState(() => _idSel = id),
                     ),
-                  VistaRendimiento.procesos => m == null ? const SizedBox.shrink() : _Procesos(m: m, aumento: e.enAumento),
+                  VistaRendimiento.procesos => m == null ? const SizedBox.shrink() : _Procesos(
+                          m: m,
+                          aumento: e.enAumento,
+                          enCurso: {for (final x in acciones?.control.enCurso ?? const <EnCurso>[]) x.clave: x.tipo},
+                        ),
                   VistaRendimiento.equipo => m == null ? const SizedBox.shrink() : Equipo(m: m, compacto: ModoMarco.de(context) == ModoMarco.compacto, abiertos: e.incidentes),
                   VistaRendimiento.caracteristicas => m == null ? const SizedBox.shrink() : Caracteristicas(m: m, datos: widget.datosEquipo),
                 },
@@ -129,21 +151,22 @@ class _RendimientoEstado extends State<Rendimiento> {
 // ---------- Incidentes ----------
 
 class _Incidentes extends StatelessWidget {
-  const _Incidentes({required this.estado, required this.lista, required this.idSel, required this.anim, required this.alElegir});
+  const _Incidentes({required this.estado, required this.lista, required this.elegido, required this.acciones, required this.anim, required this.alElegir});
 
   final EstadoApp estado;
   final List<Incidente> lista;
-  final String? idSel;
+  final Incidente? elegido;
+  final PedidosAcciones? acciones;
   final ValueListenable<double> anim;
   final ValueChanged<String> alElegir;
 
   @override
   Widget build(BuildContext context) {
     final p = context.p;
-    if (lista.isEmpty) {
+    final inc = elegido;
+    if (inc == null) {
       return Center(child: Text(Tx.sinIncidentes, style: TextStyle(fontSize: 12, color: p.t2)));
     }
-    final inc = lista.firstWhere((i) => i.id == idSel, orElse: () => lista.first);
     final ahora = estado.reloj();
     final desde = Tx.desde(horaCorta(inc.desde), duracion(ahora.difference(inc.desde).isNegative ? Duration.zero : ahora.difference(inc.desde)));
     return Column(
@@ -159,20 +182,68 @@ class _Incidentes extends StatelessWidget {
           children: [
             Pildora(textoNivel(inc.nivel), nivel: inc.nivel),
             const SizedBox(width: 10),
-            Flexible(child: Text(inc.titulo, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: p.tx))),
+            Expanded(
+              child: Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+                Flexible(child: Text(inc.titulo, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: p.tx))),
+                const SizedBox(width: 10),
+                Text(desde, maxLines: 1, style: TextStyle(fontSize: 12, color: p.t2, fontFeatures: tabulares)),
+              ]),
+            ),
             const SizedBox(width: 10),
-            Text(desde, maxLines: 1, style: TextStyle(fontSize: 12, color: p.t2, fontFeatures: tabulares)),
-            const Spacer(),
             Text(Tx.confianza(textoConfianza(inc.confianza)), style: TextStyle(fontSize: 11, color: p.t3)),
           ],
         ),
         const SizedBox(height: 10),
-        _Causa(inc: inc, m: estado.muestra),
-        const SizedBox(height: 10),
-        Expanded(child: _Detalle(inc: inc, anim: anim)),
+        Expanded(
+          child: CustomMultiChildLayout(delegate: _Reparto(), children: [
+            LayoutId(
+              id: _Parte.tarjetas,
+              child: IntrinsicHeight(
+                child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Expanded(flex: 13, child: _Causa(inc: inc, m: estado.muestra)),
+                  if (acciones case final a?) ...[
+                    const SizedBox(width: 10),
+                    Expanded(
+                      flex: 10,
+                      child: TarjetaAcciones(
+                        inc: inc,
+                        pedidos: a,
+                        vivo: estado.incidentesVivos.any((i) => i.objetivo?.clave == inc.objetivo?.clave),
+                      ),
+                    ),
+                  ],
+                ]),
+              ),
+            ),
+            LayoutId(
+              id: _Parte.detalle,
+              child: LayoutBuilder(
+                  builder: (_, caja) => caja.maxHeight == 0 ? const SizedBox.shrink() : _Detalle(inc: inc, anim: anim)),
+            ),
+          ]),
+        ),
       ],
     );
   }
+}
+
+enum _Parte { tarjetas, detalle }
+
+/// Arriba la causa y las acciones, con el alto que pidan; el gráfico ocupa el resto, y si queda muy poco no se muestra.
+class _Reparto extends MultiChildLayoutDelegate {
+  static const _separacion = 10.0, _minDetalle = 80.0;
+
+  @override
+  void performLayout(Size size) {
+    final alto = layoutChild(_Parte.tarjetas, BoxConstraints(minWidth: size.width, maxWidth: size.width, maxHeight: size.height)).height;
+    positionChild(_Parte.tarjetas, Offset.zero);
+    final resto = math.max(0.0, size.height - alto - _separacion);
+    layoutChild(_Parte.detalle, BoxConstraints.tight(Size(size.width, resto < _minDetalle ? 0 : resto)));
+    positionChild(_Parte.detalle, Offset(0, size.height - (resto < _minDetalle ? 0 : resto)));
+  }
+
+  @override
+  bool shouldRelayout(_Reparto anterior) => false;
 }
 
 /// Hasta 3 filas fijas; si hay más, una fila «y N más» que pasa a las siguientes (sin scroll).
@@ -306,22 +377,30 @@ class _Causa extends StatelessWidget {
       final color = colorDeNivel(p, inc.nivel);
       return Tarjeta(
         etiqueta: Tx.causaProbable,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
+        child: Expanded(
+          child: Encoge(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Flexible(child: Text(causa.app, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: p.tx))),
-                const SizedBox(width: 10),
-                Text(Tx.procesosN(causa.procesos), style: TextStyle(fontSize: 12, color: p.t2)),
-                const Spacer(),
-                Text(causa.consumo, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: color, fontFeatures: tabulares)),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic,
+                  children: [
+                    Expanded(
+                      child: Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+                        Flexible(child: Text(causa.app, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: p.tx))),
+                        const SizedBox(width: 10),
+                        Text(Tx.procesosN(causa.procesos), style: TextStyle(fontSize: 12, color: p.t2)),
+                      ]),
+                    ),
+                    const SizedBox(width: 10),
+                    Text(causa.consumo, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: color, fontFeatures: tabulares)),
+                  ],
+                ),
+                for (final (k, v) in causa.explicacion) FilaDato(k, v),
               ],
             ),
-            for (final (k, v) in causa.explicacion) FilaDato(k, v),
-          ],
+          ),
         ),
       );
     }
@@ -339,7 +418,7 @@ class _Causa extends StatelessWidget {
     // Carga repartida: se dice así, sin nombrar a nadie como causa, y debajo se listan los mayores consumos.
     return Tarjeta(
       etiqueta: inc.cargaRepartida ? Tx.causaProbable : Tx.mayorConsumo,
-      child: Column(
+      child: Expanded(child: Encoge(child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (inc.cargaRepartida)
@@ -355,7 +434,7 @@ class _Causa extends StatelessWidget {
             ),
           for (final (n, v) in filas) FilaDato(n, v),
         ],
-      ),
+      ))),
     );
   }
 }
@@ -444,18 +523,21 @@ String _textoPapel(Papel p) => switch (p) {
 // ---------- Procesos ----------
 
 class _Procesos extends StatefulWidget {
-  const _Procesos({required this.m, required this.aumento});
+  const _Procesos({required this.m, required this.aumento, required this.enCurso});
   final Muestra m;
 
   /// Claves de las apps en aumento según el proveedor.
   final Set<String> aumento;
 
+  /// Qué acción tiene puesta cada app, por clave.
+  final Map<String, TipoAccion> enCurso;
+
   @override
   State<_Procesos> createState() => _ProcesosEstado();
 }
 
-/// Una fila de la vista Procesos: nombre visible, CPU (%), memoria y disco (bytes/s) y si está en aumento.
-typedef _FilaProceso = ({String nombre, double? cpu, int? mem, double? disco, bool aumento});
+/// Una fila de la vista Procesos: nombre visible, CPU (%), memoria y disco (bytes/s), si está en aumento y qué acción tiene.
+typedef _FilaProceso = ({String nombre, double? cpu, int? mem, double? disco, bool aumento, TipoAccion? accion});
 
 class _ProcesosEstado extends State<_Procesos> {
   int _col = 1; // 0 nombre, 1 CPU, 2 memoria, 3 disco
@@ -477,7 +559,7 @@ class _ProcesosEstado extends State<_Procesos> {
     if (m.apps.isNotEmpty) {
       filas = [
         for (final a in m.apps)
-          (nombre: nombreVisible(a.nombre), cpu: a.cpuPct, mem: a.privBytes, disco: a.ioBytesSeg, aumento: widget.aumento.contains(a.clave)),
+          (nombre: nombreVisible(a.nombre), cpu: a.cpuPct, mem: a.privBytes, disco: a.ioBytesSeg, aumento: widget.aumento.contains(a.clave), accion: widget.enCurso[a.clave]),
       ];
     } else {
       final cpu = <String, double>{}, mem = <String, int>{};
@@ -487,7 +569,7 @@ class _ProcesosEstado extends State<_Procesos> {
       for (final (n, _, b) in m.topMem) {
         mem[n] = (mem[n] ?? 0) + b;
       }
-      filas = [for (final n in {...cpu.keys, ...mem.keys}) (nombre: n, cpu: cpu[n], mem: mem[n], disco: null, aumento: false)];
+      filas = [for (final n in {...cpu.keys, ...mem.keys}) (nombre: n, cpu: cpu[n], mem: mem[n], disco: null, aumento: false, accion: null)];
     }
     int cmp(_FilaProceso a, _FilaProceso b) {
       if (_col == 0) {
@@ -521,6 +603,10 @@ class _ProcesosEstado extends State<_Procesos> {
                   children: [
                     Flexible(
                         child: Text(f.nombre, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: p.tx))),
+                    if (f.accion case final a?) ...[
+                      const SizedBox(width: 6),
+                      Pildora(a == TipoAccion.pausa ? Tx.enPausa : Tx.eficiencia),
+                    ],
                     if (f.aumento) ...[
                       const SizedBox(width: 6),
                       Text(Tx.enAumento, maxLines: 1, style: TextStyle(fontSize: 11, color: p.warn)),

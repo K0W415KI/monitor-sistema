@@ -153,19 +153,28 @@ class Recortado extends StatelessWidget {
 enum TipoBoton { principal, secundario, peligro }
 
 class Boton extends StatefulWidget {
-  const Boton(this.texto, {super.key, this.icono, this.tipo = TipoBoton.secundario, this.onTap});
+  const Boton(this.texto, {super.key, this.icono, this.tipo = TipoBoton.secundario, this.onTap, this.ayuda, this.foco = false, this.recorta = false});
 
   final String texto;
   final IconData? icono;
   final TipoBoton tipo;
   final VoidCallback? onTap;
 
+  /// Qué hace, al pasar el mouse por encima.
+  final String? ayuda;
+
+  /// Toma el foco del teclado al aparecer.
+  final bool foco;
+
+  /// El texto lleva un nombre que puede no entrar: se corta con «…». Los demás botones se leen siempre enteros.
+  final bool recorta;
+
   @override
   State<Boton> createState() => _BotonEstado();
 }
 
 class _BotonEstado extends State<Boton> {
-  bool _encima = false;
+  bool _encima = false, _enfocado = false;
 
   @override
   Widget build(BuildContext context) {
@@ -185,10 +194,18 @@ class _BotonEstado extends State<Boton> {
       TipoBoton.secundario => Border.all(color: p.ln),
       TipoBoton.peligro => Border.all(color: Color.lerp(p.ln, p.crit, 0.5)!),
     };
-    return MouseRegion(
-      cursor: activo ? SystemMouseCursors.click : SystemMouseCursors.basic,
-      onEnter: (_) => setState(() => _encima = true),
-      onExit: (_) => setState(() => _encima = false),
+    final ayuda = widget.ayuda;
+    final texto = Text(widget.texto,
+        maxLines: widget.recorta ? 1 : null,
+        overflow: widget.recorta ? TextOverflow.ellipsis : null,
+        style: TextStyle(fontSize: 11, fontWeight: principal ? FontWeight.w600 : FontWeight.w500, color: colorTexto));
+    final boton = FocusableActionDetector(
+      enabled: activo,
+      autofocus: widget.foco,
+      mouseCursor: activo ? SystemMouseCursors.click : SystemMouseCursors.basic,
+      onShowHoverHighlight: (v) => setState(() => _encima = v),
+      onShowFocusHighlight: (v) => setState(() => _enfocado = v),
+      actions: {ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) => widget.onTap?.call())},
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: widget.onTap,
@@ -201,6 +218,9 @@ class _BotonEstado extends State<Boton> {
               border: borde,
               borderRadius: BorderRadius.circular(7),
             ),
+            foregroundDecoration: _enfocado && activo
+                ? BoxDecoration(border: Border.all(color: principal ? p.acTx : p.tx, width: 1.5), borderRadius: BorderRadius.circular(7))
+                : null,
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -208,17 +228,14 @@ class _BotonEstado extends State<Boton> {
                   Icono(widget.icono!, tam: 15, color: colorTexto),
                   const SizedBox(width: 6),
                 ],
-                Text(widget.texto,
-                    style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: principal ? FontWeight.w600 : FontWeight.w500,
-                        color: colorTexto)),
+                widget.recorta ? Flexible(child: texto) : texto,
               ],
             ),
           ),
         ),
       ),
     );
+    return Semantics(container: true, button: true, enabled: activo, child: ayuda == null ? boton : Tooltip(message: ayuda, child: boton));
   }
 }
 

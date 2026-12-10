@@ -5,6 +5,9 @@ import 'dart:isolate';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:monitor_sistema/acciones/canal.dart';
+import 'package:monitor_sistema/acciones/control.dart';
+import 'package:monitor_sistema/acciones/modelo.dart';
 import 'package:monitor_sistema/actualizador.dart';
 import 'package:monitor_sistema/estado.dart';
 import 'package:monitor_sistema/incidentes.dart';
@@ -43,7 +46,7 @@ class _Variable implements ProveedorIncidentes {
 }
 
 Future<(StreamController<Map<String, Object?>>, EstadoApp)> _armar(WidgetTester t, Size tam, TemaElegido tema,
-    {ProveedorIncidentes? proveedor, DateTime Function()? reloj, SendPort? control, bool minimizada = false}) async {
+    {ProveedorIncidentes? proveedor, DateTime Function()? reloj, SendPort? control, bool minimizada = false, ControlAcciones? acciones}) async {
   t.view.physicalSize = tam;
   t.view.devicePixelRatio = 1;
   addTearDown(t.view.reset);
@@ -61,6 +64,7 @@ Future<(StreamController<Map<String, Object?>>, EstadoApp)> _armar(WidgetTester 
     estado: estado,
     temaInicial: tema,
     minimizada: minimizada,
+    acciones: acciones,
   ));
   return (datos, estado);
 }
@@ -79,6 +83,28 @@ void main() {
     await t.pump(const Duration(seconds: 1));
     expect(find.text(Tx.leyendo), findsNothing);
     expect(find.text(Tx.miEquipo), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('las acciones llegan a Rendimiento, y lo que está en curso sigue a la vista al volver a la sección', (t) async {
+    final acciones = ControlAcciones(CanalSimulado());
+    final (datos, estado) = await _armar(t, const Size(800, 520), TemaElegido.oscuro, acciones: acciones);
+    datos.add(mapaMuestra());
+    await t.pump();
+    estado.ir(Seccion.rendimiento);
+    await t.pump(const Duration(seconds: 1));
+    await t.tap(find.widgetWithText(Boton, Tx.cerrarPrograma('Chrome')));
+    await t.pump(const Duration(seconds: 1));
+    expect(find.textContaining('Abarca 12 procesos'), findsOneWidget);
+    await t.tap(find.text(Tx.cancelar));
+    await t.pump(const Duration(seconds: 1));
+    await acciones.elegir(estado.incidentes.first.objetivo!, TipoAccion.eficiencia);
+    estado.ir(Seccion.disco);
+    await t.pump();
+    expect(find.text(Tx.deshacer), findsNothing);
+    estado.ir(Seccion.rendimiento);
+    await t.pump();
+    expect(find.text(Tx.deshacer), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
 
