@@ -70,8 +70,8 @@ try {
     }
     # El helper empaquetado tiene que ser el que la app lleva incrustado (MonitorSha256Sensores): si no, la app se
     # niega a lanzarlo con UAC («fue modificado»).
-    $hashHeader = Join-Path $raiz 'build\windows\x64\runner\generado\sha256_sensores.h'
-    if (-not (Test-Path $hashHeader)) { throw 'Falta build\windows\x64\runner\generado\sha256_sensores.h (compilar sin -SinCompilar).' }
+    $hashHeader = Join-Path $raiz 'build\windows\x64\runner\generado\Release\sha256_sensores.h'
+    if (-not (Test-Path $hashHeader)) { throw 'Falta build\windows\x64\runner\generado\Release\sha256_sensores.h (compilar sin -SinCompilar).' }
     $hashIncrustado = [regex]::Match((Get-Content -Raw $hashHeader), 'MONITOR_SHA256_SENSORES "([0-9a-fA-F]{64})"').Groups[1].Value
     $helper = Join-Path $paquete 'monitor_sensores.exe'
     if (-not $hashIncrustado) { throw 'sha256_sensores.h no trae el SHA-256 del helper.' }
