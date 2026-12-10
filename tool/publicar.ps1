@@ -109,7 +109,11 @@ try {
         $tag = "v$version"
         gh release view $tag --repo "$cuenta/monitor-sistema" *> $null
         if ($LASTEXITCODE -eq 0) { throw "El release $tag ya existe: subí la versión en pubspec.yaml." }
-        vpk upload github --repoUrl $repo --channel win --token $token --outputDir $salida --tag $tag --releaseName "Monitor del sistema $version" --publish
+        # El tag va al commit compilado, no a main (que puede seguir en la versión anterior). Tiene que estar en GitHub.
+        $commit = git rev-parse HEAD
+        gh api "repos/$cuenta/monitor-sistema/commits/$commit" --silent 2>$null
+        if ($LASTEXITCODE -ne 0) { throw "El commit $commit no está en GitHub: hay que hacer push antes de publicar." }
+        vpk upload github --repoUrl $repo --channel win --token $token --outputDir $salida --tag $tag --releaseName "Monitor del sistema $version" --publish --targetCommitish $commit
         if ($LASTEXITCODE -ne 0) { throw 'vpk upload falló.' }
         Write-Host "Publicado: $repo/releases/tag/$tag" -ForegroundColor Green
     }
