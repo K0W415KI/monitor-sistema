@@ -15,12 +15,17 @@ void main() {
 
   group('taparPrivado', () {
     for (final (nombre, entra, sale) in [
-      ('carpeta de usuario', r"no abre 'C:\Users\Ana Pérez\AppData\Local\x.log'", r"no abre 'C:\Users\<usuario>\AppData\Local\x.log'"),
-      ('con barras dobles', r'C:\\Users\\ana\\x', r'C:\\Users\\<usuario>\\x'),
-      ('URI', 'file:///C:/Users/ana/x.dart', 'file:///C:/Users/<usuario>/x.dart'),
-      ('OneDrive de una organización', r'D:\OneDrive - Empresa SA\Descargas\a.zip', r'D:\OneDrive\Descargas\a.zip'),
-      ('recurso de red', r'falló \\servidor\datos\a.txt', r'falló <red>\a.txt'),
-      ('dispositivo: se deja', r'\\.\PhysicalDrive0 y \\?\C:\x', r'\\.\PhysicalDrive0 y \\?\C:\x'),
+      ('carpeta de usuario', r"no abre 'C:\Users\Ana Pérez\Clientes\x.log'", r"no abre '<ruta>\x.log'"),
+      ('la carpeta de la app', r"C:\Users\ana\AppData\Local\MonitorDelSistema\historial\crudo\a.seg", r'<ruta>\MonitorDelSistema\historial\crudo\a.seg'),
+      ('con barras dobles', r'C:\\Users\\ana\\x', r'<ruta>\x'),
+      ('URI', 'file:///C:/Users/ana/x.dart', 'file:///<ruta>/x.dart'),
+      ('otra unidad', r"path = 'E:\Cliente Secreto\Descargas\a.zip' (OS Error: x)", r"path = '<ruta>\a.zip' (OS Error: x)"),
+      ('recurso de red con espacios', r'falló \\srv01\Recursos compartidos\Legajos\x.csv', r'falló <ruta>\x.csv'),
+      ('red con prefijo largo', r'\\?\UNC\srv01\datos\a.txt y \\?\D:\privado\b.txt', r'<ruta>\a.txt y <ruta>\b.txt'),
+      ('dos rutas', r'de D:\uno\a.txt a E:\dos\b.txt', r'de <ruta>\a.txt a <ruta>\b.txt'),
+      ('Windows y programas quedan', r'C:\Windows\System32\a.dll', r'C:\Windows\System32\a.dll'),
+      ('una dirección web queda', 'https://github.com/a/b', 'https://github.com/a/b'),
+      ('dispositivo: se deja', r'\\.\PhysicalDrive0', r'\\.\PhysicalDrive0'),
       ('nombres sueltos', r'EMPRESA\Ana.Perez en equipo-77', r'<dominio>\<usuario> en <equipo>'),
       ('parte de otra palabra: se deja', 'EMPRESARIAL', 'EMPRESARIAL'),
     ]) {
@@ -45,7 +50,7 @@ void main() {
 
     test('una línea con fecha, origen y texto, sin saltos ni datos personales; la pila debajo', () {
       r.escribir('motor', 'falló\nC:\\Users\\ana\\x', pila: StackTrace.fromString('#0 a\n#1 b'));
-      expect(leer(), '2026-12-10T09:00:00.000 [motor] falló | C:\\Users\\<usuario>\\x\r\n    #0 a\r\n    #1 b\r\n');
+      expect(leer(), '2026-12-10T09:00:00.000 [motor] falló | <ruta>\\x\r\n    #0 a\r\n    #1 b\r\n');
     });
 
     test('lo repetido se calla 10 minutos y después dice cuántas veces fue', () {
@@ -56,6 +61,13 @@ void main() {
       ahora = ahora.add(const Duration(minutes: 11));
       r.escribir('lector', 'igual');
       expect(leer(), contains('igual (se repitió 4 veces desde la anterior)'));
+    });
+
+    test('el mismo texto con otra pila es otra falla', () {
+      r.escribir('x', 'Null', pila: StackTrace.fromString('#0 a'));
+      r.escribir('x', 'Null', pila: StackTrace.fromString('#0 b'));
+      r.escribir('x', 'Null', pila: StackTrace.fromString('#0 b'));
+      expect('[x]'.allMatches(leer()), hasLength(2));
     });
 
     test('si el reloj va para atrás, no queda callado', () {

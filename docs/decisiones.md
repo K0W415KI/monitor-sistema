@@ -15,8 +15,8 @@ Cada entrada: fecha, decisión, motivo. Las más nuevas arriba.
    compila el driver: sin la firma de Microsoft, Windows no lo carga.
 2. **La app guarda un registro de errores en el equipo**, junto al historial: `registro-app.log` y `registro-lector.log`,
    con tope de 256 KB cada uno y una copia anterior. Anota errores, cierres inesperados, fallas de sensores,
-   actualizaciones y PawnIO. No lleva nombres de programas; las rutas de usuario, el usuario y el nombre del equipo se
-   tapan al escribir. «Borrar historial» también lo borra.
+   actualizaciones y PawnIO. No lleva nombres de programas; las rutas (salvo las de Windows y las de la app), el
+   usuario y el nombre del equipo se tapan al escribir. «Borrar historial» también lo borra.
    *Motivo:* la 2.0.0 mandaba los errores sólo al depurador: en la versión instalada se perdían.
 3. **«Crear reporte» arma un `.zip` en Descargas y no envía nada.** Lleva el registro y un resumen del equipo (versiones,
    modelos, qué sensores respondieron, incidentes). Los nombres de programas van sólo si se marca la casilla. El botón de

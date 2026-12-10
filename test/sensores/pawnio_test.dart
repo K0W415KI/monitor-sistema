@@ -583,6 +583,13 @@ void main() {
       expect(c.ultimoCodigo, 10005);
       c.recibirEvento({'evento': 'pawnioDisponible', 'instalado': true});
       expect(c.ultimoCodigo, isNull);
+      // No se pudo ni lanzar: ídem. El mismo código del helper, en cambio, queda.
+      c.recibirEvento({'evento': 'pawnio', 'accion': 'driver', 'codigo': codigoFalloLanzar});
+      c.recibirEvento({'evento': 'pawnioDisponible', 'instalado': true});
+      expect(c.ultimoCodigo, isNull);
+      c.recibirEvento({'evento': 'pawnio', 'accion': 'instalar', 'codigo': codigoFalloLanzar});
+      c.recibirEvento({'evento': 'pawnioDisponible', 'instalado': true});
+      expect(c.ultimoCodigo, codigoFalloLanzar);
     });
 
     test('la app, publicar.ps1 y el LEEME fijan el mismo SHA-256', () {

@@ -14,6 +14,7 @@ import 'package:monitor_sistema/sensores/pawnio_control.dart';
 import 'package:monitor_sistema/textos.dart';
 import 'package:monitor_sistema/ui/ajustes.dart';
 import 'package:monitor_sistema/ui/comunes.dart';
+import 'package:monitor_sistema/ui/dialogos.dart';
 import 'package:monitor_sistema/ui/marco.dart';
 
 import '../ayudas.dart';
@@ -188,6 +189,19 @@ void main() {
       c.recibirEvento({'evento': 'pawnioDisponible', 'instalado': true, 'modulos': true, 'habilitado': false, 'instalador': true});
       await t.pump();
       expect(find.text(Tx.habilitarComoAdmin), findsOneWidget);
+    });
+
+    testWidgets('con el texto al 200 % en la ventana mínima, los diálogos no desbordan y los botones se ven', (t) async {
+      const tam = Size(800, 520);
+      await t.binding.setSurfaceSize(tam);
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final rep = _reporte();
+      addTearDown(rep.dispose);
+      for (final (d, boton) in [(const ConfirmarPawnio() as Widget, Tx.instalar), (DialogoReporte(control: rep), Tx.reporteCrear)]) {
+        await t.pumpWidget(envolver(MediaQuery(data: const MediaQueryData(size: tam, textScaler: TextScaler.linear(2)), child: d), p: Paleta.oscura, tam: tam));
+        expect(t.takeException(), isNull);
+        expect(t.getRect(find.text(boton)).bottom, lessThanOrEqualTo(tam.height));
+      }
     });
 
     testWidgets('PawnIO pide reiniciar: se dice y no se ofrece habilitar', (t) async {

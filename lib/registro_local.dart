@@ -11,9 +11,10 @@ const archivoRegistroApp = 'registro-app.log', archivoRegistroLector = 'registro
 /// La copia anterior de [archivo] (`registro-app.1.log`).
 String anteriorDe(String archivo) => archivo.replaceFirst(RegExp(r'\.log$'), '.1.log');
 
-/// Todos los archivos que puede haber, del más viejo al más nuevo de cada isolate.
+/// Todos los archivos que puede haber. El vigente va antes que su copia: así, si se borran en este orden y justo se
+/// renombra uno, la copia nueva también se borra.
 final archivosRegistro = [
-  for (final a in const [archivoRegistroApp, archivoRegistroLector]) ...[anteriorDe(a), a]
+  for (final a in const [archivoRegistroApp, archivoRegistroLector]) ...[a, anteriorDe(a)]
 ];
 
 /// Estado de la última sesión: si quedó «abierta», la app no llegó a cerrar bien.
@@ -45,17 +46,21 @@ String nombreWindows([String? version]) {
   return n >= 22000 ? v.replaceFirst('Windows 10', 'Windows 11') : v;
 }
 
-final _rxUsuario = RegExp(r'([A-Za-z]:[\\/]+(?:Users|Usuarios)[\\/]+)[^\\/:*?"<>|\r\n]+', caseSensitive: false);
-final _rxOneDrive = RegExp(r'OneDrive - [^\\/:*?"<>|\r\n]+', caseSensitive: false);
-final _rxUnc = RegExp(r'(^|[\s"' "'" r'(=])\\\\(?![?.]\\)[^\\\s"]+\\[^\\\s"]+');
+/// Una ruta absoluta (unidad o red, con o sin `\\?\`) hasta su última barra; los dispositivos `\\.\` no entran.
+final _rxRuta = RegExp(r'(?<![\p{L}\p{N}_])(?:\\\\\?\\(?:UNC\\)?)?(?:[A-Za-z]:[\\/]+|(?<![\\:])\\\\(?![?.]\\))' "(?:(?!\\s\\\\\\\\)[^\"'<>|*?\\r\\n:])*[\\\\/]|" r'\\\\\?\\UNC\\' "(?:(?!\\s\\\\\\\\)[^\"'<>|*?\\r\\n:])*[\\\\/]",
+    unicode: true, caseSensitive: false);
+final _rxPropia = RegExp(r'[\\/]+MonitorDelSistema[\\/].*$', caseSensitive: false);
+final _rxSistema = RegExp(r'^(?:\\\\\?\\)?[A-Za-z]:[\\/]+(?:Windows|Program Files(?: \(x86\))?|Archivos de programa)[\\/]', caseSensitive: false);
 
-/// Tapa lo que identifica a la persona o al equipo: carpeta de usuario, OneDrive de una organización, recursos de red, y
-/// el nombre de usuario, de dominio y del equipo donde aparezcan sueltos.
+/// Tapa lo que identifica a la persona o al equipo. De una ruta queda el nombre del archivo y, si es de la app, lo que
+/// sigue a `MonitorDelSistema`; las de Windows y los programas quedan enteras. También se tapan el nombre de usuario, el
+/// de dominio y el del equipo donde aparezcan sueltos.
 String taparPrivado(String s, [Map<String, String>? entorno]) {
-  var t = s
-      .replaceAllMapped(_rxUsuario, (m) => '${m[1]}<usuario>')
-      .replaceAll(_rxOneDrive, 'OneDrive')
-      .replaceAllMapped(_rxUnc, (m) => '${m[1]}<red>');
+  var t = s.replaceAllMapped(_rxRuta, (m) {
+    final r = m[0]!;
+    if (_rxSistema.hasMatch(r)) return r;
+    return '<ruta>${_rxPropia.firstMatch(r)?[0] ?? r[r.length - 1]}';
+  });
   final e = entorno ?? Platform.environment;
   for (final (clave, cambio) in const [('COMPUTERNAME', '<equipo>'), ('USERDOMAIN', '<dominio>'), ('USERNAME', '<usuario>')]) {
     final v = e[clave]?.trim() ?? '';
@@ -85,7 +90,8 @@ class RegistroLocal {
   void escribir(String origen, String texto, {StackTrace? pila}) {
     try {
       final ahora = _reloj();
-      final clave = '$origen|$texto';
+      // Con la pila: dos fallas distintas pueden dar el mismo texto.
+      final clave = '$origen|$texto|${pila == null ? '' : pila.toString().hashCode}';
       var repetidas = 0;
       if (_vistos[clave] case (final desde, final n)) {
         final paso = ahora.difference(desde);

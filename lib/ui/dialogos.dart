@@ -1,4 +1,4 @@
-// Diálogos de Ajustes: instalar PawnIO y crear el reporte. Siempre dentro de la ventana y sin scroll.
+// Diálogos de Ajustes: instalar PawnIO y crear el reporte. Siempre dentro de la ventana.
 import 'package:material_ui/material_ui.dart';
 
 import '../paleta.dart';
@@ -29,7 +29,8 @@ class MarcoDialogo extends StatelessWidget {
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Text(titulo, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: p.tx)),
             const SizedBox(height: 6),
-            ...hijos,
+            // Con el texto de Windows muy agrandado se desplaza el contenido; los botones quedan siempre a la vista.
+            Flexible(child: SingleChildScrollView(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: hijos))),
             const SizedBox(height: 14),
             Wrap(alignment: WrapAlignment.end, spacing: 8, runSpacing: 8, children: botones),
           ]),

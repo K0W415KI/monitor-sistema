@@ -61,11 +61,10 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'flutter analyze encontró problemas.' }
         & $flutter build windows --release --obfuscate --split-debug-info=build\simbolos --build-name $base --dart-define=VERSION=$version
         if ($LASTEXITCODE -ne 0) { throw 'flutter build falló.' }
-        # Sin los símbolos de esa misma compilación, los errores del registro no se pueden leer.
-        $simbolos = Join-Path $raiz ".cache\simbolos\$version"
-        if (Test-Path $simbolos) { [IO.Directory]::Delete($simbolos, $true) }
-        New-Item -ItemType Directory -Force (Split-Path $simbolos) | Out-Null
-        Copy-Item 'build\simbolos' $simbolos -Recurse
+        Set-Content build\version-compilada.txt $version
+    }
+    if ($Upload -and (Get-Content build\version-compilada.txt -ErrorAction SilentlyContinue) -ne $version) {
+        throw "La última compilación no es la $version`: publicar sin -SinCompilar."
     }
 
     # 2. Carpeta del paquete
@@ -139,6 +138,11 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "El commit $commit no está en GitHub: hay que hacer push antes de publicar." }
         vpk upload github --repoUrl $repo --channel win --token $token --outputDir $salida --tag $tag --releaseName "Monitor del sistema $version" --publish --targetCommitish $commit
         if ($LASTEXITCODE -ne 0) { throw 'vpk upload falló.' }
+        # Sin los símbolos de esta misma compilación, los errores del registro no se pueden leer. Se guardan sólo los de
+        # lo publicado, así una compilación posterior no los pisa.
+        $simbolos = Join-Path $raiz ".cache\simbolos\$version"
+        New-Item -ItemType Directory -Force (Split-Path $simbolos) | Out-Null
+        Copy-Item 'build\simbolos' $simbolos -Recurse
         Write-Host "Publicado: $repo/releases/tag/$tag" -ForegroundColor Green
     }
 }

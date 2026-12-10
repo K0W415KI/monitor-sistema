@@ -125,4 +125,6 @@ Encontrados en la revisión final de la 2.0. Ninguno pierde datos ni da un aviso
 | 5.1 | Si el proveedor de datos falla en un tick, los incidentes del motor se vuelven a avisar en el siguiente. | `lib/estado.dart` |
 | 5.2 | Al recuperar el historial, las horas no descartan archivos con fecha futura (la lectura normal sí). | `lib/historial/almacen.dart` |
 | 5.3 | ✅ 2.0.1: la espera para relanzar el lector se duplica hasta un minuto. | `lib/lector.dart` |
+| 5.5 | El instalador de PawnIO y el lector se esperan sin límite de tiempo: si uno se cuelga, sus botones quedan deshabilitados hasta reiniciar la app. | `windows/runner/sha256_sensores.cpp` |
+| 5.6 | Si Windows se apaga mientras la app arranca, el registro dice que la sesión anterior no cerró bien. | `lib/main.dart` |
 | 5.4 | `tarjeta_temperatura_test` depende de una fuente de `C:\Windows\Fonts`. | `test/ui/` |

@@ -14,6 +14,9 @@ class ControlPawnio extends ChangeNotifier {
   LecturaPawnio? _lectura;
   int? _codigo;
   bool _ocupado = false;
+
+  /// [_codigo] es de instalar PawnIO (no del helper).
+  bool _codigoDeDriver = false;
   ({bool instalado, bool modulos, bool habilitado, bool instalador})? _disponible;
 
   LecturaPawnio? get lectura => _lectura;
@@ -42,13 +45,14 @@ class ControlPawnio extends ChangeNotifier {
       _disponible =
           (instalado: m['instalado'] == true, modulos: m['modulos'] == true, habilitado: m['habilitado'] == true, instalador: m['instalador'] == true);
       // PawnIO ya está (se instaló por otro lado): el intento que falló no importa más.
-      if (m['instalado'] == true && falloInstalador(_codigo)) _codigo = null;
+      if (m['instalado'] == true && _codigoDeDriver && _codigo != codigoReiniciar) _codigo = null;
       notifyListeners();
       return;
     }
     final codigo = m['codigo'] as int? ?? codigoFalloLanzar;
     final instalar = m['accion'] == AccionPawnio.instalar.name, quitar = m['accion'] == AccionPawnio.quitar.name;
     _ocupado = false;
+    if (codigo != codigoCancelado) _codigoDeDriver = m['accion'] == AccionPawnio.driver.name;
     if (codigo == codigoCancelado) {
       // Todo queda como estaba.
     } else if (codigo == 0) {
