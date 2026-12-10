@@ -25,9 +25,9 @@ class _Canal extends CanalSimulado {
   final bool trabado;
 
   @override
-  Future<void> revertirTodo() {
+  Future<HechoTodo> revertirTodo() {
     orden.add('revertir');
-    return trabado ? Completer<void>().future : super.revertirTodo();
+    return trabado ? Completer<HechoTodo>().future : super.revertirTodo();
   }
 
   @override

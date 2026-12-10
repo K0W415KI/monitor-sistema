@@ -16,7 +16,7 @@ class _Equipo implements ControlProcesos {
   final tocables = <IdProceso, Tocable>{};
   final hechos = <String>[];
   bool puedeTerminar = true;
-  int ventanas = 1;
+  int conVentana = 1;
 
   IdProceso abrir(String clave, int pid, [Tocable t = Tocable.si]) {
     final id = (pid: pid, creado: pid + 5000);
@@ -44,9 +44,13 @@ class _Equipo implements ControlProcesos {
   @override
   bool esPausa(int handle) => true;
   @override
+  int ventanas(List<IdProceso> ps) => conVentana;
+  @override
+  int? get ultimoError => puedeTerminar ? 0 : -5;
+  @override
   int pedirCierre(List<IdProceso> ps) {
     hechos.add('cierre ${ps.map((p) => p.pid).join(',')}');
-    return ventanas;
+    return conVentana;
   }
 
   @override
@@ -76,7 +80,7 @@ void main() {
       ..abrir(_a, 8, Tocable.terminado)
       ..abrir(_a, 12)
       ..abrir(_b, 16);
-    expect(c.pedir(_a), (resultado: Resultado.bien, ventanas: 1, procesos: 2));
+    expect(c.pedir(_a), (resultado: Resultado.bien, ventanas: 1, procesos: 2, reanudado: false));
     expect(eq.hechos, ['cierre 4,12']);
   });
 
@@ -86,7 +90,7 @@ void main() {
       eq
         ..abrir(_a, 4)
         ..abrir(_a, 8, t);
-      expect(c.pedir(_a), (resultado: r, ventanas: 0, procesos: 0));
+      expect(c.pedir(_a), (resultado: r, ventanas: 0, procesos: 0, reanudado: false));
       expect(c.forzar(_a), r);
     }
     expect(eq.hechos, isEmpty);
@@ -110,9 +114,19 @@ void main() {
     eq.hechos.clear();
     eq.abrir(_b, 8);
     ej.aplicar(_b, TipoAccion.pausa);
-    c.pedir(_b);
+    expect(c.pedir(_b).reanudado, isTrue);
     expect(eq.hechos, ['soltar 8', 'cierre 8']);
     expect(ej.estado.containsKey(_b), isFalse);
+  });
+
+  test('en pausa y sin ventanas no hay a quién pedirle: queda en pausa', () {
+    eq
+      ..abrir(_a, 4)
+      ..conVentana = 0;
+    ej.aplicar(_a, TipoAccion.pausa);
+    expect(c.pedir(_a), (resultado: Resultado.bien, ventanas: 0, procesos: 1, reanudado: false));
+    expect(eq.hechos, isEmpty);
+    expect(ej.estado[_a]!.tipo, TipoAccion.pausa);
   });
 
   test('el modo eficiencia no se toca al pedir el cierre', () {
@@ -143,5 +157,6 @@ void main() {
       ..puedeTerminar = false;
     expect(c.forzar(_a), Resultado.fallo);
     expect(eq.hechos, ['terminar 4', 'terminar 8']);
+    expect(ej.codigo, -5);
   });
 }

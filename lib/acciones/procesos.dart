@@ -38,11 +38,18 @@ abstract interface class ControlProcesos {
   /// Ese handle de este programa es hoy uno de los que da [pausar]. Para no cerrar otra cosa con un número viejo.
   bool esPausa(int handle);
 
+  /// Ventanas visibles de esos procesos.
+  int ventanas(List<IdProceso> ps);
+
   /// Pide el cierre (WM_CLOSE) a las ventanas visibles de esos procesos; devuelve cuántas lo recibieron.
   int pedirCierre(List<IdProceso> ps);
 
   /// Termina el proceso sin avisarle.
   bool terminar(IdProceso p);
+
+  /// NTSTATUS de la última llamada a [leerEco], [ponerEco], [pausar] o [terminar]: 0 si salió bien, null si falló sin un
+  /// código confiable. Las demás no lo cambian.
+  int? get ultimoError;
 }
 
 /// Programas que nunca se tocan (§3 del diseño), en minúsculas y sin `.exe`.
@@ -122,7 +129,10 @@ final _getCurrentProcessId = _k32.lookupFunction<Uint32 Function(), int Function
 final _getCurrentProcess = _k32.lookupFunction<IntPtr Function(), int Function()>('GetCurrentProcess');
 final _queryFullName = _k32.lookupFunction<Int32 Function(IntPtr, Uint32, Pointer<Utf16>, Pointer<Uint32>),
     int Function(int, int, Pointer<Utf16>, Pointer<Uint32>)>('QueryFullProcessImageNameW');
-final _terminateProcess = _k32.lookupFunction<Int32 Function(IntPtr, Uint32), int Function(int, int)>('TerminateProcess');
+// Las versiones Nt devuelven el motivo en el valor de retorno (ver NtOpenProcess).
+final _ntTerminateProcess = _ntdll.lookupFunction<Int32 Function(IntPtr, Int32), int Function(int, int)>('NtTerminateProcess');
+final _ntSetInformationProcess = _ntdll.lookupFunction<Int32 Function(IntPtr, Int32, Pointer<Uint32>, Uint32), int Function(int, int, Pointer<Uint32>, int)>(
+    'NtSetInformationProcess');
 
 final _openProcessToken = _advapi.lookupFunction<Int32 Function(IntPtr, Uint32, Pointer<IntPtr>), int Function(int, int, Pointer<IntPtr>)>('OpenProcessToken');
 final _getTokenInformation = _advapi.lookupFunction<Int32 Function(IntPtr, Int32, Pointer<Void>, Uint32, Pointer<Uint32>),
@@ -194,15 +204,21 @@ bool? _es(int h, int creado) => using((m) {
     });
 
 /// Abre, comprueba la identidad sobre ese mismo handle y recién ahí actúa con él. null si algo de eso falla.
+/// Deja el motivo en [_ultimoError]; [accion] pone el suyo, y sin código si no lo pone.
 T? _con<T>(IdProceso p, int permisos, T? Function(int h) accion) {
-  final (h, _) = _abrir(p.pid, permisos | _consultar);
+  final (h, estado) = _abrir(p.pid, permisos | _consultar);
+  _ultimoError = estado;
   if (h == 0) return null;
   try {
+    _ultimoError = null;
     return _es(h, p.creado) == true ? accion(h) : null;
   } finally {
     _closeHandle(h);
   }
 }
+
+/// Uno por isolate. Ver [ControlProcesos.ultimoError].
+int? _ultimoError = 0;
 
 final int? _sesionPropia = _sesion(_getCurrentProcessId());
 
@@ -250,6 +266,10 @@ bool _deOtroUsuarioOElevado(int h) => using((m) {
 
 /// Bytes de PROCESS_POWER_THROTTLING_STATE {Version, ControlMask, StateMask} y su clase (ProcessPowerThrottling).
 const _tamEco = 12, _claseEco = 4;
+
+/// La misma clase para NtSetInformationProcess (ProcessPowerThrottlingState). No está en el SDK: se comprobó en Windows 11
+/// sobre un proceso propio.
+const _claseEcoNt = 77;
 const _velocidad = 1; // PROCESS_POWER_THROTTLING_EXECUTION_SPEED
 
 /// ControlMask y StateMask completos, con todos sus bits.
@@ -331,7 +351,9 @@ class ProcesosWindows implements ControlProcesos {
   @override
   EstadoEco? leerEco(IdProceso p) => _con(p, 0, (h) {
         final e = _leerMascaras(h);
-        return e == null ? null : (control: e.control & _velocidad, estado: e.estado & _velocidad);
+        if (e == null) return null;
+        _ultimoError = 0;
+        return (control: e.control & _velocidad, estado: e.estado & _velocidad);
       });
 
   @override
@@ -346,7 +368,14 @@ class ProcesosWindows implements ControlProcesos {
             ..[0] = 1
             ..[1] = (antes.control & ~_velocidad) | (e.control & _velocidad)
             ..[2] = (antes.estado & ~_velocidad) | (e.estado & _velocidad);
-          return _setProcessInformation(h, _claseEco, s, _tamEco) != 0;
+          if (_setProcessInformation(h, _claseEco, s, _tamEco) != 0) {
+            _ultimoError = 0;
+            return true;
+          }
+          // La documentada no dice por qué: se repite con la que sí.
+          final st = _ntSetInformationProcess(h, _claseEcoNt, s, _tamEco);
+          _ultimoError = st < 0 ? st : 0;
+          return st >= 0;
         });
       }) ??
       false;
@@ -357,15 +386,21 @@ class ProcesosWindows implements ControlProcesos {
   @override
   int? pausar(IdProceso p) {
     final f = _cambioDeEstado;
-    if (f == null) return null;
+    if (f == null) {
+      _ultimoError = null;
+      return null;
+    }
     final (crear, cambiar) = f;
     // Comprobado: crear el cambio exige PROCESS_SET_INFORMATION y aplicarlo, PROCESS_SUSPEND_RESUME.
     return _con(p, _configurar | _suspender, (h) => using((m) {
           final cambio = m<IntPtr>();
-          if (crear(cambio, _cambiarEstado, nullptr, h, 0) < 0) return null;
-          if (cambiar(cambio.value, h, 0, nullptr, 0, 0) >= 0) return cambio.value; // ProcessStateChangeSuspend
-          _closeHandle(cambio.value);
-          return null;
+          var st = crear(cambio, _cambiarEstado, nullptr, h, 0);
+          if (st >= 0) {
+            st = cambiar(cambio.value, h, 0, nullptr, 0, 0); // ProcessStateChangeSuspend
+            if (st < 0) _closeHandle(cambio.value);
+          }
+          _ultimoError = st < 0 ? st : 0;
+          return st < 0 ? null : cambio.value;
         }));
   }
 
@@ -378,7 +413,14 @@ class ProcesosWindows implements ControlProcesos {
   bool esPausa(int handle) => handle > 0 && _tipoDeHandle(handle) == _tipoPausa;
 
   @override
-  int pedirCierre(List<IdProceso> ps) {
+  int ventanas(List<IdProceso> ps) => _porVentana(ps, (_) => true);
+
+  @override
+  int pedirCierre(List<IdProceso> ps) =>
+      _porVentana(ps, (w) => _postMessage(w, 0x0010, 0, 0) != 0); // WM_CLOSE. Post y no Send: no espera a un programa que no responde
+
+  /// Llama a [hacer] con cada ventana visible de esos procesos y cuenta en cuántas dio true.
+  static int _porVentana(List<IdProceso> ps, bool Function(int ventana) hacer) {
     // Los handles quedan abiertos hasta el final: mientras tanto Windows no puede dar esos pid a otro proceso.
     final abiertos = <int, int>{};
     try {
@@ -395,12 +437,11 @@ class ProcesosWindows implements ControlProcesos {
       if (abiertos.isEmpty) return 0;
       return using((m) {
         final duenio = m<Uint32>();
-        var recibieron = 0;
+        var n = 0;
         final porVentana = NativeCallable<_PorVentana>.isolateLocal((int w, int _) {
           duenio.value = 0;
           _getWindowThreadProcessId(w, duenio);
-          // Post y no Send: no espera a un programa que no responde.
-          if (abiertos.containsKey(duenio.value) && _isWindowVisible(w) != 0 && _postMessage(w, 0x0010, 0, 0) != 0) recibieron++; // WM_CLOSE
+          if (abiertos.containsKey(duenio.value) && _isWindowVisible(w) != 0 && hacer(w)) n++;
           return 1;
         }, exceptionalReturn: 0);
         try {
@@ -408,7 +449,7 @@ class ProcesosWindows implements ControlProcesos {
         } finally {
           porVentana.close();
         }
-        return recibieron;
+        return n;
       });
     } finally {
       abiertos.values.forEach(_closeHandle);
@@ -416,5 +457,14 @@ class ProcesosWindows implements ControlProcesos {
   }
 
   @override
-  bool terminar(IdProceso p) => _con(p, _terminar, (h) => _terminateProcess(h, 1) != 0) ?? false;
+  bool terminar(IdProceso p) =>
+      _con(p, _terminar, (h) {
+        final st = _ntTerminateProcess(h, 1);
+        _ultimoError = st < 0 ? st : 0;
+        return st >= 0;
+      }) ??
+      false;
+
+  @override
+  int? get ultimoError => _ultimoError;
 }

@@ -17,7 +17,8 @@ import '../ayudas.dart';
 const EstadoEco _normal = (control: 0, estado: 0), _eficiente = (control: 1, estado: 1);
 
 /// Vive dentro del isolate. Cada clave pide un comportamiento, y lo que hace queda en `hechos.txt`:
-/// `morir…` termina el isolate, `lanza…` falla, `lento…` lo traba 600 ms; `cae…` muere al pausar su segundo proceso.
+/// `morir…` termina el isolate, `lanza…` falla, `lento…` lo traba 600 ms, `cae…` muere al pausar su segundo proceso y
+/// `pegado…` no se puede deshacer.
 class _Falso implements ControlProcesos {
   _Falso(this.datos);
   final String datos;
@@ -30,6 +31,7 @@ class _Falso implements ControlProcesos {
     if (clave.startsWith('morir')) Isolate.exit();
     if (clave.startsWith('lanza')) throw StateError('a propósito');
     if (clave.startsWith('lento')) sleep(const Duration(milliseconds: 600));
+    if (clave.startsWith('pegado')) return [(pid: 16, creado: 1)];
     return [for (final pid in clave.startsWith('cae') ? [4, 8] : [4]) (pid: pid, creado: 1)];
   }
 
@@ -42,6 +44,7 @@ class _Falso implements ControlProcesos {
   EstadoEco? leerEco(IdProceso p) => _eco[p] ?? _normal;
   @override
   bool ponerEco(IdProceso p, EstadoEco e) {
+    if (p.pid == 16 && e == _normal) return false;
     _eco[p] = e;
     return true;
   }
@@ -58,6 +61,10 @@ class _Falso implements ControlProcesos {
   void soltar(int handle) => _anotar('soltar $handle');
   @override
   bool esPausa(int handle) => handle == 1004;
+  @override
+  int get ultimoError => 0xC0000022 - 0x100000000;
+  @override
+  int ventanas(List<IdProceso> ps) => ps.length;
   @override
   int pedirCierre(List<IdProceso> ps) => ps.length;
   @override
@@ -137,37 +144,71 @@ void main() {
       final vistos = <Set<String>>[];
       c.alCambiar = () => vistos.add({...c.estado.keys});
       expect(await c.evaluar('a|1'), Tocable.si);
-      expect(await c.aplicar('a|1', TipoAccion.pausa), Resultado.bien);
+      expect((await c.aplicar('a|1', TipoAccion.pausa)).resultado, Resultado.bien);
       expect(vistos.last, {'a|1'});
       expect(c.estado['a|1']!.pausas.single.handle, 1004);
-      expect(await c.cerrar('b|1'), (resultado: Resultado.bien, ventanas: 1, procesos: 1));
+      expect(await c.cerrar('b|1'), (resultado: Resultado.bien, ventanas: 1, procesos: 1, reanudado: false));
       expect(await c.sigueAbierto('b|1'), isTrue);
-      expect(await c.forzar('b|1'), Resultado.bien);
-      expect(await c.revertir('a|1'), Resultado.bien);
+      expect((await c.forzar('b|1')).resultado, Resultado.bien);
+      expect((await c.revertir('a|1')).resultado, Resultado.bien);
       expect(c.estado, isEmpty);
-      expect(await c.aplicar('a|1', TipoAccion.eficiencia), Resultado.bien);
-      await c.revertirTodo();
+      expect((await c.aplicar('a|1', TipoAccion.eficiencia)).resultado, Resultado.bien);
+      expect((await c.revertirTodo()).sinDeshacer, isEmpty);
       expect(c.estado, isEmpty);
+    });
+
+    test('lo que no se pudo deshacer vuelve con su código, y figura pendiente aunque el isolate se relance', () async {
+      final c = await iniciar(_falso);
+      await c.aplicar('pegado|1', TipoAccion.eficiencia);
+      final r = await c.revertirTodo();
+      expect(r.sinDeshacer, {'pegado|1'});
+      expect(r.codigo, 0xC0000022 - 0x100000000);
+      expect(c.estado, isEmpty);
+      expect(c.pendientes, {'pegado|1'});
+      final otra = await c.revertir('pegado|1');
+      expect(otra, (resultado: Resultado.fallo, codigo: 0xC0000022 - 0x100000000));
+      await c.evaluar('morir|1');
+      await c.evaluar('a|1');
+      expect(c.pendientes, {'pegado|1'});
+    });
+
+    test('si no contesta, revertirTodo dice que no se sabe de ninguno', () async {
+      final c = await iniciar(_falso, limite: const Duration(milliseconds: 200));
+      await c.aplicar('a|1', TipoAccion.pausa);
+      final lento = c.evaluar('lento|1');
+      expect((await c.revertirTodo()).sinDeshacer, {'a|1'});
+      await lento;
+    });
+
+    test('deshacer una acción que otra reemplazó no toca la nueva', () async {
+      final c = await iniciar(_falso);
+      await c.aplicar('a|1', TipoAccion.eficiencia);
+      final vieja = c.estado['a|1']!.accion;
+      // Los dos salen antes de que la interfaz sepa de la pausa.
+      final pausa = c.aplicar('a|1', TipoAccion.pausa), deshacer = c.revertir('a|1', accion: vieja);
+      expect((await pausa).resultado, Resultado.bien);
+      expect((await deshacer).resultado, Resultado.terminado);
+      expect(c.estado['a|1']!.tipo, TipoAccion.pausa);
     });
 
     test('si muere en medio de un pedido, contesta fallo enseguida, se relanza con las pausas y se pueden deshacer', () async {
       final c = await iniciar(_falso);
       await c.aplicar('a|1', TipoAccion.pausa);
       final reloj = Stopwatch()..start();
-      expect(await c.aplicar('morir|1', TipoAccion.eficiencia), Resultado.fallo);
+      expect((await c.aplicar('morir|1', TipoAccion.eficiencia)).resultado, Resultado.fallo);
       expect(reloj.elapsed, lessThan(const Duration(seconds: 4)), reason: 'no espera el límite');
       expect(c.estado.keys, ['a|1']);
       // Se pide sin isolate: lo hace el que viene.
-      expect(await c.revertir('a|1'), Resultado.bien);
+      expect((await c.revertir('a|1')).resultado, Resultado.bien);
       expect(hechos().where((h) => h.startsWith('soltar')), ['soltar 1004']);
       expect(c.estado, isEmpty);
     });
 
     test('si muere entre dos pausas, se conoce la que llegó a abrir', () async {
       final c = await iniciar(_falso);
-      expect(await c.aplicar('cae|1', TipoAccion.pausa), Resultado.fallo);
+      expect((await c.aplicar('cae|1', TipoAccion.pausa)).resultado, Resultado.fallo);
       expect(c.estado['cae|1']!.pausas, [(id: (pid: 4, creado: 1), handle: 1004)]);
-      expect(await c.revertir('cae|1'), Resultado.bien);
+      expect((await c.revertir('cae|1')).resultado, Resultado.bien);
       expect(hechos().last, 'soltar 1004');
     });
 
@@ -176,26 +217,28 @@ void main() {
       expect(await c.evaluar('morir|1'), Tocable.nunca);
       expect(await c.sigueAbierto('morir|1'), isTrue);
       expect((await c.cerrar('morir|1')).resultado, Resultado.fallo);
-      expect(await c.forzar('morir|1'), Resultado.fallo);
+      expect((await c.forzar('morir|1')).resultado, Resultado.fallo);
     });
 
     test('un error en un pedido no tumba el isolate', () async {
       final c = await iniciar(_falso);
       final reloj = Stopwatch()..start();
-      expect(await c.aplicar('lanza|1', TipoAccion.pausa), Resultado.fallo);
+      expect((await c.aplicar('lanza|1', TipoAccion.pausa)).resultado, Resultado.fallo);
       expect(reloj.elapsed, lessThan(const Duration(seconds: 4)));
-      expect(await c.aplicar('a|1', TipoAccion.pausa), Resultado.bien);
+      expect((await c.aplicar('a|1', TipoAccion.pausa)).resultado, Resultado.bien);
     });
 
     test('si no contesta a tiempo, fallo; lo que venció en la cola no se hace después', () async {
       final c = await iniciar(_falso, limite: const Duration(milliseconds: 200));
       final lento = c.aplicar('lento|1', TipoAccion.pausa), detras = c.forzar('b|1');
-      expect(await lento, Resultado.fallo);
-      expect(await detras, Resultado.fallo);
+      expect((await lento).resultado, Resultado.fallo);
+      expect((await detras).resultado, Resultado.fallo);
+      expect(c.sinConfirmar('lento|1'), isTrue, reason: 'venció, pero todavía se puede aplicar');
       // Mientras está trabado no se le amontonan consultas.
       expect(await c.evaluar('z|1'), Tocable.nunca);
       await hasta(() => c.estado.containsKey('lento|1'), 'que termine lo que estaba haciendo');
-      expect(await c.revertir('lento|1'), Resultado.bien);
+      expect(c.sinConfirmar('lento|1'), isFalse);
+      expect((await c.revertir('lento|1')).resultado, Resultado.bien);
       expect(hechos().where((h) => h.endsWith('b|1') || h.endsWith('z|1')), isEmpty);
     });
 
@@ -217,13 +260,13 @@ void main() {
       final c = await iniciar(_arranqueLento, arranque: const Duration(milliseconds: 100));
       expect(reloj.elapsed, lessThan(const Duration(milliseconds: 700)));
       expect(c.puedePausar, isFalse);
-      expect(await c.aplicar('a|1', TipoAccion.pausa), Resultado.bien);
+      expect((await c.aplicar('a|1', TipoAccion.pausa)).resultado, Resultado.bien);
       expect(c.puedePausar, isTrue);
     });
 
     test('si muere al arrancar, se vuelve a lanzar', () async {
       final c = await iniciar(_arranqueRoto);
-      expect(await c.aplicar('a|1', TipoAccion.pausa), Resultado.bien);
+      expect((await c.aplicar('a|1', TipoAccion.pausa)).resultado, Resultado.bien);
     });
 
     test('salir con el isolate caído no espera el relanzamiento programado', () async {
@@ -320,7 +363,7 @@ void main() {
       final (id, _) = await quieto();
       await c.elegir(o, TipoAccion.pausa);
       expect((await c.cerrar(o)).estado, EstadoCierre.sinVentanas);
-      await c.elegir(o, TipoAccion.pausa);
+      expect(c.enCurso.single.tipo, TipoAccion.pausa, reason: 'sin ventanas sigue en pausa');
       expect(await c.forzarCierre(o), Resultado.bien);
       await hasta(() => p.evaluar(id) == Tocable.terminado, 'que termine, aun en pausa');
       expect((await c.cerrar(o)).estado, EstadoCierre.cerrado);

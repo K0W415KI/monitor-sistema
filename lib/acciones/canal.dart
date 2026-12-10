@@ -2,19 +2,25 @@
 import 'modelo.dart';
 
 /// Con [resultado] distinto de `bien` no se le pidió nada a nadie. `ventanas`: cuántas recibieron el pedido de cierre.
-typedef RespuestaCierre = ({Resultado resultado, int ventanas, int procesos});
+/// `reanudado`: estaba en pausa, y hubo que reanudarlo para que lo atienda.
+typedef RespuestaCierre = ({Resultado resultado, int ventanas, int procesos, bool reanudado});
+
+/// `sinDeshacer`: claves de los programas que no quedaron como estaban, o que no se sabe. `codigo`, como en [Hecho].
+typedef HechoTodo = ({Set<String> sinDeshacer, int? codigo});
 
 /// Ningún pedido lanza ni queda sin contestar: si el isolate no responde a tiempo, vuelve `fallo`, o lo que menos promete
 /// (no se puede tocar, sigue abierto).
 abstract interface class CanalAcciones {
-  Future<Resultado> aplicar(String clave, TipoAccion t);
-  Future<Resultado> revertir(String clave);
-  Future<void> revertirTodo();
+  Future<Hecho> aplicar(String clave, TipoAccion t);
+
+  /// Con [accion] (la de [estado]), sólo si sigue siendo esa; si no, `terminado`.
+  Future<Hecho> revertir(String clave, {int? accion});
+  Future<HechoTodo> revertirTodo();
   Future<Tocable> evaluar(String clave);
 
-  /// Pide el cierre a las ventanas del programa; si estaba en pausa, antes lo reanuda.
+  /// Pide el cierre a las ventanas del programa; si estaba en pausa y tiene alguna, antes lo reanuda.
   Future<RespuestaCierre> cerrar(String clave);
-  Future<Resultado> forzar(String clave);
+  Future<Hecho> forzar(String clave);
   Future<bool> sigueAbierto(String clave);
 
   /// En cada muestra. No se acumula: con uno sin contestar no se manda otro.
@@ -29,6 +35,13 @@ abstract interface class CanalAcciones {
   /// Lo que está en curso, según lo último que avisó el isolate.
   EstadoEjecutor get estado;
 
+  /// Programas que ya no están en curso, con algo que todavía no se pudo deshacer.
+  Set<String> get pendientes;
+
+  /// Se mandó aplicar algo a ese programa y todavía no se sabe en qué terminó, aunque el pedido ya se haya dado por
+  /// fallido: puede hacerse igual.
+  bool sinConfirmar(String clave);
+
   /// Se llama cuando pudo cambiar [estado] o [puedePausar], antes de contestar el pedido que lo causó.
   set alCambiar(void Function()? f);
 }
@@ -36,6 +49,7 @@ abstract interface class CanalAcciones {
 /// Con MONITOR_SIMULAR: nunca actúa sobre un programa, pero contesta y recuerda como si lo hiciera.
 class CanalSimulado implements CanalAcciones {
   final EstadoEjecutor _estado = {};
+  int _accion = 0;
   void Function()? _alCambiar;
 
   @override
@@ -45,13 +59,21 @@ class CanalSimulado implements CanalAcciones {
   EstadoEjecutor get estado => {..._estado};
 
   @override
-  bool get puedePausar => true;
+  Set<String> get pendientes => const {};
 
   @override
-  Future<Resultado> aplicar(String clave, TipoAccion t) async {
-    _estado[clave] = (tipo: t, pausas: const []);
+  bool sinConfirmar(String clave) => false;
+
+  @override
+  bool get puedePausar => true;
+
+  static const Hecho _bien = (resultado: Resultado.bien, codigo: null);
+
+  @override
+  Future<Hecho> aplicar(String clave, TipoAccion t) async {
+    if (_estado[clave]?.tipo != t) _estado[clave] = (tipo: t, accion: ++_accion, pausas: const []);
     _alCambiar?.call();
-    return Resultado.bien;
+    return _bien;
   }
 
   bool _quitar(String clave) {
@@ -61,12 +83,16 @@ class CanalSimulado implements CanalAcciones {
   }
 
   @override
-  Future<Resultado> revertir(String clave) async => _quitar(clave) ? Resultado.bien : Resultado.terminado;
+  Future<Hecho> revertir(String clave, {int? accion}) async {
+    final esa = accion == null || _estado[clave]?.accion == accion;
+    return esa && _quitar(clave) ? _bien : (resultado: Resultado.terminado, codigo: null);
+  }
 
   @override
-  Future<void> revertirTodo() async {
+  Future<HechoTodo> revertirTodo() async {
     _estado.clear();
     _alCambiar?.call();
+    return (sinDeshacer: const <String>{}, codigo: null);
   }
 
   @override
@@ -74,14 +100,15 @@ class CanalSimulado implements CanalAcciones {
 
   @override
   Future<RespuestaCierre> cerrar(String clave) async {
+    final enPausa = _estado[clave]?.tipo == TipoAccion.pausa;
     _quitar(clave);
-    return (resultado: Resultado.bien, ventanas: 1, procesos: 1);
+    return (resultado: Resultado.bien, ventanas: 1, procesos: 1, reanudado: enPausa);
   }
 
   @override
-  Future<Resultado> forzar(String clave) async {
+  Future<Hecho> forzar(String clave) async {
     _quitar(clave);
-    return Resultado.bien;
+    return _bien;
   }
 
   @override

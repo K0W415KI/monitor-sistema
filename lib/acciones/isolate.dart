@@ -19,20 +19,24 @@ import 'procesos.dart';
 /// Con qué se lanza el isolate. [previo] null: arranca la app, y se revierte lo que dejó la sesión anterior; si no, se
 /// relanzó con la app abierta y sigue con eso.
 class ArranqueAcciones {
-  const ArranqueAcciones(this.salida, this.datos, this.previo);
+  const ArranqueAcciones(this.salida, this.datos, this.previo, {this.pendientes = const {}});
   final SendPort salida;
   final String datos;
   final EstadoEjecutor? previo;
+  final Set<String> pendientes;
 }
 
 enum _Que { aplicar, revertir, revertirTodo, evaluar, cerrar, forzar, sigueAbierto, extender, olvidar }
 
 class _Pedido {
-  const _Pedido(this.n, this.que, this.clave, this.tipo, this.venceMs);
+  const _Pedido(this.n, this.que, {this.clave = '', this.tipo, this.accion, this.venceMs});
   final int n;
   final _Que que;
   final String clave;
   final TipoAccion? tipo;
+
+  /// Cuál deshacer.
+  final int? accion;
 
   /// Pasada esta hora no se hace: a la interfaz ya se le dijo que falló. Sólo en lo que cambia o cierra un programa;
   /// deshacer vale siempre.
@@ -40,26 +44,31 @@ class _Pedido {
 }
 
 class _Listo {
-  const _Listo(this.puerto, this.estado, {required this.puedePausar});
+  const _Listo(this.puerto, this.estado, this.pendientes, {required this.puedePausar});
   final SendPort puerto;
   final EstadoEjecutor estado;
+  final Set<String> pendientes;
   final bool puedePausar;
 }
 
 class _AvisoPausa {
-  const _AvisoPausa(this.clave, this.pausa, {required this.abierta});
+  const _AvisoPausa(this.clave, this.accion, this.pausa, {required this.abierta});
   final String clave;
+
+  /// null al soltarla, si el programa ya salió de lo que está en curso.
+  final int? accion;
   final Pausa pausa;
   final bool abierta;
 }
 
 class _Respuesta {
-  const _Respuesta(this.n, this.valor, this.estado);
+  const _Respuesta(this.n, this.valor, this.estado, this.pendientes);
   final int n;
 
   /// null: venció o falló.
   final Object? valor;
   final EstadoEjecutor estado;
+  final Set<String> pendientes;
 }
 
 // ---------- Adentro del isolate ----------
@@ -71,8 +80,9 @@ void _principal(ArranqueAcciones a) {
 
 /// Atiende los pedidos de a uno, sobre [procesos] (en las pruebas, falsos).
 void atenderAcciones(ArranqueAcciones a, ControlProcesos procesos) {
-  final ejecutor = Ejecutor(procesos, Diario(Directory(a.datos)),
-      alCambiarPausa: (clave, p, {required abierta}) => a.salida.send(_AvisoPausa(clave, p, abierta: abierta)));
+  late final Ejecutor ejecutor;
+  ejecutor = Ejecutor(procesos, Diario(Directory(a.datos)),
+      alCambiarPausa: (clave, p, {required abierta}) => a.salida.send(_AvisoPausa(clave, ejecutor.estado[clave]?.accion, p, abierta: abierta)));
   final cierre = Cierre(procesos, ejecutor);
 
   T? seguro<T>(String que, T Function() f) {
@@ -87,21 +97,25 @@ void atenderAcciones(ArranqueAcciones a, ControlProcesos procesos) {
   Object? atender(_Pedido p) {
     final vence = p.venceMs;
     if (vence != null && DateTime.now().millisecondsSinceEpoch > vence) return null;
+    ejecutor.codigo = null;
+    Hecho hecho(Resultado r) => (resultado: r, codigo: ejecutor.codigo);
     switch (p.que) {
       case _Que.aplicar:
-        return ejecutor.aplicar(p.clave, p.tipo!);
+        return hecho(ejecutor.aplicar(p.clave, p.tipo!));
       case _Que.revertir:
-        return ejecutor.revertir(p.clave);
+        return hecho(ejecutor.revertir(p.clave, accion: p.accion));
       case _Que.evaluar:
         return ejecutor.evaluar(p.clave);
       case _Que.cerrar:
         return cierre.pedir(p.clave);
       case _Que.forzar:
-        return cierre.forzar(p.clave);
+        return hecho(cierre.forzar(p.clave));
       case _Que.sigueAbierto:
         return cierre.sigueAbierto(p.clave);
       case _Que.revertirTodo:
         ejecutor.revertirTodo();
+        final HechoTodo r = (sinDeshacer: ejecutor.pendientes, codigo: ejecutor.codigo);
+        return r;
       case _Que.extender:
         ejecutor.extender();
       case _Que.olvidar:
@@ -111,13 +125,13 @@ void atenderAcciones(ArranqueAcciones a, ControlProcesos procesos) {
   }
 
   final previo = a.previo;
-  seguro('el arranque', () => previo == null ? ejecutor.recuperar() : ejecutor.adoptar(previo));
+  seguro('el arranque', () => previo == null ? ejecutor.recuperar() : ejecutor.adoptar(previo, pendientes: a.pendientes));
   final pedidos = ReceivePort();
-  a.salida.send(_Listo(pedidos.sendPort, ejecutor.estado, puedePausar: seguro('puedePausar', () => procesos.puedePausar) ?? false));
+  a.salida.send(_Listo(pedidos.sendPort, ejecutor.estado, ejecutor.pendientes, puedePausar: seguro('puedePausar', () => procesos.puedePausar) ?? false));
   pedidos.listen((p) {
     if (p is! _Pedido) return;
     final valor = seguro(p.que.name, () => atender(p));
-    a.salida.send(_Respuesta(p.n, valor, ejecutor.estado));
+    a.salida.send(_Respuesta(p.n, valor, ejecutor.estado, ejecutor.pendientes));
   });
 }
 
@@ -164,6 +178,9 @@ class CanalIsolate implements CanalAcciones {
   final _enEspera = <_Pedido>[];
   final _sinContestar = <int, Completer<Object?>>{};
   int _n = 0;
+
+  /// Claves de los `aplicar` mandados y sin contestar, también los que ya vencieron: ver [sinConfirmar].
+  final _aplicando = <int, String>{};
   bool _extendiendo = false;
 
   /// Un pedido venció y desde entonces no llegó nada: no se le amontonan consultas.
@@ -179,6 +196,7 @@ class CanalIsolate implements CanalAcciones {
   bool _detenido = false;
 
   EstadoEjecutor _estado = {};
+  Set<String> _pendientes = const {};
   bool _puedePausar = false;
   void Function()? _alCambiar;
 
@@ -189,12 +207,18 @@ class CanalIsolate implements CanalAcciones {
   EstadoEjecutor get estado => _estado;
 
   @override
+  Set<String> get pendientes => _pendientes;
+
+  @override
+  bool sinConfirmar(String clave) => _aplicando.containsValue(clave);
+
+  @override
   bool get puedePausar => _puedePausar;
 
   Future<void> _lanzar(EstadoEjecutor? previo) async {
     _lanzado = DateTime.now();
     try {
-      _isolate = await Isolate.spawn(_principal, ArranqueAcciones(_entrada.sendPort, _datos, previo),
+      _isolate = await Isolate.spawn(_principal, ArranqueAcciones(_entrada.sendPort, _datos, previo, pendientes: _pendientes),
           debugName: 'acciones', onError: _errores.sendPort, onExit: _fin.sendPort, errorsAreFatal: false);
     } catch (e) {
       anotar('no se pudo lanzar el isolate de acciones: ${describir(e)}', name: 'acciones');
@@ -237,10 +261,11 @@ class CanalIsolate implements CanalAcciones {
         _puerto = m.puerto;
         _puedePausar = m.puedePausar;
         _estado = m.estado;
-        for (final p in _enEspera) {
-          m.puerto.send(p);
-        }
-        _enEspera.clear();
+        _pendientes = m.pendientes;
+        _aplicando.clear(); // los del isolate anterior: este estado ya dice en qué terminaron
+        _enEspera
+          ..forEach(_mandar)
+          ..clear();
         if (_olvidar) _mandarOlvido();
         if (!_primero.isCompleted) _primero.complete();
         _alCambiar?.call();
@@ -254,21 +279,29 @@ class CanalIsolate implements CanalAcciones {
           if (m.abierta) m.pausa,
         ];
         if (pausas.isNotEmpty) {
-          _estado = {..._estado, m.clave: (tipo: TipoAccion.pausa, pausas: pausas)};
+          _estado = {..._estado, m.clave: (tipo: TipoAccion.pausa, accion: m.accion ?? actual!.accion, pausas: pausas)};
         } else if (actual?.tipo == TipoAccion.pausa) {
           _estado = {..._estado}..remove(m.clave);
         }
       case _Respuesta():
         _estado = m.estado;
+        _pendientes = m.pendientes;
+        _aplicando.remove(m.n);
         _alCambiar?.call();
         _sinContestar.remove(m.n)?.complete(m.valor);
     }
   }
 
+  void _mandar(_Pedido p) {
+    if (p.que == _Que.aplicar) _aplicando[p.n] = p.clave;
+    _puerto!.send(p);
+  }
+
   /// [siFalla] es lo que se contesta si el isolate termina, falla o no responde a tiempo.
-  Future<T> _pedir<T extends Object>(_Que que, T siFalla, {String clave = '', TipoAccion? tipo, bool vence = false}) async {
+  Future<T> _pedir<T extends Object>(_Que que, T siFalla, {String clave = '', TipoAccion? tipo, int? accion, bool vence = false}) async {
     if (_detenido) return siFalla;
-    final p = _Pedido(++_n, que, clave, tipo, vence ? DateTime.now().add(_limite).millisecondsSinceEpoch : null);
+    final p = _Pedido(++_n, que,
+        clave: clave, tipo: tipo, accion: accion, venceMs: vence ? DateTime.now().add(_limite).millisecondsSinceEpoch : null);
     final c = _sinContestar[p.n] = Completer<Object?>();
     final plazo = Timer(_limite, () {
       anotar('El isolate de acciones no contestó a tiempo: ${que.name}', name: 'acciones');
@@ -276,24 +309,25 @@ class CanalIsolate implements CanalAcciones {
       _enEspera.remove(p);
       _sinContestar.remove(p.n)?.complete(null);
     });
-    final puerto = _puerto;
-    puerto == null ? _enEspera.add(p) : puerto.send(p);
+    _puerto == null ? _enEspera.add(p) : _mandar(p);
     final v = await c.future;
     plazo.cancel();
     return v is T ? v : siFalla;
   }
 
-  @override
-  Future<Resultado> aplicar(String clave, TipoAccion t) => _pedir(_Que.aplicar, Resultado.fallo, clave: clave, tipo: t, vence: true);
+  static const Hecho _fallo = (resultado: Resultado.fallo, codigo: null);
 
   @override
-  Future<Resultado> revertir(String clave) => _pedir(_Que.revertir, Resultado.fallo, clave: clave);
+  Future<Hecho> aplicar(String clave, TipoAccion t) => _pedir(_Que.aplicar, _fallo, clave: clave, tipo: t, vence: true);
 
   @override
-  Future<void> revertirTodo() {
+  Future<Hecho> revertir(String clave, {int? accion}) => _pedir(_Que.revertir, _fallo, clave: clave, accion: accion);
+
+  @override
+  Future<HechoTodo> revertirTodo() {
     // Lo usa la salida: no hay tiempo de esperar el relanzamiento programado.
     if (_relanzar != null) _relanzarYa();
-    return _pedir(_Que.revertirTodo, false);
+    return _pedir(_Que.revertirTodo, (sinDeshacer: {..._estado.keys, ..._pendientes}, codigo: null));
   }
 
   @override
@@ -301,23 +335,22 @@ class CanalIsolate implements CanalAcciones {
 
   @override
   Future<RespuestaCierre> cerrar(String clave) =>
-      _pedir(_Que.cerrar, (resultado: Resultado.fallo, ventanas: 0, procesos: 0), clave: clave, vence: true);
+      _pedir(_Que.cerrar, (resultado: Resultado.fallo, ventanas: 0, procesos: 0, reanudado: false), clave: clave, vence: true);
 
   @override
-  Future<Resultado> forzar(String clave) => _pedir(_Que.forzar, Resultado.fallo, clave: clave, vence: true);
+  Future<Hecho> forzar(String clave) => _pedir(_Que.forzar, _fallo, clave: clave, vence: true);
 
   @override
   Future<bool> sigueAbierto(String clave) async => _trabado || await _pedir(_Que.sigueAbierto, true, clave: clave);
 
   @override
   void extender() {
-    final puerto = _puerto;
-    if (_extendiendo || puerto == null) return;
+    if (_extendiendo || _puerto == null) return;
     _extendiendo = true;
     // Sin plazo: hasta que conteste (o termine) no se le manda otro.
     final n = ++_n, c = _sinContestar[n] = Completer<Object?>();
     unawaited(c.future.then((_) => _extendiendo = false));
-    puerto.send(_Pedido(n, _Que.extender, '', null, null));
+    _mandar(_Pedido(n, _Que.extender));
   }
 
   @override

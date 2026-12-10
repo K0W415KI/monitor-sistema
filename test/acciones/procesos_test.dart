@@ -28,6 +28,8 @@ int _handlesPropios() {
   }
 }
 
+const _accesoDenegado = 0xC0000022 - 0x100000000, _pidInvalido = 0xC000000B - 0x100000000; // NTSTATUS, con signo
+
 typedef _InformacionN = Int32 Function(IntPtr, Int32, Pointer<Uint32>, Uint32);
 typedef _Informacion = int Function(int, int, Pointer<Uint32>, int);
 
@@ -347,6 +349,64 @@ void main() {
       expect(p.pausar(id), isNull);
     }, tags: ['nativo']);
 
+    test('ultimoError: 0 si salió bien, el motivo si Windows lo dio y null si no lo hay', () async {
+      final id = await quieto();
+      for (final (que, hacer) in <(String, Object? Function(IdProceso))>[
+        ('leer', p.leerEco),
+        ('poner', (q) => p.ponerEco(q, (control: 0, estado: 0))),
+      ]) {
+        hacer(id);
+        expect(p.ultimoError, 0, reason: que);
+        hacer((pid: 0x7FFFFFFC, creado: 1));
+        expect(p.ultimoError, _pidInvalido, reason: que);
+        hacer((pid: id.pid, creado: id.creado + 1));
+        expect(p.ultimoError, isNull, reason: '$que: es otro proceso, no hay código');
+      }
+      if (p.puedePausar) {
+        p.soltar(p.pausar(id)!);
+        expect(p.ultimoError, 0);
+      }
+      _negarPermisos(id.pid);
+      for (final (que, hacer) in <(String, Object? Function())>[
+        ('poner', () => p.ponerEco(id, (control: 1, estado: 1))),
+        ('pausar', () => p.pausar(id)),
+        ('terminar', () => p.terminar(id)),
+      ]) {
+        p.leerEco(id);
+        expect(p.ultimoError, 0);
+        hacer();
+        if (que != 'pausar' || p.puedePausar) expect(p.ultimoError, _accesoDenegado, reason: que);
+        p.evaluar(id);
+        p.ventanas([id]);
+        if (que != 'pausar' || p.puedePausar) expect(p.ultimoError, _accesoDenegado, reason: 'evaluar y ventanas no lo cambian');
+      }
+      final otro = await quieto();
+      expect(p.terminar(otro), isTrue);
+      expect(p.ultimoError, 0);
+    }, tags: ['nativo']);
+
+    test('NtSetInformationProcess con la clase 77 pone lo mismo que la función documentada y da el motivo', () async {
+      final id = await quieto();
+      final abrir = _k32.lookupFunction<IntPtr Function(Uint32, Int32, Uint32), int Function(int, int, int)>('OpenProcess');
+      final cerrar = _k32.lookupFunction<Int32 Function(IntPtr), int Function(int)>('CloseHandle');
+      final poner = DynamicLibrary.open('ntdll.dll').lookupFunction<_InformacionN, _Informacion>('NtSetInformationProcess');
+      final s = calloc<Uint32>(3)
+        ..[0] = 1
+        ..[1] = 1
+        ..[2] = 1;
+      final bien = abrir(0x1200, 0, id.pid), sinPermiso = abrir(0x1000, 0, id.pid);
+      try {
+        expect(poner(sinPermiso, 77, s, 12), _accesoDenegado);
+        expect(_mascaras(id.pid), (0, 0));
+        expect(poner(bien, 77, s, 12), 0);
+        expect(_mascaras(id.pid), (1, 1));
+      } finally {
+        cerrar(bien);
+        cerrar(sinPermiso);
+        calloc.free(s);
+      }
+    }, tags: ['nativo']);
+
     test('pedir el cierre llega a la ventana visible del proceso y sólo si es ese proceso', () async {
       // Ventana de 1×1 fuera de la pantalla, sin foco ni botón en la barra de tareas.
       final (x, id) = await powershell(r'''
@@ -367,6 +427,8 @@ while ($v.Handle -ne [IntPtr]::Zero -and $r.Elapsed.TotalSeconds -lt 180) { [Sys
       expect(p.pedirCierre([(pid: id.pid, creado: id.creado + 1)]), 0);
       final sinVentana = await quieto();
       expect(p.pedirCierre([sinVentana]), 0);
+      expect([p.ventanas([sinVentana]), p.ventanas([sinVentana, id])], [0, 1]);
+      expect(p.evaluar(id), Tocable.si, reason: 'contar no cierra');
       expect(p.pedirCierre([sinVentana, id]), 1);
       await hasta(() => p.evaluar(id) == Tocable.terminado, 'que el programa se cierre');
       expect(p.evaluar(sinVentana), Tocable.si);

@@ -15,17 +15,21 @@ import 'modelo.dart';
 
 /// Una acción puesta y sin deshacer. Conserva su [id] mientras siga siendo la misma acción sobre ese programa.
 class EnCurso {
-  const EnCurso({required this.id, required this.clave, required this.nombre, required this.tipo, required this.origen, required this.desde});
+  const EnCurso({required this.id, required this.clave, required this.nombre, required this.tipo, required this.origen, required this.desde, this.accion = 0});
   final String id, clave, nombre;
   final TipoAccion tipo;
   final Origen origen;
   final DateTime desde;
+
+  /// Cuál es para el isolate: deshacer ésta no deshace otra que la haya reemplazado.
+  final int accion;
 }
 
 enum EstadoCierre { cerrado, sigueAbierto, sinVentanas, error }
 
-/// `error` sólo viene con [EstadoCierre.error].
-typedef CierrePedido = ({EstadoCierre estado, Resultado? error});
+/// `error` sólo viene con [EstadoCierre.error]. `reanudado`: estaba en pausa y se lo reanudó para pedirle el cierre; si sigue
+/// abierto, ya no está en pausa.
+typedef CierrePedido = ({EstadoCierre estado, Resultado? error, bool reanudado});
 
 /// Lo último que se pidió para un programa: el canal sólo conoce su clave.
 class _Intento {
@@ -44,7 +48,8 @@ class _Averiguado {
 typedef _Ignorado = ({TipoIncidente tipo, String? clave, String id, DateTime desde, DateTime cuando});
 
 class ControlAcciones extends ChangeNotifier {
-  /// [alCambiarProgramas] recibe las claves con una acción en curso cada vez que cambian (líneas base del motor).
+  /// [alCambiarProgramas] recibe las claves de los programas alterados cada vez que cambian: con una acción en curso, o con
+  /// algo que todavía no se pudo deshacer (líneas base del motor).
   ControlAcciones(this._canal, {DateTime Function()? reloj, this.alCambiarProgramas}) : _reloj = reloj ?? DateTime.now {
     _canal.alCambiar = _conciliar;
     _conciliar();
@@ -58,6 +63,8 @@ class ControlAcciones extends ChangeNotifier {
   final _intentos = <String, _Intento>{};
   final _tocables = <String, _Averiguado>{};
   final _ignorados = <_Ignorado>[];
+  final _cierres = <String, Future<CierrePedido>>{};
+  Set<String> _alterados = const {};
   final _conteo = <(String, Origen), Map<String, int>>{};
   bool _puedePausar = false, _saliendo = false, _cerrado = false;
   int _n = 0;
@@ -76,61 +83,68 @@ class ControlAcciones extends ChangeNotifier {
 
   // ---------- Acciones que se deshacen ----------
 
-  /// La elige el dueño. Si ya estaba puesta por el modo automático, pasa a ser suya.
+  /// La elige el dueño. Si ya había una puesta por el modo automático, desde que lo pide es suya, aunque el pedido falle.
   Future<Resultado> elegir(Objetivo o, TipoAccion t) => actuar(o, t, Origen.elegida);
 
   /// Una automática nunca reemplaza a la que eligió el dueño: da `fallo`.
   Future<Resultado> actuar(Objetivo o, TipoAccion t, Origen origen) async {
     if (_saliendo) return Resultado.fallo;
     final previo = _intentos[o.clave];
-    final delDuenio = _curso[o.clave]?.origen == Origen.elegida || (previo != null && previo.enVuelo && previo.origen == Origen.elegida);
-    if (origen == Origen.automatica && delDuenio) return Resultado.fallo;
-    final intento = _intentos[o.clave] = _Intento(o.nombre, origen);
-    final r = await _canal.aplicar(o.clave, t);
-    intento.enVuelo = false;
     final a = _curso[o.clave];
-    if (origen == Origen.elegida && a != null && a.tipo == t && a.origen == Origen.automatica) {
-      _curso[o.clave] = EnCurso(id: a.id, clave: a.clave, nombre: a.nombre, tipo: a.tipo, origen: origen, desde: a.desde);
+    // Un pedido del dueño que venció todavía puede hacerse: hasta saberlo, el programa es suyo.
+    final pidioElDuenio = previo?.origen == Origen.elegida && (previo!.enVuelo || _canal.sinConfirmar(o.clave));
+    if (origen == Origen.automatica && (a?.origen == Origen.elegida || pidioElDuenio)) return Resultado.fallo;
+    final intento = _intentos[o.clave] = _Intento(o.nombre, origen);
+    if (origen == Origen.elegida && a?.origen == Origen.automatica) {
+      _curso[o.clave] = EnCurso(id: a!.id, clave: a.clave, nombre: a.nombre, tipo: a.tipo, origen: origen, desde: a.desde, accion: a.accion);
       _avisar();
     }
-    _anotar(t.name, origen, r.name);
-    return r;
+    final r = await _canal.aplicar(o.clave, t);
+    intento.enVuelo = false;
+    _anotarHecho(t.name, origen, r);
+    return r.resultado;
   }
 
-  /// `terminado` si esa acción ya no está en curso. Con `parcial` o `fallo` quedó algo sin deshacer, que se sigue
+  /// `terminado` si esa acción ya no está en curso, también si otra la reemplazó mientras tanto. Con `parcial` o `fallo` quedó algo sin deshacer, que se sigue
   /// intentando; si el isolate no llegó a contestar, la acción sigue en [enCurso].
   Future<Resultado> deshacer(String id) async {
     final a = _curso.values.where((x) => x.id == id).firstOrNull;
     if (a == null) return Resultado.terminado;
-    final r = await _canal.revertir(a.clave);
-    _anotar('deshacer ${a.tipo.name}', a.origen, r.name);
-    return r;
+    final r = await _canal.revertir(a.clave, accion: a.accion);
+    _anotarHecho('deshacer ${a.tipo.name}', a.origen, r);
+    return r.resultado;
   }
 
-  Future<void> deshacerTodo() async {
+  /// Devuelve los programas que no quedaron del todo como estaban (vacía si salió bien), también los que venían de antes.
+  /// Si siguen en [enCurso], no se llegó a deshacer; si no, se sigue intentando.
+  Future<List<Objetivo>> deshacerTodo() async {
     final eran = enCurso;
-    await _canal.revertirTodo();
+    final r = await _canal.revertirTodo();
     for (final a in eran) {
-      // «pedido» y no «bien»: los procesos que no se pudieron restaurar los anota el isolate.
-      _anotar('deshacer ${a.tipo.name}', a.origen, _curso[a.clave]?.id == a.id ? Resultado.fallo.name : 'pedido');
+      final falta = r.sinDeshacer.contains(a.clave);
+      _anotarHecho('deshacer ${a.tipo.name}', a.origen, (resultado: falta ? Resultado.fallo : Resultado.bien, codigo: r.codigo));
     }
+    return [for (final clave in r.sinDeshacer) Objetivo(clave, _nombre(clave))];
   }
 
   // ---------- Cerrar ----------
 
-  /// Pide el cierre y espera hasta [U.esperaCierre] a que el programa termine.
-  Future<CierrePedido> cerrar(Objetivo o) async {
-    final r = await _cerrar(o.clave);
-    _anotar('cerrar', Origen.elegida, r.error?.name ?? r.estado.name);
-    return r;
-  }
+  /// Pide el cierre y espera hasta [U.esperaCierre] a que el programa termine. Con uno ya pedido para ese programa, devuelve
+  /// ése y no lo pide otra vez.
+  Future<CierrePedido> cerrar(Objetivo o) => _cierres[o.clave] ??= () async {
+        final r = await _cerrar(o.clave);
+        unawaited(_cierres.remove(o.clave));
+        _anotar('cerrar', Origen.elegida, r.error?.name ?? r.estado.name);
+        return r;
+      }();
 
   Future<CierrePedido> _cerrar(String clave) async {
-    if (_saliendo) return (estado: EstadoCierre.error, error: Resultado.fallo);
+    if (_saliendo) return (estado: EstadoCierre.error, error: Resultado.fallo, reanudado: false);
     final r = await _canal.cerrar(clave);
-    if (r.resultado == Resultado.terminado) return (estado: EstadoCierre.cerrado, error: null);
-    if (r.resultado != Resultado.bien) return (estado: EstadoCierre.error, error: r.resultado);
-    if (r.ventanas == 0) return (estado: EstadoCierre.sinVentanas, error: null);
+    CierrePedido queda(EstadoCierre e) => (estado: e, error: e == EstadoCierre.error ? r.resultado : null, reanudado: r.reanudado);
+    if (r.resultado == Resultado.terminado) return queda(EstadoCierre.cerrado);
+    if (r.resultado != Resultado.bien) return queda(EstadoCierre.error);
+    if (r.ventanas == 0) return queda(EstadoCierre.sinVentanas);
     final vence = Completer<void>();
     final plazo = Timer(U.esperaCierre, vence.complete);
     try {
@@ -138,9 +152,9 @@ class ControlAcciones extends ChangeNotifier {
         final sigue = await Future.any([_canal.sigueAbierto(clave), vence.future.then((_) => true)]);
         if (!sigue) {
           _canal.extender(); // si estaba en curso, que salga ya
-          return (estado: EstadoCierre.cerrado, error: null);
+          return queda(EstadoCierre.cerrado);
         }
-        if (vence.isCompleted) return (estado: EstadoCierre.sigueAbierto, error: null);
+        if (vence.isCompleted) return queda(EstadoCierre.sigueAbierto);
         await Future.any([Future<void>.delayed(U.sondeoCierre), vence.future]);
       }
     } finally {
@@ -152,9 +166,9 @@ class ControlAcciones extends ChangeNotifier {
   Future<Resultado> forzarCierre(Objetivo o) async {
     if (_saliendo) return Resultado.fallo;
     final r = await _canal.forzar(o.clave);
-    _anotar('forzar cierre', Origen.elegida, r.name);
+    _anotarHecho('forzar cierre', Origen.elegida, r);
     _canal.extender();
-    return r;
+    return r.resultado;
   }
 
   // ---------- Ignorar ----------
@@ -222,7 +236,11 @@ class ControlAcciones extends ChangeNotifier {
   Future<void> alSalir(Duration espera) async {
     _saliendo = true;
     try {
-      await _canal.revertirTodo().timeout(espera);
+      final r = await _canal.revertirTodo().timeout(espera);
+      if (r.sinDeshacer.isNotEmpty) {
+        anotar('al salir quedaron ${r.sinDeshacer.length} programas sin deshacer (${textoCodigo(r.codigo)}): se hace al volver a abrir la app',
+            name: 'salida', cadaVez: true);
+      }
     } catch (e) {
       anotar('al salir no se pudo confirmar que se deshicieron las acciones: ${describir(e)}', name: 'salida');
     }
@@ -233,35 +251,42 @@ class ControlAcciones extends ChangeNotifier {
   /// Pone [enCurso] al día con lo que informa el isolate, que es quien sabe qué está puesto.
   void _conciliar() {
     if (_cerrado) return;
-    final estado = _canal.estado, antes = {..._curso.keys};
+    final estado = _canal.estado;
     var cambio = _puedePausar != _canal.puedePausar;
     _puedePausar = _canal.puedePausar;
     _curso.removeWhere((clave, a) {
-      if (estado[clave]?.tipo == a.tipo) return false;
+      if (estado[clave]?.accion == a.accion) return false;
       return cambio = true;
     });
-    for (final MapEntry(key: clave, value: (:tipo, pausas: _)) in estado.entries) {
+    for (final MapEntry(key: clave, value: (:tipo, :accion, pausas: _)) in estado.entries) {
       if (_curso.containsKey(clave)) continue;
       final i = _intentos[clave], t = _reloj();
       _curso[clave] = EnCurso(
         id: '${t.millisecondsSinceEpoch}-${++_n}', // único también entre sesiones: queda en avisos viejos
         clave: clave,
-        nombre: i?.nombre ?? nombreVisible(nombreDeClave(clave)),
+        nombre: _nombre(clave),
         tipo: tipo,
         origen: i?.origen ?? Origen.elegida,
         desde: t,
+        accion: accion,
       );
       cambio = true;
     }
-    if (!cambio) return;
-    final ahora = {..._curso.keys};
-    if (!setEquals(antes, ahora)) alCambiarProgramas?.call(ahora);
-    _avisar();
+    final alterados = {..._curso.keys, ..._canal.pendientes};
+    if (!setEquals(_alterados, alterados)) alCambiarProgramas?.call(_alterados = alterados);
+    if (cambio) _avisar();
   }
 
-  /// Al registro y al reporte: qué, origen y resultado; nunca el programa.
-  void _anotar(String que, Origen origen, String resultado) {
-    anotar('$que (${origen.name}): $resultado', name: 'acciones');
+  String _nombre(String clave) => _intentos[clave]?.nombre ?? nombreVisible(nombreDeClave(clave));
+
+  void _anotarHecho(String que, Origen origen, Hecho h) {
+    final conCodigo = h.resultado == Resultado.fallo || h.resultado == Resultado.parcial;
+    _anotar(que, origen, h.resultado.name, detalle: conCodigo ? ' (${textoCodigo(h.codigo)})' : '');
+  }
+
+  /// Al registro, cada vez, y al reporte: qué, origen y resultado; nunca el programa.
+  void _anotar(String que, Origen origen, String resultado, {String detalle = ''}) {
+    anotar('$que (${origen.name}): $resultado$detalle', name: 'acciones', cadaVez: true);
     (_conteo[(que, origen)] ??= {}).update(resultado, (n) => n + 1, ifAbsent: () => 1);
   }
 

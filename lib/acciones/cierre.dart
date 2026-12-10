@@ -13,12 +13,17 @@ class Cierre {
   /// A quiénes se les pidió cerrar, por clave, hasta ver que terminaron.
   final _pedidos = <String, List<IdProceso>>{};
 
-  /// WM_CLOSE a las ventanas visibles. Un programa en pausa no lo atendería: antes se lo reanuda.
+  /// WM_CLOSE a las ventanas visibles. Un programa en pausa no lo atendería: antes se lo reanuda, y ya no vuelve a la pausa.
+  /// Si no tiene ventanas no hay qué pedirle, y queda en pausa.
   RespuestaCierre pedir(String clave) {
     final (resultado, vivos) = _vivos(clave);
-    if (resultado != Resultado.bien) return (resultado: resultado, ventanas: 0, procesos: 0);
-    if (ejecutor.estado[clave]?.tipo == TipoAccion.pausa) ejecutor.revertir(clave);
-    return (resultado: Resultado.bien, ventanas: procesos.pedirCierre(vivos), procesos: vivos.length);
+    if (resultado != Resultado.bien) return (resultado: resultado, ventanas: 0, procesos: 0, reanudado: false);
+    final enPausa = ejecutor.estado[clave]?.tipo == TipoAccion.pausa;
+    if (enPausa) {
+      if (procesos.ventanas(vivos) == 0) return (resultado: Resultado.bien, ventanas: 0, procesos: vivos.length, reanudado: false);
+      ejecutor.revertir(clave);
+    }
+    return (resultado: Resultado.bien, ventanas: procesos.pedirCierre(vivos), procesos: vivos.length, reanudado: enPausa);
   }
 
   /// Termina los procesos sin avisarles. El que se cerró solo en el medio no cuenta como falla.
@@ -27,7 +32,11 @@ class Cierre {
     if (resultado != Resultado.bien) return resultado;
     var mal = 0;
     for (final p in vivos) {
-      if (!procesos.terminar(p) && procesos.evaluar(p) != Tocable.terminado) mal++;
+      if (procesos.terminar(p)) continue;
+      final codigo = procesos.ultimoError;
+      if (procesos.evaluar(p) == Tocable.terminado) continue;
+      ejecutor.anotarCodigo(codigo);
+      mal++;
     }
     if (mal == 0) return Resultado.bien;
     return mal == vivos.length ? Resultado.fallo : Resultado.parcial;

@@ -70,6 +70,17 @@ void main() {
       expect('[x]'.allMatches(leer()), hasLength(2));
     });
 
+    test('con cadaVez se escribe siempre, aunque sea igual, pero el tope por minuto vale', () {
+      r.escribir('acciones', 'eficiencia (elegida): bien', cadaVez: true);
+      r.escribir('acciones', 'eficiencia (elegida): bien', cadaVez: true);
+      expect('\n'.allMatches(leer()), hasLength(2));
+      expect(leer(), isNot(contains('se repitió')));
+      for (var i = 0; i < 100; i++) {
+        r.escribir('acciones', 'eficiencia (elegida): bien', cadaVez: true);
+      }
+      expect('\n'.allMatches(leer()).length, lessThanOrEqualTo(RegistroLocal.maxPorMinuto));
+    });
+
     test('si el reloj va para atrás, no queda callado', () {
       r.escribir('x', 'igual');
       ahora = ahora.subtract(const Duration(days: 1));

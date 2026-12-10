@@ -27,37 +27,46 @@ class _Canal implements CanalAcciones {
   void avisar() => _alCambiar?.call();
 
   Resultado alAplicar = Resultado.bien, alRevertir = Resultado.bien, alForzar = Resultado.bien;
+  int? codigo;
+  int _n = 0;
+  @override
+  Set<String> pendientes = {};
+  final sinSaber = <String>{};
+  @override
+  bool sinConfirmar(String clave) => sinSaber.contains(clave);
 
   /// Con false, lo que se pide no cambia [estado].
   bool actua = true;
-  RespuestaCierre alCerrar = (resultado: Resultado.bien, ventanas: 1, procesos: 1);
+  RespuestaCierre alCerrar = (resultado: Resultado.bien, ventanas: 1, procesos: 1, reanudado: false);
   bool abierto = true;
-  Future<void>? demoraRevertirTodo, demoraAplicar;
+  Future<void>? demoraRevertirTodo, demoraAplicar, demoraCerrar;
   final evaluaciones = <String, List<Completer<Tocable>>>{};
 
   @override
-  Future<Resultado> aplicar(String clave, TipoAccion t) async {
+  Future<Hecho> aplicar(String clave, TipoAccion t) async {
     pedidos.add('aplicar $clave ${t.name}');
     if (demoraAplicar != null) await demoraAplicar;
-    if (actua) estado = {...estado, clave: (tipo: t, pausas: const [])};
+    if (actua && estado[clave]?.tipo != t) estado = {...estado, clave: (tipo: t, accion: ++_n, pausas: const [])};
     avisar();
-    return alAplicar;
+    return (resultado: alAplicar, codigo: codigo);
   }
 
   @override
-  Future<Resultado> revertir(String clave) async {
+  Future<Hecho> revertir(String clave, {int? accion}) async {
     pedidos.add('revertir $clave');
+    expect(accion, estado[clave]?.accion);
     if (actua) estado = {...estado}..remove(clave);
     avisar();
-    return alRevertir;
+    return (resultado: alRevertir, codigo: codigo);
   }
 
   @override
-  Future<void> revertirTodo() async {
+  Future<HechoTodo> revertirTodo() async {
     pedidos.add('revertirTodo');
-    if (demoraRevertirTodo != null) return demoraRevertirTodo;
+    if (demoraRevertirTodo != null) await demoraRevertirTodo;
     if (actua) estado = {};
     avisar();
+    return (sinDeshacer: {...estado.keys, ...pendientes}, codigo: codigo);
   }
 
   @override
@@ -71,13 +80,14 @@ class _Canal implements CanalAcciones {
   @override
   Future<RespuestaCierre> cerrar(String clave) async {
     pedidos.add('cerrar $clave');
+    if (demoraCerrar != null) await demoraCerrar;
     return alCerrar;
   }
 
   @override
-  Future<Resultado> forzar(String clave) async {
+  Future<Hecho> forzar(String clave) async {
     pedidos.add('forzar $clave');
-    return alForzar;
+    return (resultado: alForzar, codigo: codigo);
   }
 
   @override
@@ -149,6 +159,74 @@ void main() {
       expect((c.enCurso.single.origen, c.enCurso.single.id), (Origen.elegida, e.id));
     });
 
+    test('pasa a ser suya apenas lo pide, y lo sigue siendo si el pedido falla', () async {
+      await c.actuar(_a, TipoAccion.eficiencia, Origen.automatica);
+      final e = c.enCurso.single, demora = Completer<void>();
+      canal
+        ..demoraAplicar = demora.future
+        ..actua = false
+        ..alAplicar = Resultado.fallo;
+      final f = c.elegir(_a, TipoAccion.pausa);
+      expect((c.enCurso.single.origen, c.enCurso.single.id), (Origen.elegida, e.id));
+      demora.complete();
+      expect(await f, Resultado.fallo);
+      expect((c.enCurso.single.origen, c.enCurso.single.tipo), (Origen.elegida, TipoAccion.eficiencia));
+      expect(await c.actuar(_a, TipoAccion.eficiencia, Origen.automatica), Resultado.fallo);
+    });
+
+    test('un pedido del dueño que venció sigue siendo suyo hasta saber en qué terminó', () async {
+      canal
+        ..actua = false
+        ..alAplicar = Resultado.fallo
+        ..sinSaber.add(_a.clave);
+      await c.elegir(_a, TipoAccion.pausa);
+      expect(await c.actuar(_a, TipoAccion.eficiencia, Origen.automatica), Resultado.fallo);
+      expect(canal.cuantos('aplicar'), 1);
+      // Al final no se hizo: el modo automático vuelve a poder.
+      canal
+        ..sinSaber.clear()
+        ..actua = true
+        ..alAplicar = Resultado.bien;
+      expect(await c.actuar(_a, TipoAccion.eficiencia, Origen.automatica), Resultado.bien);
+      expect(c.enCurso.single.origen, Origen.automatica);
+    });
+
+    test('la misma acción deshecha y puesta de nuevo entre dos avisos es otra', () async {
+      await c.elegir(_a, TipoAccion.pausa);
+      final id = c.enCurso.single.id;
+      canal
+        ..estado = {_a.clave: (tipo: TipoAccion.pausa, accion: 901, pausas: const [])}
+        ..avisar();
+      expect(c.enCurso.single.id, isNot(id));
+      expect(await c.deshacer(id), Resultado.terminado);
+      expect(c.enCurso, hasLength(1));
+    });
+
+    test('deshacer todo devuelve los que no quedaron como estaban, con su nombre', () async {
+      await c.elegir(_a, TipoAccion.eficiencia);
+      await c.elegir(_b, TipoAccion.eficiencia);
+      canal.pendientes = {_a.clave};
+      expect([for (final o in await c.deshacerTodo()) (o.clave, o.nombre)], [(_a.clave, _a.nombre)]);
+      canal.pendientes = {};
+      expect(await c.deshacerTodo(), isEmpty);
+    });
+
+    test('las líneas base siguen congeladas mientras quede algo sin deshacer', () async {
+      await c.elegir(_a, TipoAccion.eficiencia);
+      canal
+        ..pendientes = {_a.clave}
+        ..alRevertir = Resultado.parcial;
+      await c.deshacer(c.enCurso.single.id);
+      expect(c.enCurso, isEmpty);
+      expect(congeladas, [
+        {_a.clave}
+      ]);
+      canal
+        ..pendientes = {}
+        ..avisar();
+      expect(congeladas.last, isEmpty);
+    });
+
     test('una automática no pisa la del dueño, tampoco si todavía no terminó de aplicarse', () async {
       final demora = Completer<void>();
       canal.demoraAplicar = demora.future;
@@ -176,7 +254,7 @@ void main() {
       await c.elegir(_a, TipoAccion.pausa);
       canal
         ..actua = true
-        ..estado = {_a.clave: (tipo: TipoAccion.pausa, pausas: const [])}
+        ..estado = {_a.clave: (tipo: TipoAccion.pausa, accion: 900, pausas: const [])}
         ..avisar();
       expect((c.enCurso.single.nombre, c.enCurso.single.origen), (_a.nombre, Origen.elegida));
       expect(await c.deshacer(c.enCurso.single.id), Resultado.bien);
@@ -342,29 +420,49 @@ void main() {
 
     testWidgets('con ventanas espera 5 s y dice que sigue abierto', (t) async {
       final (r, ms) = await pedir(t);
-      expect(r, (estado: EstadoCierre.sigueAbierto, error: null));
+      expect(r, (estado: EstadoCierre.sigueAbierto, error: null, reanudado: false));
       expect(ms, inInclusiveRange(4900, 5200));
     });
 
     testWidgets('si se cierra antes, no espera de más', (t) async {
       final (r, ms) = await pedir(t, seCierraA: 1000);
-      expect(r, (estado: EstadoCierre.cerrado, error: null));
+      expect(r, (estado: EstadoCierre.cerrado, error: null, reanudado: false));
       expect(ms, lessThanOrEqualTo(1500));
       expect(canal.pedidos.last, 'extender', reason: 'para que salga enseguida de lo que está en curso');
     });
 
     testWidgets('sin ventanas contesta enseguida', (t) async {
-      canal.alCerrar = (resultado: Resultado.bien, ventanas: 0, procesos: 3);
+      canal.alCerrar = (resultado: Resultado.bien, ventanas: 0, procesos: 3, reanudado: false);
       final (r, ms) = await pedir(t);
       expect((r!.estado, ms), (EstadoCierre.sinVentanas, 0));
       expect(canal.cuantos('sigue'), 0);
     });
 
     testWidgets('el error del isolate vuelve tal cual; si ya no estaba, quedó cerrado', (t) async {
-      canal.alCerrar = (resultado: Resultado.requiereAdmin, ventanas: 0, procesos: 0);
-      expect((await pedir(t)).$1, (estado: EstadoCierre.error, error: Resultado.requiereAdmin));
-      canal.alCerrar = (resultado: Resultado.terminado, ventanas: 0, procesos: 0);
+      canal.alCerrar = (resultado: Resultado.requiereAdmin, ventanas: 0, procesos: 0, reanudado: false);
+      expect((await pedir(t)).$1, (estado: EstadoCierre.error, error: Resultado.requiereAdmin, reanudado: false));
+      canal.alCerrar = (resultado: Resultado.terminado, ventanas: 0, procesos: 0, reanudado: false);
       expect((await pedir(t)).$1!.estado, EstadoCierre.cerrado);
+    });
+
+    test('pedirlo de nuevo mientras espera devuelve el mismo, sin otro WM_CLOSE; después, es otro', () async {
+      final demora = Completer<void>();
+      canal
+        ..demoraCerrar = demora.future
+        ..abierto = false;
+      final uno = c.cerrar(_a), dos = c.cerrar(_a);
+      unawaited(c.cerrar(_b));
+      expect(identical(uno, dos), isTrue);
+      demora.complete();
+      expect((await dos).estado, EstadoCierre.cerrado);
+      expect((canal.cuantos('cerrar ${_a.clave}'), canal.cuantos('cerrar ${_b.clave}')), (1, 1));
+      await c.cerrar(_a);
+      expect(canal.cuantos('cerrar ${_a.clave}'), 2);
+    });
+
+    testWidgets('si estaba en pausa y hubo que reanudarlo, lo dice', (t) async {
+      canal.alCerrar = (resultado: Resultado.bien, ventanas: 1, procesos: 1, reanudado: true);
+      expect((await pedir(t)).$1, (estado: EstadoCierre.sigueAbierto, error: null, reanudado: true));
     });
 
     test('forzar devuelve el resultado', () async {
@@ -394,6 +492,49 @@ void main() {
     });
   });
 
+  group('registro', () {
+    late Directory dir;
+    setUp(() {
+      dir = Directory.systemTemp.createTempSync('control_registro_');
+      iniciarRegistro(dir, archivoRegistroApp);
+    });
+    tearDown(() {
+      cerrarRegistro();
+      dir.deleteSync(recursive: true);
+    });
+    String leer() => File('${dir.path}/$archivoRegistroApp').readAsStringSync();
+
+    test('dos acciones iguales dejan dos líneas cada una', () async {
+      for (var i = 0; i < 2; i++) {
+        await c.elegir(_a, TipoAccion.eficiencia);
+        await c.deshacer(c.enCurso.single.id);
+      }
+      expect('] eficiencia (elegida): bien'.allMatches(leer()), hasLength(2));
+      expect('] deshacer eficiencia (elegida): bien'.allMatches(leer()), hasLength(2));
+    });
+
+    test('una falla lleva el código de Windows, o dice que no lo hay', () async {
+      canal
+        ..alAplicar = Resultado.fallo
+        ..codigo = 0xC0000022 - 0x100000000;
+      await c.elegir(_a, TipoAccion.eficiencia);
+      canal.codigo = null;
+      await c.elegir(_a, TipoAccion.eficiencia);
+      expect(leer(), stringContainsInOrder(['fallo (0xC0000022)', 'fallo (sin código)']));
+      expect(c.conteo.single.resultados, {'fallo': 2}, reason: 'el reporte cuenta por resultado');
+    });
+
+    test('al salir se anota si algo quedó sin deshacer', () async {
+      await c.elegir(_a, TipoAccion.eficiencia);
+      canal
+        ..pendientes = {_a.clave}
+        ..codigo = 0xC0000022 - 0x100000000;
+      await c.alSalir(const Duration(seconds: 1));
+      expect(leer(), contains('quedaron 1 programas sin deshacer (0xC0000022)'));
+      expect(leer(), isNot(contains('ecreto')));
+    });
+  });
+
   test('el registro y el conteo llevan tipo, origen y resultado, nunca el programa', () async {
     final dir = Directory.systemTemp.createTempSync('control_acciones_');
     iniciarRegistro(dir, archivoRegistroApp);
@@ -406,7 +547,7 @@ void main() {
     canal.alAplicar = Resultado.parcial;
     await c.elegir(_a, TipoAccion.eficiencia);
     await c.actuar(_b, TipoAccion.eficiencia, Origen.automatica);
-    canal.alCerrar = (resultado: Resultado.nunca, ventanas: 0, procesos: 0);
+    canal.alCerrar = (resultado: Resultado.nunca, ventanas: 0, procesos: 0, reanudado: false);
     await c.cerrar(_a);
     await c.forzarCierre(_a);
     c.ignorar(_inc());

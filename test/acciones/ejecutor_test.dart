@@ -43,6 +43,9 @@ class _Equipo implements ControlProcesos {
     return p;
   }
 
+  @override
+  int? ultimoError = 0;
+
   _P? _de(IdProceso id) => ps.where((p) => p.vivo && p.id == id).firstOrNull;
   bool pausado(_P p) => pausas.values.contains(p.id);
   int cuenta(String que) => hechos.where((h) => h.startsWith(que)).length;
@@ -78,6 +81,7 @@ class _Equipo implements ControlProcesos {
   @override
   EstadoEco? leerEco(IdProceso id) {
     final p = _de(id);
+    ultimoError = p == null || p.fallaLeer ? -1 : 0;
     return p == null || p.fallaLeer ? null : p.eco;
   }
 
@@ -86,6 +90,7 @@ class _Equipo implements ControlProcesos {
     expect(evaluados, contains(id), reason: 'actuó sin evaluar');
     hechos.add('eco ${id.pid}');
     final p = _de(id);
+    ultimoError = p == null || p.fallaPoner ? -2 : 0;
     if (p == null || p.fallaPoner) return false;
     expect(p.tocable, Tocable.si);
     p.eco = e;
@@ -97,6 +102,7 @@ class _Equipo implements ControlProcesos {
     expect(evaluados, contains(id), reason: 'actuó sin evaluar');
     hechos.add('pausa ${id.pid}');
     final p = _de(id);
+    ultimoError = p == null || p.fallaPausar ? -3 : 0;
     if (p == null || p.fallaPausar) return null;
     expect(p.tocable, Tocable.si);
     expect(pausado(p), isFalse, reason: 'pausado dos veces');
@@ -110,6 +116,8 @@ class _Equipo implements ControlProcesos {
     expect(pausas.remove(handle), isNotNull, reason: 'handle soltado dos veces o ajeno');
   }
 
+  @override
+  int ventanas(List<IdProceso> ps) => fail('no corresponde');
   @override
   int pedirCierre(List<IdProceso> ps) => fail('no corresponde');
   @override
@@ -873,6 +881,104 @@ void main() {
       bloqueo.closeSync();
       expect(relanzado().recuperar(), 1);
       expect(p.eco, _nuncaEco);
+    });
+  });
+
+  group('código de la falla', () {
+    test('es el de la primera que falló, en cada acción', () {
+      eq.abrir(a);
+      eq.abrir(a).fallaPoner = true;
+      eq.abrir(a).fallaLeer = true;
+      expect(ej.aplicar(a, TipoAccion.eficiencia), Resultado.parcial);
+      expect(ej.codigo, -1, reason: 'el que no se pudo leer falla antes de poner los demás');
+      ej.codigo = null;
+      eq.abrir(b).fallaPausar = true;
+      expect(ej.aplicar(b, TipoAccion.pausa), Resultado.fallo);
+      expect(ej.codigo, -3);
+    });
+
+    test('al deshacer también; y nada si salió bien o el proceso terminó', () {
+      final p = eq.abrir(a);
+      ej.aplicar(a, TipoAccion.eficiencia);
+      expect(ej.codigo, isNull);
+      p.fallaPoner = true;
+      expect(ej.revertir(a), Resultado.fallo);
+      expect(ej.codigo, -2);
+      ej.codigo = null;
+      p.vivo = false;
+      pasa(const Duration(minutes: 1));
+      ej.extender();
+      expect(ej.codigo, isNull);
+    });
+  });
+
+  group('deshacer sólo esa acción', () {
+    test('si otra la reemplazó, no toca nada', () {
+      final p = eq.abrir(a);
+      ej.aplicar(a, TipoAccion.eficiencia);
+      final vieja = ej.estado[a]!.accion;
+      ej.aplicar(a, TipoAccion.pausa);
+      expect(ej.revertir(a, accion: vieja), Resultado.terminado);
+      expect(eq.pausado(p), isTrue);
+      expect(ej.revertir(a, accion: ej.estado[a]!.accion), Resultado.bien);
+      expect(eq.pausado(p), isFalse);
+    });
+
+    test('la misma acción puesta de nuevo es otra; repetirla sin deshacer, no; y sobrevive al relanzamiento', () {
+      eq.abrir(a);
+      ej.aplicar(a, TipoAccion.eficiencia);
+      final primera = ej.estado[a]!.accion;
+      ej.aplicar(a, TipoAccion.eficiencia);
+      expect(ej.estado[a]!.accion, primera);
+      final previo = ej.estado;
+      ej = relanzado()..adoptar(previo);
+      expect(ej.estado[a]!.accion, primera);
+      ej.revertir(a);
+      ej.aplicar(a, TipoAccion.eficiencia);
+      expect(ej.estado[a]!.accion, isNot(primera));
+    });
+  });
+
+  group('pendientes', () {
+    test('un programa que no se pudo deshacer figura hasta que se deshace', () {
+      final p = eq.abrir(a);
+      ej.aplicar(a, TipoAccion.eficiencia);
+      expect(ej.pendientes, isEmpty);
+      p.fallaPoner = true;
+      ej.revertirTodo();
+      expect(ej.estado, isEmpty);
+      expect(ej.pendientes, {a});
+      ej = relanzado()..adoptar(ej.estado, pendientes: ej.pendientes);
+      expect(ej.pendientes, {a}, reason: 'también al relanzar el isolate');
+      p.fallaPoner = false;
+      pasa(const Duration(minutes: 1));
+      ej.extender();
+      expect(ej.pendientes, isEmpty);
+    });
+
+    test('o hasta que el programa termina', () {
+      final p = eq.abrir(a);
+      ej.aplicar(a, TipoAccion.eficiencia);
+      p.fallaPoner = true;
+      ej.revertir(a);
+      expect(ej.pendientes, {a});
+      p.vivo = false;
+      pasa(const Duration(minutes: 1));
+      ej.extender();
+      expect(ej.pendientes, isEmpty);
+    });
+
+    test('con el archivo ilegible no se sabe: figura', () {
+      eq.abrir(a);
+      ej.aplicar(a, TipoAccion.eficiencia);
+      final previo = ej.estado;
+      final bloqueo = File('${carpeta.path}${Platform.pathSeparator}acciones.json').openSync(mode: FileMode.append)..lockSync(FileLock.exclusive);
+      ej = relanzado()..adoptar(previo);
+      expect(ej.revertir(a), Resultado.fallo);
+      expect(ej.pendientes, {a});
+      bloqueo.closeSync();
+      ej.extender();
+      expect(ej.pendientes, isEmpty);
     });
   });
 
