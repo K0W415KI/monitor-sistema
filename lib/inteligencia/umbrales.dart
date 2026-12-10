@@ -217,6 +217,10 @@ abstract final class U {
   /// a otro que no hizo nada [propuesta].
   static const cpuObjetivo = 15.0;
 
+  /// En memoria, la causa sólo es el objetivo si ella misma creció al menos estos MB en la ventana del incidente: al
+  /// cerrarse la que lo provocó, con la memoria todavía alta, otra que creció poco se lleva todo el aumento [propuesta].
+  static const aumentoObjetivoMB = 256;
+
   /// Un incidente de temperatura sólo se atribuye a una app con la CPU total desde este % y, si su base está madura,
   /// con z ≥ [zAdelanto] sobre ella; si no, es del sistema [propuesta].
   static const cpuCalorAtribuible = 50.0;

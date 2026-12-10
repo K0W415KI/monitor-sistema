@@ -504,8 +504,13 @@ class DetectorCulpables {
   Objetivo? _objetivo(int r, Muestra m, _Cand c, {required bool causa, required bool primerPlano, required bool esperado}) {
     final e = c.e;
     if (nuncaObjetivo(e.clave)) return null;
+    // e.cpu es el de la última fila guardada (AppsComoGuardadas): una app que se calma y sale de las U.appsTopHistorial de
+    // más CPU lo conserva hasta la instantánea del minuto. Quien actúe solo tiene que mirar antes el consumo en vivo.
     if (r == _cpu && !(m.cpu >= U.cpuCalorAtribuible && e.cpu >= U.cpuObjetivo)) return null;
-    if (causa) return Objetivo(e.clave, e.visible, enAviso: true, automatico: true);
+    if (causa) {
+      if (r == _mem && c.aumento < U.aumentoObjetivoMB * _mb) return null;
+      return Objetivo(e.clave, e.visible, enAviso: true, automatico: true);
+    }
     final soloEnLaApp = primerPlano ? _mitadDelConsumo(r, c) : esperado && esCompilacion(e.app);
     return soloEnLaApp ? Objetivo(e.clave, e.visible) : null;
   }

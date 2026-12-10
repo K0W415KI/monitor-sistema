@@ -297,6 +297,33 @@ void main() {
       expect(mostroChrome, isTrue);
     }
 
+    for (final (suba, hay) in [(20, false), (100, false), (255, false), (256, true), (500, true)]) {
+      test('memoria que sigue alta (99 → 92 %) y otro que crece $suba MB: ${hay ? 'pasa a ser él' : 'nadie'}', () {
+        final v = _Vivo();
+        Incidente? i;
+        for (var k = 0; k < 90; k++) {
+          i = v.tick('memoria:', [_app('render', mb: 3000 + k * 60), _app('chrome', mb: 2000), _app('Code', mb: 500)], ramPct: 99);
+        }
+        _es(i!.objetivo, 'render', 'render', enAviso: true, automatico: true);
+        // Un minuto a 92 %, con el otro creciendo, y después baja hasta que el incidente cierra.
+        var abiertos = 0, causaChrome = 0;
+        Objetivo? ultimo;
+        for (var k = 0; k < 120; k++) {
+          i = v.tick('memoria:', [_app('chrome', mb: 2000 + math.min((k + 1) * 20, suba)), _app('Code', mb: 500)],
+              ramPct: k < 60 ? 92 : 70, fin: [if (k == 0) _clave('render')]);
+          if (i == null) break;
+          abiertos++;
+          if (i.causa?.app == 'Chrome') causaChrome++;
+          if (!hay || k >= 60) expect(i.objetivo, isNull, reason: 'tick $k');
+          if (k == 59) ultimo = i.objetivo;
+        }
+        expect(i, isNull); // se cerró
+        expect(abiertos, greaterThan(60));
+        expect(causaChrome, greaterThan(30)); // lo que se muestra sí pasa a Chrome
+        if (hay) _es(ultimo, 'chrome', 'Chrome', enAviso: true, automatico: true);
+      });
+    }
+
     test('la memoria se va a agotar (proyección): sólo con el commit ya alto, y nadie al cerrarse el que crecía', () {
       var t = t0;
       final mo = MotorInteligente(reloj: () => t);
