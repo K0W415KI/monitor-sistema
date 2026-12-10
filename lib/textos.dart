@@ -1,0 +1,384 @@
+/// Todos los textos visibles de la app, en español neutro. Fuera de este archivo
+/// sólo pueden aparecer datos (nombres de apps, números), nunca frases del producto.
+abstract final class Tx {
+  // Secciones
+  static const resumen = 'Resumen';
+  static const rendimiento = 'Rendimiento';
+  static const disco = 'Disco';
+  static const historial = 'Historial';
+  static const ajustes = 'Ajustes';
+
+  // Encabezado
+  static const miEquipo = 'Mi equipo';
+  static const nombreApp = 'Monitor del sistema';
+  static const enTiempoReal = 'En tiempo real';
+  static const enPausa = 'En pausa';
+  static const pausarVista = 'Pausar la vista';
+  static const reanudarVista = 'Reanudar la vista';
+  static String sinLecturasDesde(String h) => 'Sin lecturas desde $h';
+  static const escritorioRemoto = 'Escritorio remoto · sin animaciones';
+  static const escritorioRemotoAyuda =
+      'Por Escritorio remoto Windows dibuja sin tarjeta gráfica: las animaciones se apagan para no gastar CPU. Vuelven solas en una sesión local.';
+  static const enVivo = 'En vivo · cada 2 s';
+
+  // Niveles y confianza
+  static const info = 'Información';
+  static const advertencia = 'Advertencia';
+  static const critico = 'Crítico';
+  static String confianza(String n) => 'Confianza: $n';
+  static const alta = 'alta';
+  static const media = 'media';
+  static const baja = 'baja';
+
+  // Gráficos
+  static const ahora = 'ahora';
+
+  // Resumen
+  static const ultimos15 = 'Últimos 15 minutos';
+  static const hace15 = '−15 min';
+  static const hace1h = '−1 h';
+
+  /// Gráfico con menos de 30 muestras (un minuto).
+  static const juntandoDatos = 'Juntando datos…';
+  static const mayorConsumo = 'Mayor consumo';
+  static const enAumento = 'en aumento';
+  static const verDetalles = 'Ver detalles';
+  static const cpu = 'CPU';
+  static const memoria = 'Memoria';
+  static const temperatura = 'Temperatura';
+  static const potencia = 'Potencia';
+  static const presionTermica = 'Presión térmica';
+
+  /// Detalle tras el valor en la tarjeta Temperatura: «Elevada · presión térmica».
+  static const presionTermicaDetalle = 'presión térmica';
+  static const sinDatos = 'Sin datos';
+  static const presionNormal = 'Normal';
+  static const presionElevada = 'Elevada';
+  static const presionFrenando = 'Frenando';
+  static const sinTemperaturaCpu = 'Sin temperatura del procesador';
+  static const verComo = 'Ver cómo';
+  static const sinPotencia = 'Sin datos · este equipo no informa la potencia del procesador';
+
+  // Rendimiento
+  static const incidentes = 'Incidentes';
+  static String incidentesN(int n) => 'Incidentes ($n)';
+  static const sinIncidentes = 'Sin incidentes en este momento';
+  static const proceso = 'Proceso';
+  static const consumo = 'Consumo';
+  static const papel = 'Papel';
+  static const ultimaHora = 'Última hora';
+  static String procesosN(int n) => '$n procesos';
+  static const frenandoPorCalor = 'Frenando por calor';
+  static const sinFrenoTermico = 'Sin freno térmico';
+  static const sinTemperaturas = 'Sin temperaturas';
+  static const nucleos = 'Núcleos';
+  static const puntoCaliente = 'Punto caliente';
+  static const reloj = 'Reloj';
+  static const ventilador = 'Ventilador';
+  static const detenido = 'detenido';
+  static String usadoDeTotal(String u, String t) => '$u de $t';
+  static const descargando = 'Descargando';
+  static const enchufada = 'Enchufada';
+  static const cargando = 'Cargando';
+  static const completa = 'completa';
+  static const carga = 'Carga';
+  static const capacidad = 'Capacidad';
+  static const desgaste = 'Desgaste';
+  static const ciclos = 'Ciclos';
+  static const noInformado = 'no informado';
+  static const memoriaCompartida = 'Memoria compartida';
+  static const procesos = 'Procesos';
+  static const equipo = 'Equipo';
+  static const tarjetaGrafica = 'Tarjeta gráfica';
+  static const causaProbable = 'Causa probable';
+  static const acciones = 'Acciones';
+  static const procesosInvolucrados = 'Procesos involucrados';
+  static const cargaRepartida = 'Carga repartida';
+  static const causa = 'causa';
+  static const afectado = 'afectado';
+  static const estable = 'estable';
+  static const papelEsperado = 'esperado';
+  static String desde(String h, String d) => 'desde $h · $d';
+  static String yMas(int n) => 'y $n más';
+
+  // Datos de incidentes por regla
+  static String enUso(String pct) => '$pct en uso';
+  static String sostenido(String pct) => '$pct sostenido';
+  static String quedanLibres(String gb) => 'Quedan $gb libres';
+  static String aumentoDe(String app, String g, String d) => '$app aumentó $g en $d';
+  static String aproximado(String v) => '≈ $v';
+  static String aumentoEn(String g, String d) => '+$g en $d';
+  static String enMinutos(int n) => '$n min';
+
+  // Explicación de la causa
+  static const aumento = 'Aumento';
+  static const parteDelAumento = 'Parte del aumento total';
+  static String sinApp(String app) => 'Sin $app, la memoria estaría en';
+  static const empezo = 'Empezó';
+  static String antesQueElResto(String d) => '$d antes que el resto';
+  static String sinAppCpu(String app) => 'Sin $app, la CPU estaría en';
+  static String sinAppCommit(String app) => 'Sin $app, la memoria comprometida estaría en';
+  static const baseDelSistema = 'base del sistema';
+  static const parteDeLaCpu = 'Parte de la CPU';
+  static String esperado(String carga) => 'esperado: $carga';
+
+  // Cargas conocidas (se muestran como «esperado», nunca como causa)
+  static const cargaDefender = 'Análisis de Microsoft Defender';
+  static const cargaUpdate = 'Windows Update';
+  static const cargaIndexacion = 'Indexación de Windows';
+  static const cargaCompilacion = 'Compilación';
+
+  /// Nombre de producto por imagen (en minúsculas, sin `.exe`); las que no están se muestran tal cual.
+  static const nombresApps = {
+    'chrome': 'Chrome',
+    'msedge': 'Microsoft Edge',
+    'firefox': 'Firefox',
+    'brave': 'Brave',
+    'opera': 'Opera',
+    'code': 'Visual Studio Code',
+    'devenv': 'Visual Studio',
+    'ms-teams': 'Microsoft Teams',
+    'teams': 'Microsoft Teams',
+    'outlook': 'Outlook',
+    'olk': 'Outlook',
+    'winword': 'Word',
+    'excel': 'Excel',
+    'powerpnt': 'PowerPoint',
+    'onenote': 'OneNote',
+    'onedrive': 'OneDrive',
+    'explorer': 'Explorador de archivos',
+    'msmpeng': 'Microsoft Defender',
+    'searchindexer': 'Indexador de búsqueda',
+    'tiworker': 'Instalador de módulos de Windows',
+    'spotify': 'Spotify',
+    'discord': 'Discord',
+    'slack': 'Slack',
+    'zoom': 'Zoom',
+    'steam': 'Steam',
+    'vmmem': 'WSL y máquinas virtuales',
+    'vmmemwsl': 'WSL',
+  };
+
+  // Historial
+  static const periodo1h = '1 h';
+  static const periodo24h = '24 h';
+  static const periodo7d = '7 días';
+  static const periodo30d = '30 días';
+  static const sinDatosPeriodo = 'Todavía no hay datos de este período';
+  static String aprendiendo(int d, int de) =>
+      'Aprendiendo lo normal de este equipo · día $d de $de';
+  static const sinTendencia = 'Sin tendencia clara';
+  static const otrasProyecciones = 'Otras proyecciones';
+  static String cadaPunto(int p) => 'cada punto: $p % de probabilidad';
+  /// «1 día», «N días».
+  static String dias(int n) => n == 1 ? '1 día' : '$n días';
+
+  /// «entre 12 y 20 días»; con los dos iguales, «en ≈ N días»; desde 0, «en menos de N días»; con el máximo en 0,
+  /// «en menos de un día».
+  static String entreDias(int a, int b) => b <= 0
+      ? enMenosDeUnDia
+      : a == b
+          ? enDias(a)
+          : a <= 0
+              ? 'en menos de ${dias(b)}'
+              : 'entre $a y ${dias(b)}';
+  static String masProbable(int d) => d <= 0 ? 'más probable: menos de un día' : 'más probable: ${dias(d)}';
+  static const metrica = 'Métrica';
+  static String discoSeLlena(String u) => 'Disco $u: se llena';
+  static String posibleFuga(String app) => 'Posible fuga · $app';
+  static const vidaSsd = 'Vida del SSD al ritmo actual';
+  static const saludBateria = 'Salud de la batería';
+  static const frenoTemperatura = 'Freno por temperatura';
+  static const sinRiesgo = 'sin riesgo';
+  static String anios(int n) => n <= 0 ? 'menos de un año' : (n == 1 ? '≈ 1 año' : '≈ $n años');
+  /// Salud y desgaste por mes; sin desgaste medible (0), sólo la salud.
+  static String bateriaTasa(int pct, int porMes) => porMes <= 0 ? '$pct %' : '$pct % · −$porMes %/mes';
+  static String enDias(int d) => d <= 0 ? enMenosDeUnDia : 'en ≈ ${dias(d)}';
+  static String enMasDeDias(int d) => d <= 0 ? enMenosDeUnDia : 'en más de ${dias(d)}';
+  static String podriaLlenarseEn(int d) => d <= 0 ? 'podría llenarse en menos de un día' : 'podría llenarse en ≈ ${dias(d)}';
+  static const masDeUnAnio = 'más de un año';
+  static const sinEspacio = 'sin espacio libre';
+  static const enMenosDeUnDia = 'en menos de un día';
+  static String posibleEn(String d) => 'posible en $d';
+  static String posibleEnDias(int d) => d <= 0 ? 'posible en menos de un día' : 'posible en ≈ ${dias(d)}';
+  /// [rango]: de `rangoDuracion` («12 a 25 min»).
+  static String limiteEntre(String rango) => 'llega al límite en $rango';
+  static String vidaSsdDisco(int n) => 'Vida del disco $n al ritmo actual';
+  static String masDeAnios(int n) => 'más de $n años';
+  static String vecesHoy(int n) => n == 1 ? '1 vez en las últimas 24 h' : '$n veces en las últimas 24 h';
+  static String frenoEn(int s) => 'posible en $s s';
+  static String fugaRitmo(int mb) => '+$mb MB/h';
+  static const memoriaComprometidaProy = 'Memoria comprometida';
+  static String limiteEn(String d) => 'llega al límite en ≈ $d';
+  static const memoriaSeAgota = 'La memoria comprometida se agota';
+  static const riesgoFreno = 'Riesgo de freno por temperatura';
+  static String saludPct(int pct) => '$pct %';
+  static const autonomia = 'Autonomía con la batería';
+  static String autonomiaEntre(String a, String b) => 'entre $a y $b';
+
+  // Disco
+  static const libre = 'Libre';
+  static const actividad = 'Actividad';
+  static const latencia = 'Latencia';
+  static const salud = 'Salud';
+  static String enCola(int n) => '$n en cola';
+  static const abrirAlmacenamiento = 'Abrir configuración de almacenamiento';
+  static String deTotalUsado(String total, String pct) => 'de $total · $pct usado';
+  static String escritos(String tb) => '$tb escritos';
+  static const unidades = 'Unidades';
+  static const uso = 'Uso';
+  static const saludCorrecta = 'Correcto';
+  static const saludRevisar = 'Revisar';
+  static const sinDiscos = 'No se encontraron discos';
+  static const sinUnidad = 'sin unidad en Windows';
+  static String unidadSuelta(String letra) => 'Unidad $letra:';
+  static String discoN(int n) => 'Disco $n';
+
+  /// Tipo de conexión del disco (vacío si no se conoce).
+  static String busDisco(String bus) => switch (bus) {
+        'nvme' => 'NVMe',
+        'sata' => 'SATA',
+        'usb' => 'USB',
+        'raid' => 'RAID',
+        _ => '',
+      };
+
+  // Barra
+  static const ram = 'RAM';
+  static const bateria = 'Batería';
+  static String libres(String gb) => '$gb libres';
+
+  // Bandeja y avisos
+  static const abrir = 'Abrir';
+  static const pausarAvisos = 'Pausar avisos 1 h';
+  static const salir = 'Salir';
+  static const sigueFuncionando = 'La app sigue funcionando junto al reloj';
+  static const leyendo = 'Leyendo el sistema…';
+
+  // Incidentes por regla
+  static const memoriaAlta = 'Uso de memoria alto';
+  static const cpuAlta = 'Uso de CPU alto';
+  static const temperaturaAlta = 'Temperatura alta';
+  static const potenciaAlta = 'Consumo del procesador alto';
+  static const presionMemoria = 'Memoria al límite';
+  static String habitual(String v) => 'lo habitual a esta hora: $v';
+  static const esperasMemoria = 'Esperas de memoria altas';
+  static String esperandoPaginas(String pct) => '$pct del tiempo esperando páginas';
+  static String comprometida(String pct) => '$pct de memoria comprometida';
+  static const frenoCpu = 'El procesador está frenando por temperatura';
+  static const frenoRendimiento = 'El procesador está limitando su rendimiento';
+  static String rindeAl(String pct) => 'rinde al $pct';
+  static String discoCasiLleno(String u) => 'Disco $u casi lleno';
+  static String saludDisco(String d) =>
+      'El disco $d reporta un problema S.M.A.R.T.';
+
+  // Ajustes
+  static const ajustesNota = 'Los cambios se aplican al instante.';
+  static const listo = 'Listo';
+  static const ajusteNoGuardado = 'No se pudo guardar el ajuste en Windows.';
+  static const abrirAlIniciar = 'Abrir al iniciar sesión';
+  static const abrirAlIniciarDesc =
+      'Se abre sola cuando inicias sesión en Windows.';
+  static const empezarOculta = 'Empezar oculta';
+  static const empezarOcultaDesc =
+      'Arranca junto al reloj, sin abrir la ventana.';
+  static const buscarAuto = 'Buscar automáticamente';
+  static const buscarAutoDesc =
+      'Al abrir la app y cada 6 horas. Descarga en segundo plano.';
+  static const actualizaciones = 'Actualizaciones';
+  static String version(String v) => 'Versión $v';
+  static const reiniciar = 'Reiniciar';
+  static const buscando = 'Buscando…';
+  static const buscarAhora = 'Buscar ahora';
+  static const actBuscando = 'Buscando actualizaciones…';
+  static const actAlDia = 'Esta es la última versión.';
+  static String actDescargando(String v) => 'Descargando la versión $v…';
+  static String actLista(String v) =>
+      'La versión $v está lista: se aplica al reiniciar.';
+  static String actAplicando(String v) => 'Aplicando la versión $v…';
+  static String actError(String d) => 'No se pudo buscar: $d';
+  static const actErrorDesconocido = 'error desconocido';
+  static const actNoInstalada =
+      'Sólo se actualiza la versión instalada con el instalador.';
+  static const actInactivo = 'Se busca sola cada 6 horas.';
+
+  // Ajustes: tema
+  static const tema = 'Tema';
+  static const temaDesc = 'Sigue al de Windows o fija uno.';
+  static const temaSistema = 'Sistema';
+  static const temaClaro = 'Claro';
+  static const temaOscuro = 'Oscuro';
+
+  // Ajustes: notificaciones
+  static const notificaciones = 'Notificaciones';
+  static const notifActivar = 'Mostrar notificaciones';
+  static const notifActivarDesc =
+      'Avisa cuando algo del equipo necesita atención.';
+  static const notifNivelMinimo = 'Nivel mínimo';
+  static const notifNivelMinimoDesc =
+      'Sólo se notifican los incidentes de este nivel o superior.';
+  static const notifNoMolestar = 'No molestar en pantalla completa';
+  static const notifNoMolestarDesc =
+      'No muestra avisos mientras una app usa toda la pantalla.';
+
+  // Ajustes: privacidad
+  static const privacidad = 'Privacidad';
+  static const abrirCarpeta = 'Abrir carpeta';
+  static const exportar = 'Exportar historial';
+  static const exportando = 'Exportando…';
+  static const exportarFallo = 'No se pudo exportar el historial.';
+  static String exportadoEn(String ruta) => 'Exportado en $ruta';
+  static const borrarHistorial = 'Borrar historial';
+  static const borrar = 'Borrar';
+  static const cancelar = 'Cancelar';
+  static const borrando = 'Borrando…';
+  static const historialBorrado = 'Historial borrado. La app vuelve a aprender lo normal.';
+  static const borrarFallo = 'No se pudo borrar todo el historial.';
+  static const borrarConfirmar =
+      'Se borra todo el historial y la app vuelve a aprender lo normal de este equipo. No se puede deshacer.';
+  static const privacidadNota =
+      'Sólo se guardan nombres de programas y métricas; nunca líneas de comando ni títulos de ventana. Nada sale del equipo.';
+
+  // Ajustes: secciones y créditos
+  static const apariencia = 'Apariencia';
+  static const inicioTitulo = 'Inicio';
+  static const acercaDe = 'Acerca de';
+  static const creditoHwinfo =
+      'Si HWiNFO está abierto con memoria compartida, se usan sus temperaturas del procesador.';
+  static const creditoPawnio =
+      'Módulos de PawnIO con licencia LGPL 2.1: github.com/namazso/PawnIO.Modules.';
+  /// La misma nota en modo compacto (el enlace está en `pawnio-modulos\LEEME.txt`).
+  static const creditoPawnioCorto = 'Módulos de PawnIO con licencia LGPL 2.1.';
+
+  // Ajustes: sensores (PawnIO)
+  static const sensores = 'Sensores';
+  static const tempProcesador = 'Temperatura del procesador';
+  static const pawnioFalta = 'Hace falta PawnIO, un controlador gratuito de código abierto.';
+  static const irAPawnio = 'Ir a pawnio.eu';
+  static const habilitarComoAdmin = 'Habilitar como administrador';
+  static const pawnioUnaVez = 'Pide permiso de administrador una sola vez; después se lee al iniciar sesión.';
+  static const pawnioAntitrampas = 'Algunos juegos con antitrampas pueden rechazar PawnIO.';
+  static const faltanModulos = 'Faltan los módulos de lectura de PawnIO.';
+  static const faltanModulosDesc = 'Vienen con la app: reinstalarla los recupera.';
+  static const esperandoLectura = 'Esperando la primera lectura';
+  static const activa = 'Activa';
+  static const quitar = 'Quitar';
+  static const pawnioActualizar = 'El lector quedó de una versión anterior';
+  static const pawnioEsperando = 'Esperando permiso de administrador…';
+
+  /// Error al activar o quitar el lector de sensores (códigos del helper y de la app).
+  static String pawnioError(int codigo) => switch (codigo) {
+        10 => 'PawnIO no está instalado.',
+        12 => 'No se pudo crear la tarea que lo arranca al iniciar sesión.',
+        13 => 'No se pudieron copiar los archivos del lector.',
+        14 => 'Hace falta permiso de administrador.',
+        15 => 'Este procesador no es compatible.',
+        16 || 17 => 'Otro programa ocupa los nombres que usa el lector.',
+        -2 => 'El lector de sensores de la app fue modificado: no se ejecutó. Reinstala la app.',
+        -3 => 'No se encontró el lector de sensores de la app.',
+        -5 => 'El lector no pudo leer los sensores.',
+        _ => 'No se pudo completar (código $codigo).',
+      };
+  static const creditoIconos =
+      'Íconos: Material Symbols, de Google, con licencia Apache 2.0.';
+}

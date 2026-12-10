@@ -1,0 +1,50 @@
+// Medidas con la fuente real de la app (Segoe UI Variable, de Windows): la fuente de prueba da 1 em por letra y no
+// sirve para saber si un texto se corta. Archivo aparte: la fuente cargada vale para todo el archivo.
+import 'dart:io';
+
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:monitor_sistema/estado.dart';
+import 'package:monitor_sistema/modelo.dart';
+import 'package:monitor_sistema/reglas.dart';
+import 'package:monitor_sistema/textos.dart';
+import 'package:monitor_sistema/ui/marco.dart';
+import 'package:monitor_sistema/ui/resumen.dart';
+
+import '../ayudas.dart';
+
+Future<void> _cargarFuente() async {
+  final f = File(r'C:\Windows\Fonts\SegUIVar.ttf');
+  final l = FontLoader('Segoe UI Variable Text')..addFont(Future.value(ByteData.sublistView(f.readAsBytesSync())));
+  await l.load();
+}
+
+void main() {
+  for (final (nombre, tam, modo) in const [
+    ('ventana 1100 × 720 (contenido 926 × 648)', Size(926, 648), ModoMarco.normal),
+    ('íconos, ventana 960 × 640 (contenido 880 × 568)', Size(880, 568), ModoMarco.iconos),
+  ]) {
+    for (final presion in const [Presion.elevada, Presion.frenando]) {
+      testWidgets('tarjeta Temperatura sin grados: «${presion.name} · presión térmica» no se corta en $nombre', (t) async {
+        await t.runAsync(_cargarFuente);
+        final e = EstadoApp(proveedor: ReglasDePiso());
+        for (var i = 0; i < 30; i++) {
+          e.recibir(muestra(temp: null, hwOk: false, potencia: null, presion: presion));
+        }
+        t.view.physicalSize = tam;
+        t.view.devicePixelRatio = 1;
+        addTearDown(t.view.reset);
+        await t.pumpWidget(envolver(AlcanceModo(modo: modo, child: Resumen(estado: e, anim: const AlwaysStoppedAnimation(1.0))), tam: tam));
+        expect(t.takeException(), isNull);
+        final valor = presion == Presion.elevada ? Tx.presionElevada : Tx.presionFrenando;
+        final f = find.byWidgetPredicate((w) => w is RichText && w.text.toPlainText().startsWith(valor));
+        final rp = t.renderObject<RenderParagraph>(f);
+        expect(rp.didExceedMaxLines, isFalse, reason: 'se corta «${rp.text.toPlainText()}» en ${rp.size.width} px');
+        final titulo = t.renderObject<RenderParagraph>(find.text(Tx.sinTemperaturaCpu));
+        expect(titulo.didExceedMaxLines, isFalse, reason: 'se corta «${Tx.sinTemperaturaCpu}»');
+      });
+    }
+  }
+}

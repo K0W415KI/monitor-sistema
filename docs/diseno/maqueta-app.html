@@ -152,7 +152,7 @@ function datos(alerta) {
   return { alerta, cpu, temp, ram, pot, c: L(cpu), t: L(temp), r: L(ram), p: L(pot), lim: alerta ? 12 : 19, ghz: alerta ? 1.2 : 4.0,
     maxT: Math.round(Math.max(82, ...temp)),
     cores: ['P0','P1','E2','E3','E4','E5','E6','E7','E8','E9'].map((n, i) => ({ n, u: alerta ? 80 + rnd() * 20 : (i < 2 ? 18 + rnd() * 20 : 3 + rnd() * 12), t: Math.round(L(temp) - (i < 2 ? 0 : 2) - rnd() * 3), g: alerta ? (i < 2 ? 1.2 : 1.0) : (i < 2 ? 4.0 : 3.3) })),
-    bat: alerta ? { pct: 38, est: 'Descargando', w: 14.6, rest: '54 min', wh: 13.3 } : { pct: 100, est: 'Enchufada', w: 0, rest: '', wh: 35.1 },
+    bat: alerta ? { pct: 38, est: 'Descargando', w: 14.6, rest: '54 min', wh: 13.3 } : { pct: 100, est: 'Enchufada', w: 0, rest: '', wh: 32.5 },
     pcpu: alerta ? [['pwsh',10188,61.2],['MsSense',6800,14.7],['chrome',22140,6.1],['System',4,5.2],['claude',31544,2.4]]
                  : [['System',4,5.2],['svchost',11820,0.8],['Receiver',27116,0.7],['MsSense',6800,0.6],['WUDFHost',1332,0.5]],
     pmem: [['msedgewebview2','×36',2.5],['svchost','×106',2.1],['claude','×7',1.7],['chrome','×25',1.7],['vmmemWSL','',1.3]] };
@@ -189,7 +189,7 @@ function render(alerta) {
   gid = 0; const d = datos(alerta);
   // alertas
   let al = `<div class="alerta crit">⚠ <span><b>Disco C: casi lleno.</b> Quedan 15 GB libres de 476 (97 %).</span><span class="acc">Ver qué ocupa espacio →</span></div>`;
-  if (alerta) al += `<div class="alerta warn">⚡ <span><b>Dell recortó la potencia a 12 W.</b> El procesador baja a 1,2 GHz aunque la temperatura lo permite.</span><span class="acc">Modo térmico: Optimized</span></div>`;
+  if (alerta) al += `<div class="alerta warn">⚡ <span><b>El fabricante recortó la potencia a 12 W.</b> El procesador baja a 1,2 GHz aunque la temperatura lo permite.</span><span class="acc">Modo térmico: Optimized</span></div>`;
   document.getElementById('alertas').innerHTML = al;
   // KPIs
   const k = (titulo, val, uni, sub, st, data, lo, hi, base) => `<div class="card kpi"><h3>${titulo}<span class="sp"></span><span class="chip ${st[0]}">${st[1]}</span></h3>
@@ -219,15 +219,15 @@ function render(alerta) {
     <div class="pie"><div class="ring"><svg viewBox="0 0 96 96"><circle cx="48" cy="48" r="40" fill="none" stroke="#1c2436" stroke-width="9"/>
       <circle cx="48" cy="48" r="40" fill="none" stroke="${bc}" stroke-width="9" stroke-linecap="round" stroke-dasharray="${C * b.pct / 100} ${C}"/></svg>
       <div class="c"><div><b class="num">${b.pct}%</b><span>${b.rest || 'carga completa'}</span></div></div></div>
-      <dl class="kv"><dt>${b.rest ? 'Consumo' : 'Cargando'}</dt><dd>${fmt(b.w)} W</dd><dt>Capacidad</dt><dd>${fmt(b.wh)} / 58 Wh</dd>
-      <dt>Salud</dt><dd style="color:var(--warn)">60 %</dd><dt>Desgaste</dt><dd>39,5 %</dd></dl></div>`;
+      <dl class="kv"><dt>${b.rest ? 'Consumo' : 'Cargando'}</dt><dd>${fmt(b.w)} W</dd><dt>Capacidad</dt><dd>${fmt(b.wh)} / 50 Wh</dd>
+      <dt>Salud</dt><dd style="color:var(--warn)">65 %</dd><dt>Desgaste</dt><dd>35,0 %</dd></dl></div>`;
   // discos
   document.getElementById('discos').innerHTML = `<h3>Discos<span class="sp"></span><span class="chip ok">S.M.A.R.T. sano</span></h3>
-    <div class="disco-top"><b>C: · BC711 NVMe 512 GB</b><span style="color:var(--crit)" class="num">15 GB libres</span></div>
+    <div class="disco-top"><b>C: · SSD NVMe 500 GB</b><span style="color:var(--crit)" class="num">15 GB libres</span></div>
     <div class="barra"><i style="width:97%;background:linear-gradient(90deg,var(--warn),var(--crit))"></i></div>
     <div style="color:var(--faint);font-size:12px;margin-bottom:8px" class="num">461 de 476 GB usados · 97 %</div>
     <dl class="kv"><dt>Vida restante</dt><dd style="color:var(--ok)">98 %</dd><dt>Reserva</dt><dd style="color:var(--ok)">100 %</dd>
-    <dt>Temperatura</dt><dd style="color:${alerta ? 'var(--warn)' : 'var(--ink)'}">${alerta ? 68 : 46} °C · máx. 83</dd><dt>Escrito / leído</dt><dd>41,7 / 57,9 TB</dd></dl>`;
+    <dt>Temperatura</dt><dd style="color:${alerta ? 'var(--warn)' : 'var(--ink)'}">${alerta ? 68 : 46} °C · máx. 83</dd><dt>Escrito / leído</dt><dd>30,0 / 40,0 TB</dd></dl>`;
   // procesos
   const maxM = d.pmem[0][2];
   document.getElementById('tcpu').innerHTML = d.pcpu.map(([n, id, p]) => `<tr><td class="n">${n}</td><td class="id">${id}</td><td class="b"><div class="mini"><i style="width:${Math.max(2, p)}%;background:${colorPor(p, 25, 50, '--cpu')}"></i></div></td><td class="v" style="color:${p >= 25 ? colorPor(p, 25, 50, '--cpu') : 'inherit'}">${fmt(p)} %</td></tr>`).join('');

@@ -20,10 +20,11 @@ void main() {
   paso('espacio', () => espacio(r'C:\'));
   paso('nucleos', tiemposNucleos);
   paso('procesos', procesos);
-  final l = Lector(r'C:\no-existe.exe');
+  final l = Lector();
   for (var i = 0; i < 4; i++) {
     paso('leer #$i', () => l.leer().keys.toList());
     sleep(const Duration(milliseconds: 500));
   }
   paso('hw', () => l.leer()['hw']);
+  l.cerrar();
 }

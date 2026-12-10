@@ -1,0 +1,3 @@
+tags:
+  nativo:
+    description: Pruebas que llaman a la API real de Windows.

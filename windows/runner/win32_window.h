@@ -12,32 +12,23 @@
 // rendering and input handling
 class Win32Window {
  public:
-  struct Point {
-    unsigned int x;
-    unsigned int y;
-    Point(unsigned int x, unsigned int y) : x(x), y(y) {}
-  };
-
-  struct Size {
-    unsigned int width;
-    unsigned int height;
-    Size(unsigned int width, unsigned int height)
-        : width(width), height(height) {}
-  };
-
   Win32Window();
   virtual ~Win32Window();
 
-  // Creates a win32 window with |title| that is positioned and sized using
-  // |origin| and |size|. New windows are created on the default monitor. Window
-  // sizes are specified to the OS in physical pixels, hence to ensure a
-  // consistent size this function will scale the inputted width and height as
-  // as appropriate for the default monitor. The window is invisible until
-  // |Show| is called. Returns true if the window was created successfully.
-  bool Create(const std::wstring& title, const Point& origin, const Size& size);
+  // Crea la ventana con |title| en |rect| (coordenadas de pantalla, píxeles
+  // físicos). La ventana queda invisible hasta llamar a |Show|. Devuelve true
+  // si se pudo crear.
+  bool Create(const std::wstring& title, const RECT& rect);
 
-  // Show the current window. Returns true if the window was successfully shown.
+  // Muestra la ventana (maximizada si así quedó guardada).
   bool Show();
+
+  // La primera vez que se muestre, hacerlo maximizada (posición guardada).
+  void SetShowMaximized(bool maximized);
+
+  // Nombre de la clase de ventana: la usa la segunda instancia para encontrar
+  // la primera con FindWindowW.
+  static const wchar_t* ClassName();
 
   // Release OS resources associated with window.
   void Destroy();
@@ -97,6 +88,10 @@ class Win32Window {
 
   // window handle for hosted content.
   HWND child_content_ = nullptr;
+
+  // Mostrar maximizada la primera vez; ya se mostró al menos una vez.
+  bool show_maximized_ = false;
+  bool shown_once_ = false;
 };
 
 #endif  // RUNNER_WIN32_WINDOW_H_

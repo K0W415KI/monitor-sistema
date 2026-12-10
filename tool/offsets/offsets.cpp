@@ -1,0 +1,125 @@
+// Imprime tamaños y desplazamientos de estructuras de Windows contra el SDK instalado.
+// Cada tarea nativa agrega sus estructuras al final. Salida: ESTRUCTURA.campo=offset y ESTRUCTURA.sizeof=n.
+#include <windows.h>
+#include <pdh.h>
+#include <dxgi.h>
+#include <d3dkmthk.h>
+#include <winioctl.h>
+#include <ntddstor.h>
+#include <batclass.h>
+#include <setupapi.h>
+#include <cstddef>
+#include <cstdio>
+
+#define CAMPO(T, C) printf(#T "." #C "=%zu\n", offsetof(T, C))
+#define TAM(T) printf(#T ".sizeof=%zu\n", sizeof(T))
+
+int main() {
+  // Tarea 1: PDH
+  TAM(PDH_FMT_COUNTERVALUE);
+  CAMPO(PDH_FMT_COUNTERVALUE, CStatus);
+  CAMPO(PDH_FMT_COUNTERVALUE, doubleValue);
+  TAM(PDH_FMT_COUNTERVALUE_ITEM_W);
+  CAMPO(PDH_FMT_COUNTERVALUE_ITEM_W, szName);
+  CAMPO(PDH_FMT_COUNTERVALUE_ITEM_W, FmtValue);
+  printf("PDH_FMT_COUNTERVALUE_ITEM_W.FmtValue.doubleValue=%zu\n", offsetof(PDH_FMT_COUNTERVALUE_ITEM_W, FmtValue) + offsetof(PDH_FMT_COUNTERVALUE, doubleValue));
+
+  // Tarea 2: GPU (DXGI y D3DKMT)
+  TAM(DXGI_ADAPTER_DESC1);
+  CAMPO(DXGI_ADAPTER_DESC1, Description);
+  CAMPO(DXGI_ADAPTER_DESC1, DedicatedVideoMemory);
+  CAMPO(DXGI_ADAPTER_DESC1, AdapterLuid);
+  CAMPO(DXGI_ADAPTER_DESC1, Flags);
+  TAM(D3DKMT_ADAPTER_PERFDATA);
+  CAMPO(D3DKMT_ADAPTER_PERFDATA, FanRPM);
+  CAMPO(D3DKMT_ADAPTER_PERFDATA, Power);
+  CAMPO(D3DKMT_ADAPTER_PERFDATA, Temperature);
+  TAM(D3DKMT_NODE_PERFDATA);
+  CAMPO(D3DKMT_NODE_PERFDATA, NodeOrdinal);
+  CAMPO(D3DKMT_NODE_PERFDATA, Frequency);
+  CAMPO(D3DKMT_NODE_PERFDATA, MaxFrequency);
+  TAM(D3DKMT_QUERYADAPTERINFO);
+  CAMPO(D3DKMT_QUERYADAPTERINFO, hAdapter);
+  CAMPO(D3DKMT_QUERYADAPTERINFO, Type);
+  CAMPO(D3DKMT_QUERYADAPTERINFO, pPrivateDriverData);
+  CAMPO(D3DKMT_QUERYADAPTERINFO, PrivateDriverDataSize);
+  TAM(D3DKMT_OPENADAPTERFROMLUID);
+  CAMPO(D3DKMT_OPENADAPTERFROMLUID, hAdapter);
+  printf("KMTQAITYPE_NODEPERFDATA=%d\nKMTQAITYPE_ADAPTERPERFDATA=%d\n", (int)KMTQAITYPE_NODEPERFDATA, (int)KMTQAITYPE_ADAPTERPERFDATA);
+
+  // Tarea 3: batería, almacenamiento y SetupDi
+  TAM(BATTERY_INFORMATION);
+  CAMPO(BATTERY_INFORMATION, Capabilities);
+  CAMPO(BATTERY_INFORMATION, DesignedCapacity);
+  CAMPO(BATTERY_INFORMATION, FullChargedCapacity);
+  CAMPO(BATTERY_INFORMATION, CycleCount);
+  TAM(BATTERY_STATUS);
+  CAMPO(BATTERY_STATUS, Capacity);
+  CAMPO(BATTERY_STATUS, Rate);
+  TAM(BATTERY_QUERY_INFORMATION);
+  CAMPO(BATTERY_QUERY_INFORMATION, InformationLevel);
+  CAMPO(BATTERY_QUERY_INFORMATION, AtRate);
+  TAM(BATTERY_WAIT_STATUS);
+  TAM(STORAGE_DEVICE_DESCRIPTOR);
+  CAMPO(STORAGE_DEVICE_DESCRIPTOR, VendorIdOffset);
+  CAMPO(STORAGE_DEVICE_DESCRIPTOR, ProductIdOffset);
+  CAMPO(STORAGE_DEVICE_DESCRIPTOR, BusType);
+  TAM(STORAGE_PROPERTY_QUERY);
+  CAMPO(STORAGE_PROPERTY_QUERY, QueryType);
+  CAMPO(STORAGE_PROPERTY_QUERY, AdditionalParameters);
+  TAM(STORAGE_PROTOCOL_SPECIFIC_DATA);
+  CAMPO(STORAGE_PROTOCOL_SPECIFIC_DATA, DataType);
+  CAMPO(STORAGE_PROTOCOL_SPECIFIC_DATA, ProtocolDataRequestValue);
+  CAMPO(STORAGE_PROTOCOL_SPECIFIC_DATA, ProtocolDataRequestSubValue);
+  CAMPO(STORAGE_PROTOCOL_SPECIFIC_DATA, ProtocolDataOffset);
+  CAMPO(STORAGE_PROTOCOL_SPECIFIC_DATA, ProtocolDataLength);
+  TAM(STORAGE_PROTOCOL_DATA_DESCRIPTOR);
+  CAMPO(STORAGE_PROTOCOL_DATA_DESCRIPTOR, ProtocolSpecificData);
+  TAM(STORAGE_TEMPERATURE_DATA_DESCRIPTOR);
+  CAMPO(STORAGE_TEMPERATURE_DATA_DESCRIPTOR, InfoCount);
+  CAMPO(STORAGE_TEMPERATURE_DATA_DESCRIPTOR, TemperatureInfo);
+  TAM(STORAGE_TEMPERATURE_INFO);
+  CAMPO(STORAGE_TEMPERATURE_INFO, Temperature);
+  TAM(DISK_PERFORMANCE);
+  CAMPO(DISK_PERFORMANCE, BytesWritten);
+  CAMPO(DISK_PERFORMANCE, ReadTime);
+  CAMPO(DISK_PERFORMANCE, WriteTime);
+  CAMPO(DISK_PERFORMANCE, IdleTime);
+  CAMPO(DISK_PERFORMANCE, ReadCount);
+  CAMPO(DISK_PERFORMANCE, WriteCount);
+  CAMPO(DISK_PERFORMANCE, QueueDepth);
+  CAMPO(DISK_PERFORMANCE, QueryTime);
+  TAM(STORAGE_DEVICE_NUMBER);
+  CAMPO(STORAGE_DEVICE_NUMBER, DeviceNumber);
+  TAM(SP_DEVICE_INTERFACE_DATA);
+  CAMPO(SP_DEVICE_INTERFACE_DATA, InterfaceClassGuid);
+  CAMPO(SP_DEVICE_INTERFACE_DATA, Flags);
+  TAM(SP_DEVICE_INTERFACE_DETAIL_DATA_W);
+  CAMPO(SP_DEVICE_INTERFACE_DETAIL_DATA_W, DevicePath);
+  printf("IOCTL_BATTERY_QUERY_TAG=0x%lX\n", (unsigned long)IOCTL_BATTERY_QUERY_TAG);
+  printf("IOCTL_BATTERY_QUERY_INFORMATION=0x%lX\n", (unsigned long)IOCTL_BATTERY_QUERY_INFORMATION);
+  printf("IOCTL_BATTERY_QUERY_STATUS=0x%lX\n", (unsigned long)IOCTL_BATTERY_QUERY_STATUS);
+  printf("IOCTL_STORAGE_GET_DEVICE_NUMBER=0x%lX\n", (unsigned long)IOCTL_STORAGE_GET_DEVICE_NUMBER);
+  printf("IOCTL_STORAGE_QUERY_PROPERTY=0x%lX\n", (unsigned long)IOCTL_STORAGE_QUERY_PROPERTY);
+  printf("IOCTL_DISK_PERFORMANCE=0x%lX\n", (unsigned long)IOCTL_DISK_PERFORMANCE);
+  printf("StorageDeviceTemperatureProperty=%d\n", (int)StorageDeviceTemperatureProperty);
+  printf("StorageDeviceSeekPenaltyProperty=%d\n", (int)StorageDeviceSeekPenaltyProperty);
+  TAM(DEVICE_SEEK_PENALTY_DESCRIPTOR);
+  CAMPO(DEVICE_SEEK_PENALTY_DESCRIPTOR, IncursSeekPenalty);
+  printf("StorageDeviceProtocolSpecificProperty=%d\n", (int)StorageDeviceProtocolSpecificProperty);
+  printf("BusTypeNvme=%d BusTypeSata=%d BusTypeRAID=%d BusTypeUsb=%d\n", (int)BusTypeNvme, (int)BusTypeSata, (int)BusTypeRAID, (int)BusTypeUsb);
+  // Tarea 8: topología de núcleos (PawnIO por núcleo, P/E en híbridos)
+  TAM(SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX);
+  CAMPO(SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX, Relationship);
+  CAMPO(SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX, Size);
+  CAMPO(SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX, Processor);
+  CAMPO(PROCESSOR_RELATIONSHIP, Flags);
+  CAMPO(PROCESSOR_RELATIONSHIP, EfficiencyClass);
+  CAMPO(PROCESSOR_RELATIONSHIP, GroupCount);
+  CAMPO(PROCESSOR_RELATIONSHIP, GroupMask);
+  TAM(GROUP_AFFINITY);
+  CAMPO(GROUP_AFFINITY, Mask);
+  CAMPO(GROUP_AFFINITY, Group);
+  printf("RelationProcessorCore=%d\n", (int)RelationProcessorCore);
+  return 0;
+}
