@@ -63,16 +63,30 @@ class Diario {
   /// Por huella de la clave. Al cargar y al guardar se descarta lo que ya no sirve a ninguna regla.
   Map<String, MemoriaPrograma> programas = {};
 
+  /// Se sabe qué hay en el archivo. Con false puede haber algo por deshacer: no se guarda hasta que [cargar] lo lea.
+  bool get leido => _leido;
+  bool _leido = true;
+
   File get _archivo => File('${carpeta.path}${Platform.pathSeparator}acciones.json');
 
-  /// Reemplaza lo que hay en memoria por lo del archivo. Nunca lanza: ilegible o de otra versión, queda vacío.
-  void cargar() {
+  /// Reemplaza lo que hay en memoria por lo del archivo. Nunca lanza. Si no existe, queda vacío; si su contenido no sirve
+  /// o es de otra versión, también, con una copia en `acciones.json.malo`. false si no se pudo leer (otro programa lo tiene
+  /// tomado): queda vacío y sin poder guardar hasta que otra llamada lo lea.
+  bool cargar() {
     procesos = [];
     programas = {};
+    final List<int> bytes;
     try {
-      final f = _archivo;
-      if (!f.existsSync()) return;
-      if (jsonDecode(f.readAsStringSync()) case {'v': version, 'procesos': final List<Object?> ps, 'programas': final Map<String, Object?> gs}) {
+      bytes = _archivo.readAsBytesSync();
+    } on PathNotFoundException {
+      return _leido = true;
+    } catch (e) {
+      anotar('No se pudo leer el archivo de acciones, se vuelve a intentar: ${describir(e)}', name: 'acciones');
+      return _leido = false;
+    }
+    _leido = true;
+    try {
+      if (jsonDecode(utf8.decode(bytes)) case {'v': version, 'procesos': final List<Object?> ps, 'programas': final Map<String, Object?> gs}) {
         procesos = [for (final p in ps) ?EntradaDiario._de(p)];
         for (final MapEntry(:key, :value) in gs.entries) {
           if (value case {'automaticas': final List<Object?> ms, 'deshecho': final String? dia}) {
@@ -81,16 +95,28 @@ class Diario {
         }
         _descartarViejo();
       } else {
-        anotar('El archivo de acciones tiene otro formato o versión: se empieza uno nuevo', name: 'acciones');
+        _apartar(bytes, 'tiene otro formato o versión');
       }
     } catch (e) {
-      anotar('No se pudo leer el archivo de acciones: ${describir(e)}', name: 'acciones');
+      _apartar(bytes, 'está dañado: ${describir(e)}');
     }
+    return true;
+  }
+
+  void _apartar(List<int> bytes, String motivo) {
+    var copia = 'queda una copia';
+    try {
+      File('${_archivo.path}.malo').writeAsBytesSync(bytes, flush: true);
+    } catch (e) {
+      copia = 'no se pudo copiar (${describir(e)})';
+    }
+    anotar('El archivo de acciones $motivo. Se empieza uno nuevo; $copia', name: 'acciones');
   }
 
   /// Escribe todo en un temporal, lo baja al disco y recién ahí reemplaza el archivo: un corte deja el anterior entero.
-  /// false si no se pudo.
+  /// false si no se pudo, o si no se sabe qué se estaría pisando ([leido]).
   bool guardar() {
+    if (!_leido) return false;
     _descartarViejo();
     try {
       carpeta.createSync(recursive: true);

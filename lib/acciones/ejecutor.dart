@@ -10,11 +10,34 @@ const EstadoEco _eficiente = (control: 1, estado: 1);
 /// Veces que se prueba la acción sobre un mismo proceso nuevo antes de dejarlo como está.
 const _intentos = 3;
 
+/// Espera entre reintentos de algo que falló: se duplica hasta un minuto.
+class _Espera {
+  static const _primera = Duration(seconds: 2), _tope = Duration(minutes: 1);
+  Duration _paso = _primera;
+  DateTime? _desde;
+
+  void fallo(DateTime t) {
+    if (_desde != null) _paso = _paso * 2 < _tope ? _paso * 2 : _tope;
+    _desde = t;
+  }
+
+  /// Ya se puede volver a intentar. También si el reloj del equipo se atrasó.
+  bool vencida(DateTime t) {
+    final d = _desde;
+    return d == null || t.isBefore(d) || t.difference(d) >= _paso;
+  }
+}
+
 class Ejecutor {
-  Ejecutor(this.procesos, this.diario);
+  Ejecutor(this.procesos, this.diario, {DateTime Function()? reloj, this.alCambiarPausa}) : _reloj = reloj ?? DateTime.now;
 
   final ControlProcesos procesos;
   final Diario diario;
+  final DateTime Function() _reloj;
+
+  /// Se llama apenas se abre una pausa y apenas se suelta: si este isolate termina en el medio de un pedido, la interfaz
+  /// igual sabe qué handles hay.
+  final void Function(String clave, Pausa p, {required bool abierta})? alCambiarPausa;
 
   /// Lo que está en curso. Una entrada del diario cuyo programa no está acá en modo eficiencia quedó sin deshacer:
   /// [extender] la vuelve a intentar.
@@ -26,19 +49,35 @@ class Ejecutor {
   /// El diario en memoria tiene cambios que no llegaron al archivo.
   bool _sucio = false;
 
+  /// Las de [extender]; lo que pide el dueño no espera.
+  _Espera _escritura = _Espera();
+  final _deshacer = <IdProceso, _Espera>{};
+
   /// Copia de lo que está en curso, para que la conserve la interfaz por si este isolate termina.
   EstadoEjecutor get estado => {for (final MapEntry(:key, :value) in _curso.entries) key: (tipo: value.tipo, pausas: [...value.pausas])};
 
   /// Al relanzar el isolate con la app abierta: sigue con lo que estaba en curso. No cambia ningún proceso.
+  /// Un handle que ya no es de una pausa se descarta sin cerrarlo: el isolate anterior lo soltó y no llegó a contarlo. Si
+  /// no queda ninguno, ese programa ya se había reanudado.
   void adoptar(EstadoEjecutor previo) {
     diario.cargar();
-    _curso
-      ..clear()
-      ..addAll({for (final MapEntry(:key, :value) in previo.entries) key: (tipo: value.tipo, pausas: [...value.pausas])});
+    _curso.clear();
+    final vistos = <int>{};
+    for (final MapEntry(key: clave, value: (:tipo, :pausas)) in previo.entries) {
+      final valen = <Pausa>[];
+      for (final x in pausas) {
+        if (vistos.add(x.handle) && procesos.esPausa(x.handle)) {
+          valen.add(x);
+        } else {
+          alCambiarPausa?.call(clave, x, abierta: false);
+        }
+      }
+      if (tipo == TipoAccion.eficiencia || valen.isNotEmpty) _curso[clave] = (tipo: tipo, pausas: valen);
+    }
   }
 
   /// Al arrancar la app: revierte lo que dejó anotado una sesión que no terminó bien. Devuelve cuántos procesos restauró.
-  /// Los que fallan siguen anotados.
+  /// Los que fallan siguen anotados. Si el archivo no se pudo leer da 0, y lo hace [extender] cuando se pueda.
   int recuperar() {
     diario.cargar();
     final r = _restaurar(diario.procesos);
@@ -89,8 +128,14 @@ class Ejecutor {
         return Resultado.terminado;
       case Tocable.si:
     }
+    // Sin saber qué hay anotado se podría tomar como estado original el que puso la app.
+    if (!_alDia()) return Resultado.noSePudoAnotar;
     // Lo de la otra acción, aunque sea un resto que no se había podido deshacer.
-    if (_curso[clave]?.tipo != t) _curso.remove(clave)?.pausas.forEach(_soltar);
+    if (_curso[clave]?.tipo != t) {
+      for (final x in _quitarDelCurso(clave)) {
+        _soltar(clave, x);
+      }
+    }
     if (t == TipoAccion.pausa) {
       final r = _restaurar(_entradas(clave));
       _guardarSiHaceFalta();
@@ -105,18 +150,20 @@ class Ejecutor {
   }
 
   /// En cada lectura: suma los procesos nuevos de los programas en curso, quita los terminados y vuelve a intentar lo que
-  /// no se pudo deshacer.
+  /// no se pudo deshacer. Mientras no se pueda leer el diario no hace nada.
   void extender() {
+    if (!_alDia()) return;
+    final porClave = _curso.isEmpty ? null : procesos.deClaves({..._curso.keys});
     for (final clave in [..._curso.keys]) {
-      final ids = procesos.deClave(clave);
-      if (ids == null) continue; // no se pudo leer: no dice nada del programa
+      final ids = porClave?[clave];
+      if (ids == null) continue; // no se pudo leer la lista: no dice nada del programa
       final (:tipo, :pausas) = _curso[clave]!;
       // Que falte en la lista no prueba que terminó: puede no haberse leído su ruta.
       bool termino(IdProceso p) => !ids.contains(p) && procesos.evaluar(p) == Tocable.terminado;
 
       pausas.removeWhere((x) {
         if (!termino(x.id)) return false;
-        _soltar(x);
+        _soltar(clave, x);
         return true;
       });
       for (final e in _entradas(clave)) {
@@ -136,7 +183,8 @@ class Ejecutor {
             _anotarFalla(clave, p);
         }
       }
-      if (nuevos.isNotEmpty) _actuar(clave, tipo, nuevos);
+      final puede = tipo == TipoAccion.pausa || _escritura.vencida(_reloj());
+      if (nuevos.isNotEmpty && puede) _actuar(clave, tipo, nuevos);
       if (!_tieneAlgo(clave) && !ids.any(porProbar)) _quitarDelCurso(clave);
     }
     final enEficiencia = {
@@ -145,19 +193,22 @@ class Ejecutor {
     };
     _restaurar([
       for (final e in diario.procesos)
-        if (!enEficiencia.contains(e.huella)) e
+        if (!enEficiencia.contains(e.huella) && (_deshacer[e.id]?.vencida(_reloj()) ?? true)) e
     ]);
-    _guardarSiHaceFalta();
+    if (_escritura.vencida(_reloj())) _guardarSiHaceFalta();
   }
 
   /// Deja el programa como estaba. Con `parcial` o `fallo`, el programa igual sale de [estado]: no se frena ningún
-  /// proceso más, y los que faltan se vuelven a intentar en cada [extender], con otro [revertir] o al abrir la app.
+  /// proceso más, y los que faltan se vuelven a intentar en [extender], con otro [revertir] o al abrir la app. Sin poder
+  /// leer el diario, el modo eficiencia da `fallo` y se deshace en cuanto se pueda.
   Resultado revertir(String clave) {
+    final enPausa = _curso[clave]?.tipo == TipoAccion.pausa;
     var bien = 0;
     for (final x in _quitarDelCurso(clave)) {
       if (procesos.evaluar(x.id) != Tocable.terminado) bien++;
-      _soltar(x);
+      _soltar(clave, x);
     }
+    if (!_alDia() && !enPausa) return Resultado.fallo;
     final r = _restaurar(_entradas(clave));
     _guardarSiHaceFalta();
     _avisarPendientes(r.quedan);
@@ -167,14 +218,20 @@ class Ejecutor {
   /// Lo de todos los programas, con una sola escritura: lo usa la salida, que tiene poco tiempo.
   void revertirTodo() {
     for (final clave in [..._curso.keys]) {
-      _quitarDelCurso(clave).forEach(_soltar);
+      for (final x in _quitarDelCurso(clave)) {
+        _soltar(clave, x);
+      }
     }
+    _alDia(); // si no se puede leer, lo anotado queda para el próximo arranque
     final r = _restaurar(diario.procesos);
     _guardarSiHaceFalta();
     _avisarPendientes(r.quedan);
   }
 
   // ---------- Piezas ----------
+
+  /// Se sabe qué hay en el diario; si la lectura había fallado, lo vuelve a intentar.
+  bool _alDia() => diario.leido || diario.cargar();
 
   static Resultado _resultado(int bien, int mal) => switch ((bien, mal)) {
         (0, 0) => Resultado.terminado,
@@ -195,7 +252,13 @@ class Ejecutor {
       for (final p in ps) {
         if (pausas.any((x) => x.id == p)) continue;
         final h = procesos.pausar(p);
-        h == null ? fallidos.add(p) : pausas.add((id: p, handle: h));
+        if (h == null) {
+          fallidos.add(p);
+          continue;
+        }
+        final x = (id: p, handle: h);
+        pausas.add(x);
+        alCambiarPausa?.call(clave, x, abierta: true);
       }
     }
     final mal = fallidos.where((p) => procesos.evaluar(p) != Tocable.terminado).toList();
@@ -217,7 +280,7 @@ class Ejecutor {
       } // si no, sigue como lo dejó la app: vale lo que ya está anotado
     }
     if (nuevas.isEmpty) return true;
-    final previo = diario.procesos, ids = {for (final e in nuevas) e.id};
+    final previo = diario.procesos, sucio = _sucio, ids = {for (final e in nuevas) e.id};
     diario.procesos = [
       for (final e in previo)
         if (!ids.contains(e.id)) e,
@@ -225,6 +288,7 @@ class Ejecutor {
     ];
     if (!_guardar()) {
       diario.procesos = previo;
+      _sucio = sucio;
       return false;
     }
     for (final e in nuevas) {
@@ -256,6 +320,7 @@ class Ejecutor {
         _borrar(e); // terminó en el medio
       } else {
         quedan++;
+        (_deshacer[e.id] ??= _Espera()).fallo(_reloj());
       }
     }
     return (restaurados: restaurados, respetados: respetados, quedan: quedan);
@@ -282,7 +347,10 @@ class Ejecutor {
     return _curso.remove(clave)?.pausas ?? const [];
   }
 
-  void _soltar(Pausa x) => procesos.soltar(x.handle);
+  void _soltar(String clave, Pausa x) {
+    procesos.soltar(x.handle);
+    alCambiarPausa?.call(clave, x, abierta: false);
+  }
 
   void _anotarFalla(String clave, IdProceso p) => (_fallas[clave] ??= {}).update(p, (n) => n + 1, ifAbsent: () => 1);
 
@@ -291,12 +359,14 @@ class Ejecutor {
       for (final x in diario.procesos)
         if (!identical(x, e)) x
     ];
+    _deshacer.remove(e.id);
     _sucio = true;
   }
 
   bool _guardar() {
     final ok = diario.guardar();
     _sucio = !ok;
+    ok ? _escritura = _Espera() : _escritura.fallo(_reloj());
     return ok;
   }
 

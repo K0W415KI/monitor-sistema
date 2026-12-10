@@ -298,6 +298,27 @@ void main() {
       await trabaja('después de soltar');
     }, timeout: const Timeout(Duration(minutes: 3)), tags: ['nativo']);
 
+    test('esPausa reconoce sólo el handle de una pausa', () async {
+      if (!p.puedePausar) return markTestSkipped('Esta versión de Windows no trae NtCreateProcessStateChange');
+      final h = p.pausar(await quieto())!;
+      pausas.add(h);
+      expect(p.esPausa(h), isTrue);
+      pausas.remove(h);
+      p.soltar(h);
+      expect(p.esPausa(h), isFalse);
+      // Handles de otro tipo, abiertos por la propia prueba: su proceso y un evento.
+      final cerrar = _k32.lookupFunction<Int32 Function(IntPtr), int Function(int)>('CloseHandle');
+      final propio = _k32.lookupFunction<IntPtr Function(Uint32, Int32, Uint32), int Function(int, int, int)>('OpenProcess')(0x1000, 0, pid);
+      final evento = _k32.lookupFunction<IntPtr Function(Pointer<Void>, Int32, Int32, Pointer<Void>), int Function(Pointer<Void>, int, int, Pointer<Void>)>(
+          'CreateEventW')(nullptr, 0, 0, nullptr);
+      for (final otro in [propio, evento]) {
+        expect(otro, isNot(0));
+        expect(p.esPausa(otro), isFalse);
+        cerrar(otro);
+      }
+      expect([p.esPausa(0), p.esPausa(-1), p.esPausa(0x7FFFFFFC)], [false, false, false]);
+    }, tags: ['nativo']);
+
     test('con otra hora de creación no hace nada', () async {
       final real = await quieto();
       final falso = (pid: real.pid, creado: real.creado + 1);
@@ -360,6 +381,7 @@ while ($v.Handle -ne [IntPtr]::Zero -and $r.Elapsed.TotalSeconds -lt 180) { [Sys
           p.ponerEco(q, (control: 0, estado: 0));
           p.pedirCierre([q]);
           final h = p.pausar(q);
+          p.esPausa(h ?? 0);
           if (h != null) p.soltar(h);
         }
         p.terminar(falso);
@@ -384,6 +406,18 @@ while ($v.Handle -ne [IntPtr]::Zero -and $r.Elapsed.TotalSeconds -lt 180) { [Sys
       final clave = claveApp('cmd', rutaImagen(a.pid));
       expect(p.deClave(clave), containsAll([a, b]));
       expect(p.deClave(claveApp('cmd', r'C:\otra\cmd.exe')), isEmpty);
+      // Varias claves con una sola lectura; las dos formas de escribir la misma valen igual.
+      var lecturas = 0;
+      final contado = ProcesosWindows(listar: () {
+        lecturas++;
+        return procesos();
+      });
+      final otra = claveApp('cmd', r'C:\otra\cmd.exe'), conExe = claveApp('cmd.exe', rutaImagen(a.pid));
+      final r = contado.deClaves({clave, conExe, otra})!;
+      expect(lecturas, 1);
+      expect(r[clave], containsAll([a, b]));
+      expect(r[conExe], containsAll([a, b]));
+      expect(r[otra], isEmpty);
     }, tags: ['nativo']);
   });
 

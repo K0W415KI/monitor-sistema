@@ -47,13 +47,27 @@ class _Equipo implements ControlProcesos {
   bool pausado(_P p) => pausas.values.contains(p.id);
   int cuenta(String que) => hechos.where((h) => h.startsWith(que)).length;
 
+  /// Veces que se leyó la lista de procesos.
+  int listados = 0;
+
   @override
-  List<IdProceso>? deClave(String clave) => listaIlegible
-      ? null
-      : [
+  List<IdProceso>? deClave(String clave) => deClaves({clave})?[clave];
+
+  @override
+  Map<String, List<IdProceso>>? deClaves(Set<String> claves) {
+    listados++;
+    if (listaIlegible) return null;
+    return {
+      for (final c in claves)
+        c: [
           for (final p in ps)
-            if (p.vivo && !p.oculto && p.clave == clave) p.id
-        ];
+            if (p.vivo && !p.oculto && p.clave == c) p.id
+        ]
+    };
+  }
+
+  @override
+  bool esPausa(int handle) => pausas.containsKey(handle);
 
   @override
   Tocable evaluar(IdProceso id) {
@@ -120,19 +134,31 @@ void main() {
   late _Equipo eq;
   late _Diario diario;
   late Ejecutor ej;
+  late DateTime ahora;
+
+  /// Cada pausa que se abrió (+) o se soltó (-), como las ve la interfaz.
+  late List<String> avisos;
+  Ejecutor nuevo() => Ejecutor(eq, diario,
+      reloj: () => ahora, alCambiarPausa: (clave, p, {required abierta}) => avisos.add('${abierta ? '+' : '-'}$clave ${p.id.pid} ${p.handle}'));
+  void pasa(Duration d) => ahora = ahora.add(d);
 
   setUp(() {
     carpeta = Directory.systemTemp.createTempSync('ejecutor_');
     eq = _Equipo();
     diario = _Diario(carpeta, eq.hechos);
-    ej = Ejecutor(eq, diario);
+    ahora = DateTime(2026, 12, 10, 15);
+    avisos = [];
+    ej = nuevo();
   });
   tearDown(() => carpeta.deleteSync(recursive: true));
 
   List<EntradaDiario> enArchivo() => (Diario(carpeta)..cargar()).procesos;
 
   /// Otro ejecutor sobre la misma carpeta, como al relanzar el isolate o abrir de nuevo la app.
-  Ejecutor relanzado() => Ejecutor(eq, diario = _Diario(carpeta, eq.hechos));
+  Ejecutor relanzado() {
+    diario = _Diario(carpeta, eq.hechos);
+    return nuevo();
+  }
 
   group('modo eficiencia', () {
     test('el estado previo se guarda antes del primer cambio', () {
@@ -439,6 +465,7 @@ void main() {
       }
       expect(q.eco, _normal);
       diario.falla = false;
+      pasa(const Duration(minutes: 1));
       ej.extender();
       expect(q.eco, _eficiente);
     });
@@ -492,6 +519,7 @@ void main() {
         expect(ej.revertir(a), Resultado.fallo);
         expect(enArchivo().single.id, p.id);
         fallar(p, false);
+        pasa(const Duration(minutes: 1));
         ej.extender();
         expect(p.eco, _normal);
         expect(enArchivo(), isEmpty);
@@ -518,6 +546,7 @@ void main() {
       expect(p.eco, _normal);
       expect(enArchivo(), hasLength(1));
       diario.falla = false;
+      pasa(const Duration(minutes: 1));
       ej.extender();
       expect(enArchivo(), isEmpty);
     });
@@ -536,6 +565,138 @@ void main() {
       expect((eq.hechos.first, eq.cuenta('guardar')), ('soltar', 1));
       expect(ej.estado, isEmpty);
       expect(enArchivo(), isEmpty);
+    });
+  });
+
+  group('reintentos espaciados', () {
+    /// Diez minutos de lecturas, una cada 2 s.
+    void diezMinutos() {
+      for (var i = 0; i < 300; i++) {
+        pasa(const Duration(seconds: 2));
+        ej.extender();
+      }
+    }
+
+    test('la escritura que falla se reintenta cada vez menos, sin abandonarla', () {
+      eq.abrir(a);
+      ej.aplicar(a, TipoAccion.eficiencia);
+      final q = eq.abrir(a);
+      diario.falla = true;
+      eq.hechos.clear();
+      diezMinutos();
+      expect(eq.cuenta('guardar'), inInclusiveRange(9, 20));
+      expect(q.eco, _normal);
+      diario.falla = false;
+      pasa(const Duration(minutes: 1));
+      ej.extender();
+      expect(q.eco, _eficiente);
+    });
+
+    test('una escritura que falló y se descartó no queda pendiente', () {
+      final p = eq.abrir(a);
+      diario.falla = true;
+      expect(ej.aplicar(a, TipoAccion.eficiencia), Resultado.noSePudoAnotar);
+      p.vivo = false;
+      eq.hechos.clear();
+      diezMinutos();
+      expect(eq.hechos, isEmpty);
+    });
+
+    test('el deshacer que falla se reintenta cada vez menos, sin abandonarlo ni frenar a los demás', () {
+      final p = eq.abrir(a), q = eq.abrir(b);
+      ej.aplicar(a, TipoAccion.eficiencia);
+      ej.aplicar(b, TipoAccion.eficiencia);
+      p.fallaPoner = true;
+      ej.revertir(a);
+      eq.hechos.clear();
+      diezMinutos();
+      expect(eq.cuenta('eco'), inInclusiveRange(9, 20));
+      // Uno que falla recién ahora no espera lo que ya espera el otro.
+      q.fallaPoner = true;
+      ej.revertir(b);
+      q.fallaPoner = false;
+      pasa(const Duration(seconds: 2));
+      ej.extender();
+      expect(q.eco, _normal);
+      p.fallaPoner = false;
+      pasa(const Duration(minutes: 1));
+      ej.extender();
+      expect(p.eco, _normal);
+    });
+
+    test('si el reloj del equipo se atrasa, no espera de más', () {
+      final p = eq.abrir(a);
+      ej.aplicar(a, TipoAccion.eficiencia);
+      p.fallaPoner = true;
+      ej.revertir(a);
+      p.fallaPoner = false;
+      pasa(const Duration(days: -1));
+      ej.extender();
+      expect(p.eco, _normal);
+    });
+
+    test('la lista de procesos se lee una vez por llamada, y ninguna sin nada en curso', () {
+      ej.extender();
+      expect(eq.listados, 0);
+      for (final c in [a, b, 'otro|1']) {
+        eq.abrir(c);
+        ej.aplicar(c, TipoAccion.eficiencia);
+      }
+      eq.listados = 0;
+      ej.extender();
+      expect(eq.listados, 1);
+    });
+  });
+
+  group('avisos de pausa', () {
+    test('cada pausa se avisa al abrirse y al soltarse, también si el proceso terminó', () {
+      final p = eq.abrir(a), q = eq.abrir(a);
+      ej.aplicar(a, TipoAccion.pausa);
+      expect(avisos, ['+$a ${p.id.pid} 1001', '+$a ${q.id.pid} 1002']);
+      avisos.clear();
+      q.vivo = false;
+      ej.extender();
+      expect(avisos, ['-$a ${q.id.pid} 1002']);
+      ej.revertir(a);
+      expect(avisos.last, '-$a ${p.id.pid} 1001');
+      ej.aplicar(a, TipoAccion.pausa);
+      ej.aplicar(a, TipoAccion.eficiencia);
+      expect(avisos.last, '-$a ${p.id.pid} 1003');
+      ej.aplicar(a, TipoAccion.pausa);
+      ej.revertirTodo();
+      expect(avisos.last, '-$a ${p.id.pid} 1004');
+    });
+
+    test('se avisa enseguida: antes de pausar el siguiente y después de soltar', () {
+      final enElMomento = <int>[];
+      ej = Ejecutor(eq, diario, alCambiarPausa: (_, _, {required abierta}) => enElMomento.add(eq.pausas.length));
+      eq.abrir(a);
+      eq.abrir(a);
+      ej.aplicar(a, TipoAccion.pausa);
+      ej.revertir(a);
+      expect(enElMomento, [1, 2, 1, 0]);
+    });
+
+    test('adoptar descarta los handles que ya no son una pausa y nunca los cierra', () {
+      final p = eq.abrir(a), q = eq.abrir(a), r = eq.abrir(b);
+      ej.aplicar(a, TipoAccion.pausa);
+      ej.aplicar(b, TipoAccion.pausa);
+      final previo = ej.estado;
+      // El isolate anterior murió después de soltar éstos, sin llegar a contarlo.
+      final viejos = [previo[a]!.pausas.last, previo[b]!.pausas.single];
+      for (final x in viejos) {
+        eq.soltar(x.handle);
+      }
+      avisos.clear();
+      ej = relanzado()..adoptar(previo);
+      expect(avisos, ['-$a ${q.id.pid} ${viejos[0].handle}', '-$b ${r.id.pid} ${viejos[1].handle}']);
+      // b se había reanudado entero: no se lo vuelve a pausar.
+      expect(ej.estado.keys, [a]);
+      expect([for (final x in ej.estado[a]!.pausas) x.id], [p.id]);
+      ej.extender();
+      expect(eq.pausado(r), isFalse);
+      ej.revertirTodo();
+      expect(eq.pausas, isEmpty);
     });
   });
 
@@ -632,6 +793,86 @@ void main() {
       expect(llegado[a]!.pausas, e[a]!.pausas);
       ej.revertir(a);
       expect(e[a]!.pausas, hasLength(1));
+    });
+  });
+
+  group('el archivo está tomado por otro programa (antivirus, copia de seguridad)', () {
+    /// Lo bloquea de verdad: leerlo falla hasta cerrar lo que devuelve.
+    RandomAccessFile bloquear() => File('${carpeta.path}${Platform.pathSeparator}acciones.json').openSync(mode: FileMode.append)..lockSync(FileLock.exclusive);
+
+    test('al relanzar el isolate: no se cambia ni se anota nada, y al liberarse se deshace bien', () {
+      final p = eq.abrir(a, _nuncaEco), q = eq.abrir(b);
+      ej.aplicar(a, TipoAccion.eficiencia);
+      final previo = ej.estado, bloqueo = bloquear();
+      ej = relanzado()..adoptar(previo);
+      final nuevo = eq.abrir(a);
+      eq.hechos.clear();
+      ej.extender();
+      ej.extender();
+      for (final t in TipoAccion.values) {
+        expect(ej.aplicar(b, t), Resultado.noSePudoAnotar);
+      }
+      expect(eq.cuenta('eco') + eq.cuenta('pausa'), 0);
+      expect(ej.estado.keys, [a]);
+      bloqueo.closeSync();
+      ej.extender();
+      expect([p.eco, nuevo.eco, q.eco], [_eficiente, _eficiente, _normal]);
+      expect(ej.revertir(a), Resultado.bien);
+      expect([p.eco, nuevo.eco], [_nuncaEco, _normal]);
+      expect(enArchivo(), isEmpty);
+    });
+
+    test('deshacer mientras no se puede leer: fallo, y se deshace al liberarse', () {
+      final p = eq.abrir(a, _nuncaEco), q = eq.abrir(b);
+      ej.aplicar(a, TipoAccion.eficiencia);
+      ej.aplicar(b, TipoAccion.pausa);
+      final previo = ej.estado, bloqueo = bloquear();
+      ej = relanzado()..adoptar(previo);
+      expect(ej.revertir(b), Resultado.bien); // la pausa no depende del archivo
+      expect(eq.pausado(q), isFalse);
+      expect(ej.revertir(a), Resultado.fallo);
+      expect(p.eco, _eficiente);
+      bloqueo.closeSync();
+      ej.extender();
+      expect(p.eco, _nuncaEco);
+      expect(enArchivo(), isEmpty);
+    });
+
+    test('al arrancar después de una falla: la recuperación queda pendiente hasta poder leer', () {
+      final p = eq.abrir(a, _nuncaEco);
+      ej.aplicar(a, TipoAccion.eficiencia);
+      final bloqueo = bloquear();
+      ej = relanzado();
+      expect(ej.recuperar(), 0);
+      ej.extender();
+      expect(ej.aplicar(a, TipoAccion.eficiencia), Resultado.noSePudoAnotar);
+      bloqueo.closeSync();
+      ej.extender();
+      expect(p.eco, _nuncaEco);
+      expect(enArchivo(), isEmpty);
+    });
+
+    test('al arrancar, si se libera justo antes de volver a aplicar, vale el estado original', () {
+      final p = eq.abrir(a, _nuncaEco);
+      ej.aplicar(a, TipoAccion.eficiencia);
+      final bloqueo = bloquear();
+      ej = relanzado()..recuperar();
+      bloqueo.closeSync();
+      expect(ej.aplicar(a, TipoAccion.eficiencia), Resultado.bien);
+      expect(enArchivo().single.antes, _nuncaEco);
+      expect(ej.revertir(a), Resultado.bien);
+      expect(p.eco, _nuncaEco);
+    });
+
+    test('salir sin poder leer deja lo anotado para el próximo arranque', () {
+      final p = eq.abrir(a, _nuncaEco);
+      ej.aplicar(a, TipoAccion.eficiencia);
+      final previo = ej.estado, bloqueo = bloquear();
+      ej = relanzado()..adoptar(previo);
+      ej.revertirTodo();
+      bloqueo.closeSync();
+      expect(relanzado().recuperar(), 1);
+      expect(p.eco, _nuncaEco);
     });
   });
 

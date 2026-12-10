@@ -71,6 +71,42 @@ void main() {
     }
   });
 
+  test('lo que no se entiende queda en una copia antes de pisarlo', () {
+    final malo = File('${archivo().path}.malo');
+    for (final texto in ['{"v":1,"proc', '{"v":99,"procesos":[1]}']) {
+      archivo().writeAsStringSync(texto);
+      final d = nuevo()..cargar();
+      expect(d.guardar(), isTrue);
+      expect(malo.readAsStringSync(), texto);
+      expect((nuevo()..cargar()).procesos, isEmpty);
+    }
+    malo.deleteSync();
+    nuevo().cargar();
+    expect(malo.existsSync(), isFalse, reason: 'un archivo bueno no se copia');
+  });
+
+  test('si otro programa lo tiene tomado no se sabe qué hay: no se puede guardar hasta leerlo', () {
+    nuevo()
+      ..procesos = [entrada(8)]
+      ..guardar();
+    final bloqueo = archivo().openSync(mode: FileMode.append)..lockSync(FileLock.exclusive);
+    final d = nuevo();
+    try {
+      expect(d.cargar(), isFalse);
+      expect(d.leido, isFalse);
+      expect(d.procesos, isEmpty);
+      d.procesos = [entrada(12)];
+      expect(d.guardar(), isFalse);
+    } finally {
+      bloqueo.closeSync();
+    }
+    expect(d.guardar(), isFalse, reason: 'sigue sin haberlo leído');
+    expect(d.cargar(), isTrue);
+    expect(d.procesos.single.id.pid, 8);
+    expect(d.guardar(), isTrue);
+    expect(File('${archivo().path}.malo').existsSync(), isFalse);
+  });
+
   test('bytes que no son texto: no lanza', () {
     archivo().writeAsBytesSync([0xFF, 0xFE, 0, 1, 0x80]);
     expect((nuevo()..cargar()).procesos, isEmpty);

@@ -14,6 +14,9 @@ abstract interface class ControlProcesos {
   /// Vacía si el programa no está abierto; null si no se pudo leer la lista de procesos, que no dice nada de él.
   List<IdProceso>? deClave(String clave);
 
+  /// [deClave] para varios programas con una sola lectura de la lista. Trae todas las claves pedidas.
+  Map<String, List<IdProceso>>? deClaves(Set<String> claves);
+
   /// Si se puede actuar sobre el proceso. Las demás funciones no lo repiten: quien las llama evalúa antes.
   /// `terminado` es seguro: ese proceso ya no existe. Si Windows no deja averiguarlo por un motivo inesperado, da
   /// `nunca`: no se actúa sobre lo que no se puede inspeccionar, pero tampoco se lo da por cerrado.
@@ -31,6 +34,9 @@ abstract interface class ControlProcesos {
 
   /// Reanuda lo que pausó [pausar]. Una sola vez por handle: Windows reutiliza los números.
   void soltar(int handle);
+
+  /// Ese handle de este programa es hoy uno de los que da [pausar]. Para no cerrar otra cosa con un número viejo.
+  bool esPausa(int handle);
 
   /// Pide el cierre (WM_CLOSE) a las ventanas visibles de esos procesos; devuelve cuántas lo recibieron.
   int pedirCierre(List<IdProceso> ps);
@@ -101,6 +107,8 @@ final _user32 = DynamicLibrary.open('user32.dll');
 final _ntOpenProcess = _ntdll.lookupFunction<Int32 Function(Pointer<IntPtr>, Uint32, Pointer<IntPtr>, Pointer<IntPtr>),
     int Function(Pointer<IntPtr>, int, Pointer<IntPtr>, Pointer<IntPtr>)>('NtOpenProcess');
 final _closeHandle = _k32.lookupFunction<Int32 Function(IntPtr), int Function(int)>('CloseHandle');
+final _ntQueryObject = _ntdll.lookupFunction<Int32 Function(IntPtr, Int32, Pointer<Void>, Uint32, Pointer<Uint32>),
+    int Function(int, int, Pointer<Void>, int, Pointer<Uint32>)>('NtQueryObject');
 final _getProcessTimes = _k32.lookupFunction<Int32 Function(IntPtr, Pointer<Int64>, Pointer<Int64>, Pointer<Int64>, Pointer<Int64>),
     int Function(int, Pointer<Int64>, Pointer<Int64>, Pointer<Int64>, Pointer<Int64>)>('GetProcessTimes');
 final _getExitCodeProcess = _k32.lookupFunction<Int32 Function(IntPtr, Pointer<Uint32>), int Function(int, Pointer<Uint32>)>('GetExitCodeProcess');
@@ -154,6 +162,20 @@ const _pidInvalido = 0xC000000B - 0x100000000; // STATUS_INVALID_CID
 /// SDK: el valor se comprobó en Windows 11 sobre un proceso propio. Es el mínimo: sin este bit, NtChangeProcessState da
 /// acceso denegado.
 const _cambiarEstado = 0x0001;
+
+/// Nombre del tipo de objeto que crea NtCreateProcessStateChange. Tampoco está documentado: se leyó de una pausa propia en
+/// Windows 11.
+const _tipoPausa = 'ProcessStateChange';
+
+/// Tipo del objeto de un handle de este programa; null si el handle no es válido.
+String? _tipoDeHandle(int h) => using((m) {
+      const tope = 1024; // PUBLIC_OBJECT_TYPE_INFORMATION (104) y el nombre, que va a continuación
+      final b = m<Uint8>(tope);
+      if (_ntQueryObject(h, 2, b.cast(), tope, nullptr) < 0) return null; // ObjectTypeInformation
+      // Empieza con un UNICODE_STRING {Length en bytes, MaximumLength, Buffer en el offset 8}.
+      final nombre = (b + 8).cast<Pointer<Utf16>>().value;
+      return nombre == nullptr ? null : nombre.toDartString(length: b.cast<Uint16>().value ~/ 2);
+    });
 
 /// Abre un proceso: (handle, 0), o (0, NTSTATUS) si no se pudo.
 (int, int) _abrir(int pid, int permisos) => using((m) {
@@ -244,16 +266,25 @@ class ProcesosWindows implements ControlProcesos {
   final List<Proc> Function() listar;
 
   @override
-  List<IdProceso>? deClave(String clave) {
+  List<IdProceso>? deClave(String clave) => deClaves({clave})?[clave];
+
+  @override
+  Map<String, List<IdProceso>>? deClaves(Set<String> claves) {
     final todos = listar();
     if (todos.isEmpty) return null;
-    final (imagen, huella) = _partes(clave);
-    return [
-      for (final p in todos)
-        // Si el pid cambió de dueño entre la lista y la ruta, la hora de creación no va a coincidir al actuar.
-        if (p.pid != 0 && _partes(claveApp(p.nombre, null)).$1 == imagen && _partes(claveApp(p.nombre, rutaImagen(p.pid))).$2 == huella)
-          (pid: p.pid, creado: p.creado),
-    ];
+    final r = {for (final c in claves) c: <IdProceso>[]};
+    final partes = {for (final c in claves) c: _partes(c)};
+    final imagenes = {for (final (imagen, _) in partes.values) imagen};
+    for (final p in todos) {
+      final imagen = _partes(claveApp(p.nombre, null)).$1;
+      if (p.pid == 0 || !imagenes.contains(imagen)) continue;
+      // Si el pid cambió de dueño entre la lista y la ruta, la hora de creación no va a coincidir al actuar.
+      final suya = (imagen, _partes(claveApp(p.nombre, rutaImagen(p.pid))).$2);
+      for (final MapEntry(key: clave, value: buscada) in partes.entries) {
+        if (buscada == suya) r[clave]!.add((pid: p.pid, creado: p.creado));
+      }
+    }
+    return r;
   }
 
   @override
@@ -342,6 +373,9 @@ class ProcesosWindows implements ControlProcesos {
   void soltar(int handle) {
     if (handle != 0) _closeHandle(handle);
   }
+
+  @override
+  bool esPausa(int handle) => handle > 0 && _tipoDeHandle(handle) == _tipoPausa;
 
   @override
   int pedirCierre(List<IdProceso> ps) {
