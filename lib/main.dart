@@ -27,11 +27,13 @@ import 'registro_local.dart';
 import 'reporte.dart';
 import 'reporte_control.dart';
 import 'sensores/pawnio.dart' show versionPawnio;
+import 'sensores/ficha.dart';
 import 'sensores/pawnio_control.dart';
 import 'simulacion.dart';
 import 'textos.dart';
 import 'ui/ajustes.dart';
 import 'ui/disco.dart';
+import 'ui/caracteristicas.dart';
 import 'ui/historial.dart';
 import 'ui/marco.dart';
 import 'ui/rendimiento.dart';
@@ -79,11 +81,20 @@ Future<void> main(List<String> args) async {
           volcar: (e) => volcarHistorial(control, avisosLector, espera: e), guardarMotor: proveedor is MotorInteligente ? proveedor.guardar : null);
     },
     equipo: [fabricante, cpu].where((s) => s.isNotEmpty).join(' · '),
+    datosEquipo: DatosEquipo(ficha: leerFicha(), procesador: cpu, windows: nombreWindows()),
     estado: estado,
     ventana: VentanaNativa(),
     minimizada: args.contains('--minimizada'),
   ));
 }
+
+/// Los módulos de memoria en una línea, para el reporte.
+String? _memoriaInstalada(FichaEquipo f) => f.modulos.isEmpty
+    ? null
+    : [
+        for (final m in f.modulos)
+          [gb(m.bytes, dec: 0), m.tipo, if ((m.mts ?? m.mtsMax) != null) Tx.mts((m.mts ?? m.mtsMax)!), m.fabricante, m.modelo].whereType<String>().join(' ')
+      ].join(' + ');
 
 /// Desde acá, lo que se anota y todo error que nadie atrapó queda en el registro local.
 void _registrarErrores(Directory carpeta) {
@@ -179,6 +190,7 @@ class MonitorApp extends StatefulWidget {
     required this.actualizaciones,
     required this.controlAct,
     required this.equipo,
+    this.datosEquipo = const DatosEquipo(),
     required this.estado,
     this.temaInicial,
     this.ventana,
@@ -197,6 +209,7 @@ class MonitorApp extends StatefulWidget {
 
   /// «fabricante modelo · procesador»; la memoria se agrega al llegar la primera muestra.
   final String equipo;
+  final DatosEquipo datosEquipo;
   final EstadoApp estado;
 
   /// Tema con el que arranca; por omisión MONITOR_TEMA o el guardado en preferencias.
@@ -242,6 +255,7 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
         version: versionApp,
         windows: nombreWindows(),
         equipo: widget.equipo,
+        memoria: _memoriaInstalada(widget.datosEquipo.ficha),
         ahora: DateTime.now(),
         inicio: _inicio,
         rssMB: ProcessInfo.currentRss >> 20,
@@ -457,7 +471,7 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
 
   Map<Seccion, WidgetBuilder> get _secciones => {
         Seccion.resumen: (_) => Resumen(estado: _estado, anim: _anim),
-        Seccion.rendimiento: (_) => Rendimiento(estado: _estado, anim: _anim),
+        Seccion.rendimiento: (_) => Rendimiento(estado: _estado, anim: _anim, datosEquipo: widget.datosEquipo),
         Seccion.disco: (_) => DiscoPantalla(estado: _estado, onAbrirUri: (u) => widget.control.send(u)),
         Seccion.historial: (_) => HistorialPantalla(estado: _estado),
         Seccion.ajustes: (_) => AjustesPantalla(tema: _tema, controlAct: widget.controlAct, act: _act, pawnio: _pawnio, privacidad: widget.privacidad, reporte: _reporte),
@@ -486,7 +500,7 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
                 }
                 return Marco(
                   estado: _estado,
-                  equipo: Platform.environment['MONITOR_EQUIPO'] ?? [widget.equipo, gb(m.ramTotal, dec: 0)].where((s) => s.isNotEmpty).join(' · '),
+                  equipo: Platform.environment['MONITOR_EQUIPO'] ?? [widget.equipo, resumenMemoria(m.ramTotal, widget.datosEquipo.ficha)].where((s) => s.isNotEmpty).join(' · '),
                   secciones: _secciones,
                 );
               },

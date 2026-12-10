@@ -129,6 +129,24 @@ String? registro(String clave, String valor, {int raiz = hklm}) {
   }
 }
 
+final _getSystemFirmwareTable = _k32.lookupFunction<Uint32 Function(Uint32, Uint32, Pointer<Uint8>, Uint32), int Function(int, int, Pointer<Uint8>, int)>('GetSystemFirmwareTable');
+
+/// Estructuras SMBIOS del firmware, sin el encabezado de 8 bytes que agrega Windows; null si no hay.
+Uint8List? tablaSmbios() {
+  const rsmb = 0x52534D42; // 'RSMB'
+  final n = _getSystemFirmwareTable(rsmb, 0, nullptr, 0);
+  if (n <= 8) return null;
+  final buf = calloc<Uint8>(n);
+  try {
+    final leidos = _getSystemFirmwareTable(rsmb, 0, buf, n);
+    if (leidos <= 8 || leidos > n) return null;
+    final largo = (buf + 4).cast<Uint32>().value; // RawSMBIOSData.Length
+    return Uint8List.fromList(buf.asTypedList(leidos).sublist(8, largo < leidos - 8 ? 8 + largo : leidos));
+  } finally {
+    calloc.free(buf);
+  }
+}
+
 int? registroDword(String clave, String valor) {
   final k = clave.toNativeUtf16(), v = valor.toNativeUtf16(), buf = calloc<Uint32>(), len = calloc<Uint32>()..value = 4;
   try {
