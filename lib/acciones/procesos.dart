@@ -5,15 +5,18 @@ import 'dart:ffi';
 
 import 'package:ffi/ffi.dart';
 
-import '../nativo.dart' show procesos, rutaImagen;
+import '../nativo.dart' show Proc, procesos, rutaImagen;
 import '../sensores/apps.dart' show claveApp;
 import 'modelo.dart';
 
 abstract interface class ControlProcesos {
   /// Procesos vivos con esa clave (imagen|hash de ruta). Sólo pide la ruta de los que coinciden en imagen.
-  List<IdProceso> deClave(String clave);
+  /// Vacía si el programa no está abierto; null si no se pudo leer la lista de procesos, que no dice nada de él.
+  List<IdProceso>? deClave(String clave);
 
   /// Si se puede actuar sobre el proceso. Las demás funciones no lo repiten: quien las llama evalúa antes.
+  /// `terminado` es seguro: ese proceso ya no existe. Si Windows no deja averiguarlo por un motivo inesperado, da
+  /// `nunca`: no se actúa sobre lo que no se puede inspeccionar, pero tampoco se lo da por cerrado.
   Tocable evaluar(IdProceso p);
 
   /// null si el proceso terminó o no se puede consultar.
@@ -61,6 +64,31 @@ String _sinExe(String imagen) {
 
 /// El programa de esa clave está entre los que nunca se tocan.
 bool claveIntocable(String clave) => imagenesIntocables.contains(_partes(clave).$1);
+
+/// Qué significa el NTSTATUS de abrir un proceso. Sólo un pid que no existe prueba que terminó.
+Tocable tocablePorApertura(int estado) => switch (estado) {
+      >= 0 => Tocable.si,
+      _accesoDenegado => Tocable.requiereAdmin,
+      _pidInvalido => Tocable.terminado,
+      _ => Tocable.nunca,
+    };
+
+/// La decisión de [ControlProcesos.evaluar], sin llamar a Windows. Lo que nunca se toca gana sobre lo que requiere
+/// administrador. [esElMismo] e [imagen] son null si no se pudieron averiguar; [permisos] abre el proceso con los
+/// permisos para actuar y sólo se llama si todo lo demás lo permite.
+Tocable decidirTocable({
+  required bool? esElMismo,
+  required String? imagen,
+  required bool criticoOProtegido,
+  required bool otraSesion,
+  required bool otroUsuarioOElevado,
+  required Tocable Function() permisos,
+}) {
+  if (esElMismo == false) return Tocable.terminado;
+  if (esElMismo == null || imagen == null || imagenesIntocables.contains(_sinExe(imagen))) return Tocable.nunca;
+  if (criticoOProtegido || otraSesion) return Tocable.nunca;
+  return otroUsuarioOElevado ? Tocable.requiereAdmin : permisos();
+}
 
 // ---------- Funciones de Windows ----------
 final _k32 = DynamicLibrary.open('kernel32.dll');
@@ -118,7 +146,14 @@ const _configurar = 0x0200; // PROCESS_SET_INFORMATION
 const _suspender = 0x0800; // PROCESS_SUSPEND_RESUME
 const _consultar = 0x1000; // PROCESS_QUERY_LIMITED_INFORMATION
 
-const _accesoDenegado = 0xC0000022 - 0x100000000; // STATUS_ACCESS_DENIED, con signo
+// NTSTATUS (ntstatus.h), con signo.
+const _accesoDenegado = 0xC0000022 - 0x100000000; // STATUS_ACCESS_DENIED
+const _pidInvalido = 0xC000000B - 0x100000000; // STATUS_INVALID_CID
+
+/// Permiso del objeto que sostiene una pausa, PROCESS_STATE_CHANGE_STATE. Es de una API sin documentar y no está en el
+/// SDK: el valor se comprobó en Windows 11 sobre un proceso propio. Es el mínimo: sin este bit, NtChangeProcessState da
+/// acceso denegado.
+const _cambiarEstado = 0x0001;
 
 /// Abre un proceso: (handle, 0), o (0, NTSTATUS) si no se pudo.
 (int, int) _abrir(int pid, int permisos) => using((m) {
@@ -128,11 +163,12 @@ const _accesoDenegado = 0xC0000022 - 0x100000000; // STATUS_ACCESS_DENIED, con s
       return st < 0 ? (0, st) : (h.value, 0);
     });
 
-/// El proceso de ese handle es el que se buscaba (misma hora de creación) y sigue vivo.
-bool _es(int h, int creado) => using((m) {
+/// El proceso de ese handle es el que se buscaba (misma hora de creación) y sigue vivo; null si Windows no contesta.
+bool? _es(int h, int creado) => using((m) {
       final t = m<Int64>(4), salida = m<Uint32>();
-      if (_getProcessTimes(h, t, t + 1, t + 2, t + 3) == 0 || t[0] != creado) return false;
-      return _getExitCodeProcess(h, salida) != 0 && salida.value == 259; // STILL_ACTIVE
+      if (_getProcessTimes(h, t, t + 1, t + 2, t + 3) == 0) return null;
+      if (t[0] != creado) return false;
+      return _getExitCodeProcess(h, salida) == 0 ? null : salida.value == 259; // STILL_ACTIVE
     });
 
 /// Abre, comprueba la identidad sobre ese mismo handle y recién ahí actúa con él. null si algo de eso falla.
@@ -140,7 +176,7 @@ T? _con<T>(IdProceso p, int permisos, T? Function(int h) accion) {
   final (h, _) = _abrir(p.pid, permisos | _consultar);
   if (h == 0) return null;
   try {
-    return _es(h, p.creado) ? accion(h) : null;
+    return _es(h, p.creado) == true ? accion(h) : null;
   } finally {
     _closeHandle(h);
   }
@@ -152,6 +188,8 @@ int? _sesion(int pid) => using((m) {
       final s = m<Uint32>();
       return _processIdToSessionId(pid, s) == 0 ? null : s.value;
     });
+
+bool _esOtraSesion(int? sesion) => sesion == null || sesion != _sesionPropia;
 
 /// Nombre de la imagen de un proceso abierto, o null.
 String? _imagen(int h) => using((m) {
@@ -167,8 +205,8 @@ bool _criticoOProtegido(int h) => using((m) {
       return _getProcessInformation(h, 7, nivel, 4) == 0 || nivel.value != 0xFFFFFFFE;
     });
 
-/// De otro usuario, o abierto como administrador. Sin permisos de administrador casi nunca se llega a saber (el acceso
-/// ya viene denegado): cuenta si la app misma se abrió así. Si no se puede leer, false: deciden los permisos.
+/// De otro usuario, o abierto como administrador. Es el camino normal para los programas elevados de esta sesión: sin ser
+/// administrador, Windows deja consultarlos y leer su token. Si no se puede leer, false: deciden los permisos.
 bool _deOtroUsuarioOElevado(int h) => using((m) {
       final token = m<IntPtr>(), propio = m<IntPtr>(), largo = m<Uint32>();
       const topeUsuario = 256; // TOKEN_USER: SID_AND_ATTRIBUTES (16) + SID (68 como máximo)
@@ -199,13 +237,19 @@ EstadoEco? _leerMascaras(int h) => using((m) {
     });
 
 class ProcesosWindows implements ControlProcesos {
-  const ProcesosWindows();
+  /// [listar] se cambia sólo en las pruebas.
+  const ProcesosWindows({this.listar = procesos});
+
+  /// Lista de procesos; vacía si no se pudo leer (en un equipo en marcha siempre hay alguno).
+  final List<Proc> Function() listar;
 
   @override
-  List<IdProceso> deClave(String clave) {
+  List<IdProceso>? deClave(String clave) {
+    final todos = listar();
+    if (todos.isEmpty) return null;
     final (imagen, huella) = _partes(clave);
     return [
-      for (final p in procesos())
+      for (final p in todos)
         // Si el pid cambió de dueño entre la lista y la ruta, la hora de creación no va a coincidir al actuar.
         if (p.pid != 0 && _partes(claveApp(p.nombre, null)).$1 == imagen && _partes(claveApp(p.nombre, rutaImagen(p.pid))).$2 == huella)
           (pid: p.pid, creado: p.creado),
@@ -214,18 +258,22 @@ class ProcesosWindows implements ControlProcesos {
 
   @override
   Tocable evaluar(IdProceso p) {
-    final (h, motivo) = _abrir(p.pid, _consultar);
-    if (h == 0) return motivo == _accesoDenegado ? _evaluarPorLista(p) : Tocable.terminado;
+    final (h, estado) = _abrir(p.pid, _consultar);
+    if (h == 0) return estado == _accesoDenegado ? _evaluarPorLista(p) : tocablePorApertura(estado);
     try {
-      if (!_es(h, p.creado)) return Tocable.terminado;
-      final imagen = _imagen(h);
-      if (imagen == null || imagenesIntocables.contains(_sinExe(imagen))) return Tocable.nunca;
-      if (_criticoOProtegido(h) || _sesion(p.pid) != _sesionPropia || _deOtroUsuarioOElevado(h)) return Tocable.nunca;
-      // Con este handle abierto el pid no se puede reutilizar: el segundo es del mismo proceso.
-      final (a, rechazo) = _abrir(p.pid, _consultar | _configurar | _suspender | _terminar);
-      if (a == 0) return rechazo == _accesoDenegado ? Tocable.requiereAdmin : Tocable.terminado;
-      _closeHandle(a);
-      return Tocable.si;
+      return decidirTocable(
+        esElMismo: _es(h, p.creado),
+        imagen: _imagen(h),
+        criticoOProtegido: _criticoOProtegido(h),
+        otraSesion: _esOtraSesion(_sesion(p.pid)),
+        otroUsuarioOElevado: _deOtroUsuarioOElevado(h),
+        permisos: () {
+          // Con el primer handle abierto el pid no se puede reutilizar: éste es del mismo proceso.
+          final (a, rechazo) = _abrir(p.pid, _consultar | _configurar | _suspender | _terminar);
+          if (a != 0) _closeHandle(a);
+          return tocablePorApertura(rechazo);
+        },
+      );
     } finally {
       _closeHandle(h);
     }
@@ -233,11 +281,18 @@ class ProcesosWindows implements ControlProcesos {
 
   /// Para los que ni siquiera se dejan consultar: lo que dice la lista de procesos, que no necesita abrirlos.
   Tocable _evaluarPorLista(IdProceso p) {
-    final todos = procesos();
-    if (todos.isEmpty) return Tocable.requiereAdmin; // falló la lectura
+    final todos = listar();
+    if (todos.isEmpty) return Tocable.requiereAdmin; // no se pudo leer: queda lo que dijo la apertura
     for (final x in todos) {
       if (x.pid != p.pid || x.creado != p.creado) continue;
-      return imagenesIntocables.contains(_sinExe(x.nombre)) || x.sesion != _sesionPropia ? Tocable.nunca : Tocable.requiereAdmin;
+      return decidirTocable(
+        esElMismo: true,
+        imagen: x.nombre,
+        criticoOProtegido: false, // no se puede saber; igual no se toca
+        otraSesion: _esOtraSesion(x.sesion),
+        otroUsuarioOElevado: false,
+        permisos: () => Tocable.requiereAdmin,
+      );
     }
     return Tocable.terminado;
   }
@@ -276,7 +331,7 @@ class ProcesosWindows implements ControlProcesos {
     // Comprobado: crear el cambio exige PROCESS_SET_INFORMATION y aplicarlo, PROCESS_SUSPEND_RESUME.
     return _con(p, _configurar | _suspender, (h) => using((m) {
           final cambio = m<IntPtr>();
-          if (crear(cambio, 0x1F0003, nullptr, h, 0) < 0) return null;
+          if (crear(cambio, _cambiarEstado, nullptr, h, 0) < 0) return null;
           if (cambiar(cambio.value, h, 0, nullptr, 0, 0) >= 0) return cambio.value; // ProcessStateChangeSuspend
           _closeHandle(cambio.value);
           return null;
@@ -297,7 +352,7 @@ class ProcesosWindows implements ControlProcesos {
         if (abiertos.containsKey(p.pid)) continue;
         final (h, _) = _abrir(p.pid, _consultar);
         if (h == 0) continue;
-        if (_es(h, p.creado)) {
+        if (_es(h, p.creado) == true) {
           abiertos[p.pid] = h;
         } else {
           _closeHandle(h);

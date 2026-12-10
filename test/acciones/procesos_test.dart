@@ -74,6 +74,9 @@ void _negarPermisos(int pid) {
   }
 }
 
+List<Proc> _sinLista() => const [];
+List<Proc> _soloOtro() => const [Proc(pid: 4, nombre: 'System', cpu100ns: 0, workingSet: 0)];
+
 App _app(String imagen) => App(
       clave: claveApp(imagen, null),
       nombre: imagen,
@@ -124,6 +127,89 @@ void main() {
         expect(i, i.toLowerCase());
         expect(i, isNot(endsWith('.exe')));
       }
+    });
+  });
+
+  group('qué se puede tocar', () {
+    // Un programa común, al que se le cambia un dato por vez.
+    Tocable decidir({
+      bool? esElMismo = true,
+      String? imagen = 'HandBrake.exe',
+      bool criticoOProtegido = false,
+      bool otraSesion = false,
+      bool otroUsuarioOElevado = false,
+      Tocable permisos = Tocable.si,
+    }) =>
+        decidirTocable(
+          esElMismo: esElMismo,
+          imagen: imagen,
+          criticoOProtegido: criticoOProtegido,
+          otraSesion: otraSesion,
+          otroUsuarioOElevado: otroUsuarioOElevado,
+          permisos: () => permisos,
+        );
+
+    test('un programa común depende de los permisos', () {
+      for (final t in Tocable.values) {
+        expect(decidir(permisos: t), t);
+      }
+    });
+
+    test('elevado o de otro usuario requiere administrador, aunque se deje abrir', () {
+      expect(decidir(otroUsuarioOElevado: true), Tocable.requiereAdmin);
+      expect(decidir(otroUsuarioOElevado: true, permisos: Tocable.requiereAdmin), Tocable.requiereAdmin);
+    });
+
+    test('lo que nunca se toca gana, también si es elevado o faltan permisos', () {
+      for (final elevado in [false, true]) {
+        for (final permisos in [Tocable.si, Tocable.requiereAdmin]) {
+          final caso = 'elevado: $elevado, permisos: $permisos';
+          expect(decidir(criticoOProtegido: true, otroUsuarioOElevado: elevado, permisos: permisos), Tocable.nunca, reason: caso);
+          expect(decidir(otraSesion: true, otroUsuarioOElevado: elevado, permisos: permisos), Tocable.nunca, reason: caso);
+          expect(decidir(imagen: 'Taskmgr.exe', otroUsuarioOElevado: elevado, permisos: permisos), Tocable.nunca, reason: caso);
+          expect(decidir(imagen: null, otroUsuarioOElevado: elevado, permisos: permisos), Tocable.nunca, reason: caso);
+        }
+      }
+    });
+
+    test('otro proceso con el mismo pid es terminado; si no se pudo comprobar, nunca', () {
+      expect(decidir(esElMismo: false), Tocable.terminado);
+      expect(decidir(esElMismo: false, imagen: 'lsass.exe', criticoOProtegido: true, otraSesion: true, otroUsuarioOElevado: true), Tocable.terminado);
+      expect(decidir(esElMismo: null), Tocable.nunca);
+    });
+
+    test('no pide permisos para actuar si ya se sabe que no se puede', () {
+      Tocable noLlamar() => fail('pidió permisos');
+      for (final (mismo, imagen, critico, sesion, elevado) in [
+        (false, 'a.exe', false, false, false),
+        (true, 'lsass.exe', false, false, false),
+        (true, 'a.exe', true, false, false),
+        (true, 'a.exe', false, true, false),
+        (true, 'a.exe', false, false, true),
+      ]) {
+        decidirTocable(
+            esElMismo: mismo, imagen: imagen, criticoOProtegido: critico, otraSesion: sesion, otroUsuarioOElevado: elevado, permisos: noLlamar);
+      }
+    });
+
+    test('al abrir, sólo un pid que no existe es terminado', () {
+      int st(int x) => x - 0x100000000; // NTSTATUS de error, con signo
+      expect(tocablePorApertura(0), Tocable.si);
+      expect(tocablePorApertura(st(0xC000000B)), Tocable.terminado); // STATUS_INVALID_CID
+      expect(tocablePorApertura(st(0xC0000022)), Tocable.requiereAdmin); // STATUS_ACCESS_DENIED
+      for (final x in [0xC000009A, 0xC0000001, 0xC000000D, 0xC000010A]) {
+        expect(tocablePorApertura(st(x)), Tocable.nunca, reason: x.toRadixString(16));
+      }
+    });
+  });
+
+  group('deClave con una lista dada', () {
+    test('null si no se pudo leer la lista', () {
+      expect(const ProcesosWindows(listar: _sinLista).deClave(claveApp('cmd', null)), isNull);
+    });
+
+    test('vacía si se leyó y el programa no está', () {
+      expect(const ProcesosWindows(listar: _soloOtro).deClave(claveApp('cmd', null)), isEmpty);
     });
   });
 
@@ -287,6 +373,12 @@ while ($v.Handle -ne [IntPtr]::Zero -and $r.Elapsed.TotalSeconds -lt 180) { [Sys
       expect(_handlesPropios() - antes, lessThan(50)); // una pérdida por vuelta daría 100 o más
     }, tags: ['nativo']);
 
+    test('un pid que no existe es terminado', () {
+      const inexistente = 0x7FFFFFFC; // múltiplo de 4, como todo pid
+      expect(procesos().any((x) => x.pid == inexistente), isFalse);
+      expect(p.evaluar((pid: inexistente, creado: 1)), Tocable.terminado);
+    }, tags: ['nativo']);
+
     test('deClave junta los procesos del mismo programa', () async {
       final a = await quieto(), b = await quieto();
       final clave = claveApp('cmd', rutaImagen(a.pid));
@@ -297,8 +389,8 @@ while ($v.Handle -ne [IntPtr]::Zero -and $r.Elapsed.TotalSeconds -lt 180) { [Sys
 
   test('el propio proceso de la prueba se encuentra por su clave', () {
     final ruta = rutaImagen(pid)!, imagen = ruta.split(r'\').last;
-    expect(p.deClave(claveApp(imagen, ruta)).map((x) => x.pid), contains(pid));
-    expect(p.deClave(claveApp(imagen.replaceAll('.exe', ''), ruta)).map((x) => x.pid), contains(pid));
+    expect(p.deClave(claveApp(imagen, ruta))!.map((x) => x.pid), contains(pid));
+    expect(p.deClave(claveApp(imagen.replaceAll('.exe', ''), ruta))!.map((x) => x.pid), contains(pid));
   }, tags: ['nativo']);
 
   test('los procesos del sistema en marcha se evalúan como nunca', () {
