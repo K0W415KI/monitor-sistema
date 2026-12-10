@@ -3,7 +3,6 @@
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:developer' as dev;
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:math' as math;
@@ -15,6 +14,7 @@ import '../modelo.dart';
 import '../reglas.dart';
 import '../textos.dart';
 import '../historial/apps_guardadas.dart';
+import '../registro_local.dart';
 import 'autoevaluacion.dart';
 import 'costo_tick.dart';
 import 'culpables.dart';
@@ -421,7 +421,7 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps, ConPisoDe
     final escalas = {for (final e in aci.entries) e.key: e.value.escala};
     void fallo(Object? e) {
       if (g != _generacion) return;
-      if (e != null) dev.log('No se pudo hacer la autoevaluación: $e', name: 'motor');
+      if (e != null) anotar('No se pudo hacer la autoevaluación: ${describir(e)}', name: 'motor');
       _noAntesDe = t.add(U.reintentoEvaluacion);
     }
 
@@ -461,7 +461,7 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps, ConPisoDe
         await anterior;
         if (g == _generacion) await _escribirSiExisteAparte(d.path, archivoEvaluacion, bytes);
       } catch (e) {
-        dev.log('No se pudo guardar la autoevaluación: $e', name: 'motor');
+        anotar('No se pudo guardar la autoevaluación: ${describir(e)}', name: 'motor');
       } finally {
         if (identical(_escribiendoEvaluacion, esta)) _escribiendoEvaluacion = null;
       }
@@ -662,7 +662,7 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps, ConPisoDe
         await espera;
         if (d != null) await _borrarGuardado(d.path);
       } catch (e) {
-        dev.log('No se pudo borrar el estado guardado del motor: $e', name: 'motor');
+        anotar('No se pudo borrar el estado guardado del motor: ${describir(e)}', name: 'motor');
       }
     }();
   }
@@ -677,7 +677,7 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps, ConPisoDe
       final bytes = await _lector('${d.path}$sep$archivoLineasBase');
       if (bytes != null) _lb.cargar(bytes);
     } catch (e) {
-      dev.log('No se pudieron leer las líneas base: $e', name: 'motor');
+      anotar('No se pudieron leer las líneas base: ${describir(e)}', name: 'motor');
       _lb.cargar(Uint8List(0)); // vacía: aprende de cero
     }
     for (final det in _detectores) {
@@ -697,13 +697,13 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps, ConPisoDe
         evaluaciones = Map.unmodifiable(ev.$2);
       }
     } catch (e) {
-      dev.log('No se pudo leer la autoevaluación: $e', name: 'motor');
+      anotar('No se pudo leer la autoevaluación: ${describir(e)}', name: 'motor');
     }
     try {
       final bytes = await _lector('${d.path}$sep$archivoEstadoMotor');
       if (bytes != null) _cargarEstado(jsonDecode(utf8.decode(bytes)));
     } catch (e) {
-      dev.log('No se pudo leer el estado del motor: $e', name: 'motor');
+      anotar('No se pudo leer el estado del motor: ${describir(e)}', name: 'motor');
     }
   }
 
@@ -775,18 +775,18 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps, ConPisoDe
     try {
       archivos[archivoLineasBase] = _lb.guardar();
     } catch (e) {
-      dev.log('No se pudieron serializar las líneas base: $e', name: 'motor');
+      anotar('No se pudieron serializar las líneas base: ${describir(e)}', name: 'motor');
     }
     try {
       archivos[archivoEstadoMotor] = Uint8List.fromList(utf8.encode(jsonEncode(_estado())));
     } catch (e) {
-      dev.log('No se pudo serializar el estado del motor: $e', name: 'motor');
+      anotar('No se pudo serializar el estado del motor: ${describir(e)}', name: 'motor');
     }
     if (archivos.isEmpty) return;
     try {
       await _escribirAparte(d.path, archivos);
     } catch (e) {
-      dev.log('No se pudo guardar el estado del motor: $e', name: 'motor');
+      anotar('No se pudo guardar el estado del motor: ${describir(e)}', name: 'motor');
     }
   }
 }

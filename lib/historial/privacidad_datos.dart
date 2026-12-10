@@ -7,6 +7,7 @@ import 'dart:typed_data';
 
 import '../inteligencia/autoevaluacion.dart' show archivoEvaluacion;
 import '../inteligencia/motor.dart' show archivoEstadoMotor, archivoLineasBase;
+import '../registro_local.dart' show archivosRegistro;
 import 'almacen.dart' show decodificarDiccionario, decodificarRollup;
 import 'codec.dart';
 import 'rollups.dart';
@@ -153,7 +154,7 @@ File _exportar(String datos, String destino, DateTime ahora, void Function(Strin
   return salida;
 }
 
-/// Borra `crudo/`, `minuto/`, `hora/`, las líneas base, el estado del motor y la evaluación. Quien llama se encarga de que
+/// Borra `crudo/`, `minuto/`, `hora/`, las líneas base, el estado del motor, la evaluación y el registro de errores. Quien llama se encarga de que
 /// nadie tenga abierto lo que se borra (el lector cierra su escritor antes). Sigue con el resto si algo falla y lanza al
 /// final con lo que no pudo borrar.
 ///
@@ -185,7 +186,7 @@ Future<void> borrarHistorial(Directory datos, {Future<void> Function(FileSystemE
     final dir = Directory('${datos.path}$sep$d');
     if (await dir.exists()) await intentar(dir, d);
   }
-  for (final n in const [archivoLineasBase, archivoEstadoMotor, archivoEvaluacion]) {
+  for (final n in [archivoLineasBase, archivoEstadoMotor, archivoEvaluacion, ...archivosRegistro]) {
     for (final sufijo in const ['', '.tmp']) {
       final f = File('${datos.path}$sep$n$sufijo');
       if (await f.exists()) await intentar(f, n);

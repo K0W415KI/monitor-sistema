@@ -2,12 +2,12 @@
 // bloque crudo y las cubetas de 1 min y de 1 h que cerraron. Archivos `crudo/AAAA-MM-DD.seg`, `minuto/AAAA-MM-DD.seg` y
 // `hora/AAAA-MM.seg` bajo la carpeta de datos; la retención borra archivos enteros.
 import 'dart:convert';
-import 'dart:developer' as dev;
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
 import '../inteligencia/umbrales.dart';
+import '../registro_local.dart';
 import 'apps_guardadas.dart';
 import 'codec.dart';
 import 'rollups.dart';
@@ -390,7 +390,7 @@ class Almacen {
   final _anotados = <String>{};
 
   void _anotarUnaVez(String que, String texto) {
-    if (_anotados.add(que)) dev.log(texto, name: 'historial');
+    if (_anotados.add(que)) anotar(texto, name: 'historial');
   }
 
   /// Qué apps se guardan en cada tick (el mismo código que usa el motor en vivo para atribuir).
@@ -442,7 +442,7 @@ class Almacen {
       ];
       if (crudos.isNotEmpty) _ultimoT = _ultimoTiempo(crudos.last);
     } catch (e) {
-      dev.log('no se pudo leer el último tiempo del historial: $e', name: 'historial');
+      anotar('no se pudo leer el último tiempo del historial: ${describir(e)}', name: 'historial');
     }
     try {
       int? finHoras;
@@ -474,7 +474,7 @@ class Almacen {
         }
       }
     } catch (e) {
-      dev.log('no se pudieron rearmar las horas del historial: $e', name: 'historial');
+      anotar('no se pudieron rearmar las horas del historial: ${describir(e)}', name: 'historial');
     }
   }
 
@@ -714,7 +714,7 @@ class Almacen {
     _refReloj = reloj0;
     _refMono = mono;
     if (desvio.abs() > const Duration(minutes: 5)) {
-      dev.log('el reloj se apartó $desvio del tiempo monótono: no se aplica la retención esta vez', name: 'historial');
+      anotar('el reloj se apartó $desvio del tiempo monótono: no se aplica la retención esta vez', name: 'historial');
       return;
     }
     if (_ahoraRetencion == null || ahora.isAfter(_ahoraRetencion!)) _ahoraRetencion = ahora;
@@ -737,7 +737,7 @@ class Almacen {
         try {
           f.deleteSync();
         } on FileSystemException catch (e) {
-          dev.log('no se pudo borrar ${f.path}: $e', name: 'historial');
+          anotar('no se pudo borrar ${f.path}: ${describir(e)}', name: 'historial');
         }
       }
     }

@@ -14,10 +14,11 @@ import '../preferencias.dart';
 import '../sensores/pawnio.dart';
 import '../sensores/pawnio_control.dart';
 import '../textos.dart';
+import '../reporte_control.dart';
+import '../version.dart';
 import 'comunes.dart';
+import 'dialogos.dart';
 import 'marco.dart';
-
-const _versionCompilada = String.fromEnvironment('VERSION', defaultValue: 'desarrollo');
 
 /// Ancho útil desde el cual las tarjetas se reparten en dos columnas.
 const _anchoDosColumnas = 700.0;
@@ -32,6 +33,7 @@ class AjustesPantalla extends StatefulWidget {
     this.almacenRun,
     this.pawnio,
     this.privacidad,
+    this.reporte,
   });
 
   final ValueNotifier<TemaElegido> tema;
@@ -47,6 +49,9 @@ class AjustesPantalla extends StatefulWidget {
 
   /// Carpeta, exportación y borrado del historial (tarjeta Privacidad); sin él la tarjeta no se muestra.
   final ControlPrivacidad? privacidad;
+
+  /// «Crear reporte», en la tarjeta Privacidad; sin él no hay botón.
+  final ControlReporte? reporte;
 
   @override
   State<AjustesPantalla> createState() => _AjustesEstado();
@@ -180,7 +185,7 @@ class _AjustesEstado extends State<AjustesPantalla> {
           ? null
           : _Sensores(key: const Key('sensores'), control: pawnio, compacto: compacto, apretado: apretado);
       final priv = widget.privacidad;
-      final privacidad = priv == null ? null : _Privacidad(key: const Key('privacidad'), control: priv, compacto: compacto, apretado: apretado);
+      final privacidad = priv == null ? null : _Privacidad(key: const Key('privacidad'), control: priv, reporte: widget.reporte, compacto: compacto, apretado: apretado);
       final act = _Actualizaciones(
           act: widget.act, control: widget.controlAct, auto: _auto, onAuto: _cambiarAuto, compacto: compacto);
 
@@ -335,7 +340,7 @@ class _Acerca extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.p;
     return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(Tx.version(_versionCompilada), style: TextStyle(fontSize: 12, color: p.tx, fontFeatures: tabulares)),
+      Text(Tx.version(versionApp), style: TextStyle(fontSize: 12, color: p.tx, fontFeatures: tabulares)),
       // La nota de licencia de los módulos de PawnIO (LGPL) se muestra también en modo compacto.
       const SizedBox(height: 2),
       Text(compacto ? Tx.creditoPawnioCorto : Tx.creditoPawnio, style: TextStyle(fontSize: 11, color: p.t2)),
@@ -345,7 +350,7 @@ class _Acerca extends StatelessWidget {
 }
 
 /// Tarjeta «Sensores»: estado de PawnIO y el botón que corresponde. El UAC sólo sale tras tocar «Habilitar como
-/// administrador» o «Quitar»; cancelarlo deja todo como estaba.
+/// administrador», «Quitar» o, tras confirmar, «Instalar PawnIO»; cancelarlo deja todo como estaba.
 class _Sensores extends StatefulWidget {
   const _Sensores({super.key, required this.control, required this.compacto, required this.apretado});
   final ControlPawnio control;
@@ -380,7 +385,16 @@ class _SensoresEstado extends State<_Sensores> {
         final quitar = Boton(Tx.quitar, onTap: c.ocupado ? null : () => c.pedir(AccionPawnio.quitar));
         final (List<String> textos, Widget? control) = switch (estado) {
           null => (const <String>[], null), // el lector todavía no informó
-          EstadoPawnio.noInstalado => ([Tx.pawnioFalta], Boton(Tx.irAPawnio, onTap: c.abrirSitio)),
+          EstadoPawnio.noInstalado => (
+              [c.ocupado ? Tx.pawnioInstalando : (falloInstalador(c.ultimoCodigo) || c.ultimoCodigo == codigoFalloLanzar ? Tx.pawnioError(c.ultimoCodigo!) : Tx.pawnioFalta)],
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                if (d!.instalador) ...[
+                  Boton(Tx.instalarPawnio, icono: Ic.administrador, tipo: TipoBoton.principal, onTap: c.ocupado ? null : _instalarPawnio),
+                  const SizedBox(width: 8),
+                ],
+                Boton(Tx.irAPawnio, onTap: c.abrirSitio),
+              ])
+            ),
           EstadoPawnio.sinHabilitar => (c.ocupado ? [Tx.pawnioEsperando] : [Tx.pawnioUnaVez, Tx.pawnioAntitrampas], habilitar),
           EstadoPawnio.sinModulos => ([Tx.faltanModulos, Tx.faltanModulosDesc], null),
           EstadoPawnio.esperando => ([Tx.esperandoLectura], quitar),
@@ -393,6 +407,8 @@ class _SensoresEstado extends State<_Sensores> {
               ])
             ),
           EstadoPawnio.desactualizado => ([Tx.pawnioActualizar], habilitar),
+          // Instalado pero falta reiniciar: hasta entonces no hay qué habilitar.
+          EstadoPawnio.error when c.ultimoCodigo == codigoReiniciar => ([Tx.pawnioError(codigoReiniciar)], null),
           EstadoPawnio.error => ([Tx.pawnioError(codigoErrorPawnio(lectura, c.ultimoCodigo))], habilitar),
         };
         final aviso = estado == EstadoPawnio.error;
@@ -420,6 +436,12 @@ class _SensoresEstado extends State<_Sensores> {
         );
       },
     );
+  }
+
+  Future<void> _instalarPawnio() async {
+    final control = widget.control;
+    final ok = await mostrarDialogo<bool>(context, const ConfirmarPawnio());
+    if (ok == true) control.pedir(AccionPawnio.driver);
   }
 
   static String _valor(LecturaPawnio? l) {
@@ -457,7 +479,7 @@ class _Actualizaciones extends StatelessWidget {
       builder: (_, e, _) {
         final version = (e.fase == 'inactivo' || e.fase == 'al-dia' || e.fase == 'buscando') && e.version != null
             ? e.version!
-            : _versionCompilada;
+            : versionApp;
         final ocupado = e.fase == 'buscando' || e.fase == 'descargando' || e.fase == 'aplicando';
         return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Padding(
@@ -486,8 +508,9 @@ class _Actualizaciones extends StatelessWidget {
 
 /// Tarjeta «Privacidad»: carpeta del historial, exportar a CSV (a Descargas) y borrar con confirmación.
 class _Privacidad extends StatelessWidget {
-  const _Privacidad({super.key, required this.control, required this.compacto, required this.apretado});
+  const _Privacidad({super.key, required this.control, required this.compacto, required this.apretado, this.reporte});
   final ControlPrivacidad control;
+  final ControlReporte? reporte;
   final bool compacto, apretado;
 
   Future<void> _confirmar(BuildContext context) async {
@@ -525,6 +548,10 @@ class _Privacidad extends StatelessWidget {
                 fit: BoxFit.scaleDown,
                 alignment: Alignment.centerLeft,
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  if (reporte case final r?) ...[
+                    Boton(Tx.crearReporte, onTap: () => mostrarDialogo<void>(context, DialogoReporte(control: r))),
+                    const SizedBox(width: 8),
+                  ],
                   Boton(Tx.exportar, onTap: ocupado ? null : control.exportar),
                   const SizedBox(width: 8),
                   Boton(Tx.borrarHistorial, tipo: TipoBoton.peligro, onTap: ocupado ? null : () => _confirmar(context)),

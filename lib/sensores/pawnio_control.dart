@@ -14,14 +14,17 @@ class ControlPawnio extends ChangeNotifier {
   LecturaPawnio? _lectura;
   int? _codigo;
   bool _ocupado = false;
-  ({bool instalado, bool modulos, bool habilitado})? _disponible;
+
+  /// [_codigo] es de instalar PawnIO (no del helper).
+  bool _codigoDeDriver = false;
+  ({bool instalado, bool modulos, bool habilitado, bool instalador})? _disponible;
 
   LecturaPawnio? get lectura => _lectura;
   int? get ultimoCodigo => _codigo;
   bool get ocupado => _ocupado;
 
   /// null hasta que el lector lo informa.
-  ({bool instalado, bool modulos, bool habilitado})? get disponible => _disponible;
+  ({bool instalado, bool modulos, bool habilitado, bool instalador})? get disponible => _disponible;
 
   /// Pide al lector que vuelva a mirar si PawnIO y los módulos están (al abrir Ajustes).
   void revisar() => _enviar('pawnio:revisar');
@@ -36,21 +39,25 @@ class ControlPawnio extends ChangeNotifier {
   void abrirSitio() => _enviar(urlPawnio);
 
   /// Mensajes del lector que no son muestras: `{'evento': 'pawnio', 'accion', 'codigo'}` (resultado del helper) y
-  /// `{'evento': 'pawnioDisponible', 'instalado', 'modulos', 'habilitado'}`.
+  /// `{'evento': 'pawnioDisponible', 'instalado', 'instalador', 'modulos', 'habilitado'}`.
   void recibirEvento(Map<String, Object?> m) {
     if (m['evento'] == 'pawnioDisponible') {
-      _disponible = (instalado: m['instalado'] == true, modulos: m['modulos'] == true, habilitado: m['habilitado'] == true);
+      _disponible =
+          (instalado: m['instalado'] == true, modulos: m['modulos'] == true, habilitado: m['habilitado'] == true, instalador: m['instalador'] == true);
+      // PawnIO ya está (se instaló por otro lado): el intento que falló no importa más.
+      if (m['instalado'] == true && _codigoDeDriver && _codigo != codigoReiniciar) _codigo = null;
       notifyListeners();
       return;
     }
     final codigo = m['codigo'] as int? ?? codigoFalloLanzar;
-    final instalar = m['accion'] == AccionPawnio.instalar.name;
+    final instalar = m['accion'] == AccionPawnio.instalar.name, quitar = m['accion'] == AccionPawnio.quitar.name;
     _ocupado = false;
+    if (codigo != codigoCancelado) _codigoDeDriver = m['accion'] == AccionPawnio.driver.name;
     if (codigo == codigoCancelado) {
       // Todo queda como estaba.
     } else if (codigo == 0) {
       _codigo = instalar ? 0 : null;
-      if (!instalar) _lectura = null; // la tarjeta vuelve a «Habilitar» sin esperar la próxima muestra
+      if (quitar) _lectura = null; // la tarjeta vuelve a «Habilitar» sin esperar la próxima muestra
     } else {
       _codigo = codigo;
     }

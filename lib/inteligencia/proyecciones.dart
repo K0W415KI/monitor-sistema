@@ -5,7 +5,6 @@
 // a través de [medidasProyeccion], con las columnas y la cuantización del historial crudo: en vivo y en el replay las
 // entradas son las mismas.
 
-import 'dart:developer' as dev;
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:math' as math;
@@ -15,6 +14,7 @@ import '../historial/almacen.dart';
 import '../historial/segmentos.dart';
 import '../incidentes_base.dart';
 import '../modelo.dart';
+import '../registro_local.dart';
 import '../textos.dart';
 import 'autoevaluacion.dart';
 import 'estadistica.dart';
@@ -520,7 +520,7 @@ class FuenteProyecciones {
         _listo = (a, ahora);
       }
     } catch (e) {
-      dev.log('No se pudieron leer las series horarias: $e', name: 'proyecciones');
+      anotar('No se pudieron leer las series horarias: ${describir(e)}', name: 'proyecciones');
     }
   }
 }

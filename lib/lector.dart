@@ -4,7 +4,6 @@
 // ya lo tiene abierto con memoria compartida, se toman sólo sus grados del procesador. La app nunca lo abre.
 // PawnIO es la otra fuente opcional (y la preferida): el helper elevado publica los grados en memoria compartida.
 import 'dart:async';
-import 'dart:developer' as dev;
 import 'dart:io';
 import 'dart:isolate';
 
@@ -13,6 +12,7 @@ import 'historial/privacidad_datos.dart' show borrarHistorial;
 import 'inteligencia/umbrales.dart';
 import 'modelo.dart' show App, EventoProc;
 import 'nativo.dart';
+import 'registro_local.dart';
 import 'sensores/apps.dart';
 import 'sensores/bateria.dart';
 import 'sensores/discos.dart';
@@ -124,7 +124,7 @@ class Lector {
     return Lector._(_PdhUnida(Pdh(principales), motores, lenta), motores, lenta, gpu, discos, agrupador, bateria, anotar, pawnio, topologia, leerTopologia ?? topologiaNucleos);
   }
 
-  static void _anotarLog(String fuente, Object error) => dev.log('falló la fuente $fuente: $error', name: 'lector');
+  static void _anotarLog(String fuente, Object error) => anotar('falló la fuente $fuente: ${describir(error)}', name: 'lector');
 
   /// Corre una fuente; si lanza, devuelve [reemplazo] y lo anota la primera vez.
   T _seguro<T>(String fuente, T Function() f, T reemplazo) {
@@ -426,7 +426,12 @@ Future<(Stream<Map<String, Object?>>, SendPort, Stream<String>)> iniciarLector(
     {Directory? datos, void Function((SendPort, String?))? principal, Duration relanzarTras = const Duration(seconds: 2)}) async {
   final entrada = ReceivePort();
   // Un error que escape del isolate (no debería: cada fuente y cada tick lo atrapan) se anota en vez de perderse.
-  final errores = ReceivePort()..listen((e) => dev.log('error en el isolate del lector: $e', name: 'lector'));
+  final errores = ReceivePort()
+    ..listen((e) {
+      // Isolate.onError manda [error, pila], los dos como texto.
+      final (error, pila) = e is List && e.length == 2 ? (e[0], e[1]) : (e, null);
+      anotar('error en el isolate del lector: ${'$error'.split('\n').first}', name: 'lector', stackTrace: pila == null ? null : StackTrace.fromString('$pila'));
+    });
   final fin = ReceivePort();
   final entrar = principal ?? _principal;
   Future<void> lanzar() => Isolate.spawn(entrar, (entrada.sendPort, datos?.path),
@@ -442,10 +447,19 @@ Future<(Stream<Map<String, Object?>>, SendPort, Stream<String>)> iniciarLector(
     final d = destino;
     d == null ? enEspera.add(m) : d.send(m);
   });
+  // Si muere apenas arranca, la espera se duplica hasta un minuto; tras un rato andando bien vuelve a [relanzarTras].
+  var espera = relanzarTras;
+  var lanzado = DateTime.now();
   fin.listen((_) {
     destino = null;
-    dev.log('el isolate del lector terminó: se vuelve a lanzar', name: 'lector');
-    Timer(relanzarTras, () => lanzar().catchError((Object e) => dev.log('no se pudo relanzar el lector: $e', name: 'lector')));
+    if (DateTime.now().difference(lanzado) > const Duration(minutes: 5)) espera = relanzarTras;
+    final esta = espera;
+    espera = espera * 2 > const Duration(minutes: 1) ? const Duration(minutes: 1) : espera * 2;
+    anotar('el isolate del lector terminó: se vuelve a lanzar', name: 'lector');
+    Timer(esta, () {
+      lanzado = DateTime.now();
+      lanzar().catchError((Object e) => anotar('no se pudo relanzar el lector: ${describir(e)}', name: 'lector'));
+    });
   });
   entrada.listen((m) {
     if (m is SendPort) {
@@ -500,7 +514,7 @@ class Guardador {
   bool _sinAlmacen = false;
   int _ticks = 0;
 
-  static void _anotarLog(String op, Object error) => dev.log('falló el historial ($op): $error', name: 'lector');
+  static void _anotarLog(String op, Object error) => anotar('falló el historial ($op): ${describir(error)}', name: 'lector');
 
   void _seguro(String op, void Function(Almacen a) f) {
     if (_sinAlmacen) return;
@@ -569,6 +583,7 @@ class Guardador {
 
 void _principal((SendPort, String?) args) {
   final (salida, datos) = args;
+  if (datos != null) iniciarRegistro(Directory(datos), archivoRegistroLector);
   final comandos = ReceivePort();
   salida.send(comandos.sendPort);
   // El lector vive lo que vive la app: no se cierra. Sus handles (PDH, D3DKMT, vista de HWiNFO) y la memoria nativa los
@@ -581,14 +596,14 @@ void _principal((SendPort, String?) args) {
       salida.send(m);
       historial?.agregar(m);
     } catch (e, pila) {
-      dev.log('falló una lectura: $e', name: 'lector', error: e, stackTrace: pila);
+      anotar('falló una lectura: ${describir(e)}', name: 'lector', error: e, stackTrace: pila);
     }
   }
 
   try {
     lector.leer(); // primera lectura: inicializa los acumulados y las consultas PDH de tasa
   } catch (e) {
-    dev.log('falló la primera lectura: $e', name: 'lector');
+    anotar('falló la primera lectura: ${describir(e)}', name: 'lector');
   }
   Timer(const Duration(milliseconds: 400), tick);
   Timer.periodic(const Duration(seconds: 2), (_) => tick());
@@ -610,7 +625,7 @@ void _principal((SendPort, String?) args) {
     } else if (m is String && m.contains(':')) {
       // ShellExecute puede tardar segundos: fuera del isolate del lector, que no pierde ticks.
       abrirUriAparte(m).catchError((Object e) {
-        dev.log('no se pudo abrir $m: $e', name: 'lector');
+        anotar('no se pudo abrir $m: ${describir(e)}', name: 'lector');
         return false;
       });
     }

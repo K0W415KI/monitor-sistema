@@ -8,19 +8,21 @@ import 'package:monitor_sistema/historial/exportar.dart';
 import 'package:monitor_sistema/incidentes.dart';
 import 'package:monitor_sistema/paleta.dart';
 import 'package:monitor_sistema/preferencias.dart';
+import 'package:monitor_sistema/reporte_control.dart';
 import 'package:monitor_sistema/sensores/pawnio.dart';
 import 'package:monitor_sistema/sensores/pawnio_control.dart';
 import 'package:monitor_sistema/textos.dart';
 import 'package:monitor_sistema/ui/ajustes.dart';
 import 'package:monitor_sistema/ui/comunes.dart';
+import 'package:monitor_sistema/ui/dialogos.dart';
 import 'package:monitor_sistema/ui/marco.dart';
 
 import '../ayudas.dart';
 
 /// Un control como el que arma main.dart, con lo que el lector ya informó.
-ControlPawnio _control({void Function(Object?)? enviar, bool instalado = true, bool modulos = true, bool habilitado = false}) =>
+ControlPawnio _control({void Function(Object?)? enviar, bool instalado = true, bool modulos = true, bool habilitado = false, bool instalador = false}) =>
     ControlPawnio(enviar: enviar ?? (_) {})
-      ..recibirEvento({'evento': 'pawnioDisponible', 'instalado': instalado, 'modulos': modulos, 'habilitado': habilitado});
+      ..recibirEvento({'evento': 'pawnioDisponible', 'instalado': instalado, 'modulos': modulos, 'habilitado': habilitado, 'instalador': instalador});
 
 Widget _pantalla(ValueNotifier<TemaElegido> tema, AlmacenMemoria app, AlmacenMemoria run,
     {Paleta p = Paleta.oscura,
@@ -28,7 +30,8 @@ Widget _pantalla(ValueNotifier<TemaElegido> tema, AlmacenMemoria app, AlmacenMem
     EstadoAct act = const EstadoAct('inactivo'),
     ModoMarco modo = ModoMarco.normal,
     ControlPawnio? pawnio,
-    ControlPrivacidad? privacidad}) {
+    ControlPrivacidad? privacidad,
+    ControlReporte? reporte}) {
   final puerto = ReceivePort();
   return envolver(
     SizedBox(
@@ -44,6 +47,7 @@ Widget _pantalla(ValueNotifier<TemaElegido> tema, AlmacenMemoria app, AlmacenMem
           almacenRun: run,
           pawnio: pawnio ?? _control(),
           privacidad: privacidad,
+          reporte: reporte,
         ),
       )),
     ),
@@ -51,6 +55,17 @@ Widget _pantalla(ValueNotifier<TemaElegido> tema, AlmacenMemoria app, AlmacenMem
     tam: tam,
   );
 }
+
+ControlReporte _reporte({List<String>? textos}) => ControlReporte(
+    datos: Directory.systemTemp,
+    texto: ({required nombres}) => 'nombres=$nombres',
+    destino: () async => Directory.systemTemp,
+    crear: (d, o, t) async {
+      textos?.add(t);
+      return File('${o.path}\\monitor-reporte-20261210-0930.zip');
+    },
+    mostrarArchivo: (_) async {},
+    abrirUrl: (_) async {});
 
 Future<void> _superficie(WidgetTester t) async {
   await t.binding.setSurfaceSize(const Size(1100, 800));
@@ -143,6 +158,59 @@ void main() {
       expect(find.text(Tx.habilitarComoAdmin), findsNothing);
       await t.tap(find.text(Tx.irAPawnio));
       expect(enviados, ['https://pawnio.eu']);
+    });
+
+    testWidgets('con el instalador en el paquete: explica, y sólo tras confirmar lo pide', (t) async {
+      final enviados = <Object?>[];
+      final c = _control(enviar: enviados.add, instalado: false, instalador: true);
+      addTearDown(c.dispose);
+      await _superficie(t);
+      await t.pumpWidget(_pantalla(ValueNotifier(TemaElegido.sistema), AlmacenMemoria(), AlmacenMemoria(), pawnio: c));
+      enviados.clear();
+      expect(find.text(Tx.irAPawnio), findsOneWidget);
+      await t.tap(find.text(Tx.instalarPawnio));
+      await t.pumpAndSettle();
+      expect(find.text(Tx.pawnioAdvertencia), findsOneWidget);
+      expect(find.text(Tx.pawnioPermiso), findsOneWidget);
+      await t.tap(find.text(Tx.cancelar));
+      await t.pumpAndSettle();
+      expect(enviados, isEmpty);
+      await t.tap(find.text(Tx.instalarPawnio));
+      await t.pumpAndSettle();
+      await t.tap(find.text(Tx.instalar));
+      await t.pumpAndSettle();
+      expect(enviados, ['pawnio:driver']);
+      expect(find.text(Tx.pawnioInstalando), findsOneWidget);
+      c.recibirEvento({'evento': 'pawnio', 'accion': 'driver', 'codigo': 10005});
+      await t.pump();
+      expect(find.text(Tx.pawnioError(10005)), findsOneWidget);
+      // Reintenta y sale bien: se ofrece habilitar.
+      c.recibirEvento({'evento': 'pawnio', 'accion': 'driver', 'codigo': 0});
+      c.recibirEvento({'evento': 'pawnioDisponible', 'instalado': true, 'modulos': true, 'habilitado': false, 'instalador': true});
+      await t.pump();
+      expect(find.text(Tx.habilitarComoAdmin), findsOneWidget);
+    });
+
+    testWidgets('con el texto al 200 % en la ventana mínima, los diálogos no desbordan y los botones se ven', (t) async {
+      const tam = Size(800, 520);
+      await t.binding.setSurfaceSize(tam);
+      addTearDown(() => t.binding.setSurfaceSize(null));
+      final rep = _reporte();
+      addTearDown(rep.dispose);
+      for (final (d, boton) in [(const ConfirmarPawnio() as Widget, Tx.instalar), (DialogoReporte(control: rep), Tx.reporteCrear)]) {
+        await t.pumpWidget(envolver(MediaQuery(data: const MediaQueryData(size: tam, textScaler: TextScaler.linear(2)), child: d), p: Paleta.oscura, tam: tam));
+        expect(t.takeException(), isNull);
+        expect(t.getRect(find.text(boton)).bottom, lessThanOrEqualTo(tam.height));
+      }
+    });
+
+    testWidgets('PawnIO pide reiniciar: se dice y no se ofrece habilitar', (t) async {
+      final c = _control(instalador: true)..recibirEvento({'evento': 'pawnio', 'accion': 'driver', 'codigo': codigoReiniciar});
+      addTearDown(c.dispose);
+      await _superficie(t);
+      await t.pumpWidget(_pantalla(ValueNotifier(TemaElegido.sistema), AlmacenMemoria(), AlmacenMemoria(), pawnio: c));
+      expect(find.text(Tx.pawnioError(codigoReiniciar)), findsOneWidget);
+      expect(find.text(Tx.habilitarComoAdmin), findsNothing);
     });
 
     testWidgets('instalado sin habilitar: «Habilitar como administrador» pide el UAC sólo al tocarlo', (t) async {
@@ -297,6 +365,37 @@ void main() {
       expect(enviados, ['borrarHistorial']);
     });
 
+    for (final tam in const [Size(720, 480), Size(1100, 800)]) {
+      testWidgets('«Crear reporte»: dice qué lleva, los nombres van sólo si se marcan y avisa que GitHub es público (${tam.width.toInt()})', (t) async {
+        final c = ctl([]), textos = <String>[];
+        final rep = _reporte(textos: textos);
+        addTearDown(c.dispose);
+        addTearDown(rep.dispose);
+        await t.binding.setSurfaceSize(tam);
+        addTearDown(() => t.binding.setSurfaceSize(null));
+        await t.pumpWidget(_pantalla(ValueNotifier(TemaElegido.sistema), AlmacenMemoria(), AlmacenMemoria(),
+            tam: tam, modo: tam.width < 800 ? ModoMarco.compacto : ModoMarco.normal, privacidad: c, reporte: rep));
+        await t.tap(find.text(Tx.crearReporte));
+        await t.pumpAndSettle();
+        expect(t.takeException(), isNull);
+        expect(find.text(Tx.reporteSinDatos), findsOneWidget);
+        await t.tap(find.text(Tx.reporteCrear));
+        await t.pumpAndSettle();
+        expect(textos, ['nombres=false']);
+        expect(find.text(Tx.reportePublico), findsOneWidget);
+        expect(t.takeException(), isNull);
+        await t.tap(find.text(Tx.cerrar));
+        await t.pumpAndSettle();
+        await t.tap(find.text(Tx.crearReporte));
+        await t.pumpAndSettle();
+        await t.tap(find.text(Tx.reporteNombres));
+        await t.pump();
+        await t.tap(find.text(Tx.reporteCrear));
+        await t.pumpAndSettle();
+        expect(textos.last, 'nombres=true');
+      });
+    }
+
     testWidgets('«Abrir carpeta» abre la del historial y «Exportar historial» muestra dónde quedó', (t) async {
       final carpetas = <String>[];
       final c = ctl([], carpetas: carpetas);
@@ -325,8 +424,12 @@ void main() {
             c.recibirEvento({'evento': 'historialBorrado', 'ok': false});
           }
           await _superficie(t);
-          await t.pumpWidget(_pantalla(ValueNotifier(TemaElegido.sistema), AlmacenMemoria(), AlmacenMemoria(), tam: tam, modo: modo, privacidad: c));
+          final rep = _reporte();
+          addTearDown(rep.dispose);
+          await t.pumpWidget(_pantalla(ValueNotifier(TemaElegido.sistema), AlmacenMemoria(), AlmacenMemoria(),
+              tam: tam, modo: modo, privacidad: c, reporte: rep, pawnio: _control(instalado: false, instalador: true)));
           expect(t.takeException(), isNull);
+          expect(find.text(Tx.crearReporte), findsOneWidget);
           expect(find.byType(Scrollable), findsNothing);
           expect(t.getSize(find.byType(AjustesPantalla)).height, lessThanOrEqualTo(tam.height));
           for (final txt in t.widgetList<Text>(find.descendant(of: find.byKey(const Key('privacidad')), matching: find.byType(Text)))) {

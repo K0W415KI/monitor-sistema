@@ -328,6 +328,25 @@ abstract final class Tx {
   static const exportando = 'Exportando…';
   static const exportarFallo = 'No se pudo exportar el historial.';
   static String exportadoEn(String ruta) => 'Exportado en $ruta';
+  static const crearReporte = 'Crear reporte';
+  static const reporteCrear = 'Crear';
+  static const reporteCreando = 'Creando…';
+  static const reporteQueLleva = 'Guarda un archivo .zip en Descargas con:';
+  static const reporteContenido = [
+    'los errores que anotó la app;',
+    'las versiones de la app y de Windows;',
+    'los modelos del equipo y qué sensores respondieron;',
+    'los incidentes de esta sesión.',
+  ];
+  static const reporteSinDatos = 'No lleva tu usuario, el nombre del equipo ni rutas personales. La app no lo envía a ningún lado.';
+  static const reporteNombres = 'Incluir nombres de programas (ayuda a entender los incidentes)';
+  static const reporteFallo = 'No se pudo crear el reporte.';
+  static const reporteListo = 'Reporte creado';
+  static const reporteRevisar = 'Conviene mirar qué contiene antes de compartirlo.';
+  static const reportePublico = 'GitHub es público: cualquiera puede ver lo que se adjunte ahí.';
+  static const mostrarEnCarpeta = 'Mostrar en la carpeta';
+  static const abrirIssue = 'Abrir GitHub';
+  static const cerrar = 'Cerrar';
   static const borrarHistorial = 'Borrar historial';
   static const borrar = 'Borrar';
   static const cancelar = 'Cancelar';
@@ -335,9 +354,9 @@ abstract final class Tx {
   static const historialBorrado = 'Historial borrado. La app vuelve a aprender lo normal.';
   static const borrarFallo = 'No se pudo borrar todo el historial.';
   static const borrarConfirmar =
-      'Se borra todo el historial y la app vuelve a aprender lo normal de este equipo. No se puede deshacer.';
+      'Se borran todo el historial y el registro de errores, y la app vuelve a aprender lo normal de este equipo. No se puede deshacer.';
   static const privacidadNota =
-      'Sólo se guardan nombres de programas y métricas; nunca líneas de comando ni títulos de ventana. Nada sale del equipo.';
+      'Sólo se guardan nombres de programas, métricas y errores de la app; nunca líneas de comando ni títulos de ventana. Nada sale del equipo.';
 
   // Ajustes: secciones y créditos
   static const apariencia = 'Apariencia';
@@ -355,6 +374,15 @@ abstract final class Tx {
   static const tempProcesador = 'Temperatura del procesador';
   static const pawnioFalta = 'Hace falta PawnIO, un controlador gratuito de código abierto.';
   static const irAPawnio = 'Ir a pawnio.eu';
+  static const instalarPawnio = 'Instalar PawnIO';
+  static const instalar = 'Instalar';
+  static const pawnioInstalando = 'Instalando PawnIO…';
+  static const pawnioQueEs =
+      'PawnIO es un controlador de Windows, gratuito y de código abierto, hecho por namazso. La app lo usa sólo para leer la temperatura del procesador.';
+  static const pawnioAdvertencia =
+      'Otros programas también pueden usarlo y algunos juegos con antitrampas pueden rechazarlo. Se quita desde las aplicaciones instaladas de Windows.';
+  static const pawnioPermiso =
+      'Windows va a pedir permiso de administrador. El autor lo ofrece tal como está, sin garantía.';
   static const habilitarComoAdmin = 'Habilitar como administrador';
   static const pawnioUnaVez = 'Pide permiso de administrador una sola vez; después se lee al iniciar sesión.';
   static const pawnioAntitrampas = 'Algunos juegos con antitrampas pueden rechazar PawnIO.';
@@ -377,6 +405,10 @@ abstract final class Tx {
         -2 => 'El lector de sensores de la app fue modificado: no se ejecutó. Reinstala la app.',
         -3 => 'No se encontró el lector de sensores de la app.',
         -5 => 'El lector no pudo leer los sensores.',
+        -6 => 'No se encontró el instalador de PawnIO.',
+        -7 => 'El instalador de PawnIO fue modificado: no se ejecutó. Reinstala la app.',
+        3010 => 'PawnIO quedó instalado. Reinicia el equipo para terminar.',
+        > 10000 => 'No se pudo instalar PawnIO (error ${codigo - 10000} de Windows).',
         _ => 'No se pudo completar (código $codigo).',
       };
   static const creditoIconos =

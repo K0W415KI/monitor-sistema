@@ -2,6 +2,29 @@
 
 Cada entrada: fecha, decisión, motivo. Las más nuevas arriba.
 
+## 2026-12-10 — Versión 2.0.1
+
+1. **El instalador oficial de PawnIO se incluye en el paquete** (`pawnio-instalador\PawnIO_setup.exe`, 2.2.0, sin
+   modificar). Cambia el punto 3 de la 2.0.0 y el 2 de «Sensores». Nunca corre solo: Ajustes → Sensores → *Instalar
+   PawnIO* explica qué es, pide confirmación y recién ahí sale el permiso de administrador. La app comprueba su SHA-256
+   antes de abrirlo. El archivo no se versiona en el repo: lo baja `tool/publicar.ps1`, que comprueba SHA-256 y firma;
+   en una compilación sin él, Ajustes ofrece el enlace a pawnio.eu. Desinstalar la app no quita PawnIO, porque otros
+   programas pueden usarlo.
+   *Motivo:* buscarlo en una web era el paso que más costaba. El autor permite redistribuirlo si no se modifica
+   ([PawnIO.Setup#13](https://github.com/namazso/PawnIO.Setup/issues/13) y los términos del propio instalador). No se
+   compila el driver: sin la firma de Microsoft, Windows no lo carga.
+2. **La app guarda un registro de errores en el equipo**, junto al historial: `registro-app.log` y `registro-lector.log`,
+   con tope de 256 KB cada uno y una copia anterior. Anota errores, cierres inesperados, fallas de sensores,
+   actualizaciones y PawnIO. No lleva nombres de programas; las rutas (salvo las de Windows y las de la app), el
+   usuario y el nombre del equipo se tapan al escribir. «Borrar historial» también lo borra.
+   *Motivo:* la 2.0.0 mandaba los errores sólo al depurador: en la versión instalada se perdían.
+3. **«Crear reporte» arma un `.zip` en Descargas y no envía nada.** Lleva el registro y un resumen del equipo (versiones,
+   modelos, qué sensores respondieron, incidentes). Los nombres de programas van sólo si se marca la casilla. El botón de
+   GitHub abre un issue vacío; adjuntar el archivo lo decide la persona, avisada de que el repo es público.
+   *Motivo:* un envío automático exige un servidor o una clave dentro de la app, que cualquiera podría sacar.
+4. **Los símbolos de cada versión publicada se guardan** en `.cache\simbolos\<versión>` (sólo en el equipo que publica).
+   *Motivo:* el código va ofuscado; sin ellos, los rastros de error del registro no se pueden leer.
+
 ## 2026-12-09 — Versión 2.0.0
 
 1. **HWiNFO deja de empaquetarse.** La 2.0.0 ya no trae la carpeta `hwinfo` de la v1 y la app nunca lo abre. Si el
