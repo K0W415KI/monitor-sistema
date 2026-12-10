@@ -16,3 +16,10 @@ enum Resultado { bien, parcial, requiereAdmin, nunca, terminado, noSePudoAnotar,
 /// Estado de EcoQoS de un proceso: el bit de velocidad de ejecución (0 o 1) de `ControlMask` y de `StateMask`.
 /// (0, 0): decide Windows. (1, 1): modo eficiencia. (1, 0): el programa pidió no entrar nunca en ese modo.
 typedef EstadoEco = ({int control, int estado});
+
+/// Un proceso pausado y el handle que sostiene su pausa. Los handles son del programa, no del isolate: siguen valiendo
+/// si el isolate de acciones se relanza.
+typedef Pausa = ({IdProceso id, int handle});
+
+/// Lo que está en curso, por clave de programa. `pausas` queda vacía en modo eficiencia.
+typedef EstadoEjecutor = Map<String, ({TipoAccion tipo, List<Pausa> pausas})>;
