@@ -184,6 +184,9 @@ class DetectorCulpables {
   /// Claves de las apps con z ≥ U.zAumento en CPU o privados sobre su propia base (base madura).
   Set<String> get enAumento => _enAumento;
 
+  /// Si el programa sigue abierto, por lo visto hasta el último [agregar]. Sin datos de apps no se sabe: true.
+  bool sigueAbierto(String clave) => _apps.isEmpty || _apps.containsKey(clave);
+
   static double _fin(double x) => x.isFinite && x > 0 ? x : 0;
 
   void agregar(Muestra m, Senales s, LineasBase b) {
@@ -491,16 +494,28 @@ class DetectorCulpables {
       consumo: r == _cpu ? e.cpu : e.priv.toDouble(),
       parte: mejor.parte,
       ventana: ventana,
-      objetivo: tipo == TipoIncidente.fuga ? null : _objetivo(e, mejor.cuota, causa: causa != null, primerPlano: primerPlano, esperado: esperado != null),
+      objetivo: tipo == TipoIncidente.fuga ? null : _objetivo(r, m, mejor, causa: causa != null, primerPlano: primerPlano, esperado: esperado != null),
     );
   }
 
   /// Sobre qué programa actúan las acciones (§3 del diseño de acciones). Ante la duda, ninguno.
-  static Objetivo? _objetivo(_Estado e, double cuota, {required bool causa, required bool primerPlano, required bool esperado}) {
+  /// En CPU cuenta el consumo de esta muestra: la cuota es relativa y suavizada, y con el equipo ya tranquilo señala a
+  /// cualquiera. En memoria, el motor comprueba además que la medida del incidente siga alta.
+  Objetivo? _objetivo(int r, Muestra m, _Cand c, {required bool causa, required bool primerPlano, required bool esperado}) {
+    final e = c.e;
     if (nuncaObjetivo(e.clave)) return null;
+    if (r == _cpu && !(m.cpu >= U.cpuCalorAtribuible && e.cpu >= U.cpuObjetivo)) return null;
     if (causa) return Objetivo(e.clave, e.visible, enAviso: true, automatico: true);
-    final desdeLaVentana = primerPlano ? cuota >= U.cuotaObjetivo : esperado && esCompilacion(e.app);
-    return desdeLaVentana ? Objetivo(e.clave, e.visible) : null;
+    final soloEnLaApp = primerPlano ? _mitadDelConsumo(r, c) : esperado && esCompilacion(e.app);
+    return soloEnLaApp ? Objetivo(e.clave, e.visible) : null;
+  }
+
+  /// La app tiene al menos U.cuotaObjetivo del recurso: en memoria, de los privados de todas las apps (la cuota mide
+  /// también el crecimiento); en CPU, su cuota (la EWMA se acerca a la mitad justa sin llegar: de ahí el margen).
+  bool _mitadDelConsumo(int r, _Cand c) {
+    if (r == _cpu) return c.cuota >= U.cuotaObjetivo - 1e-9;
+    final total = _apps.values.fold(0, (s, e) => s + e.priv);
+    return total > 0 && c.e.priv / total >= U.cuotaObjetivo;
   }
 
   /// Causa (o carga esperada, o app en primer plano) primero; después los del top-k en su orden estable, sin poner

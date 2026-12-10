@@ -212,6 +212,11 @@ abstract final class U {
   /// La app en primer plano que no es causa sólo es el objetivo de las acciones desde esta parte del consumo [propuesta].
   static const cuotaObjetivo = 0.5;
 
+  /// En CPU, temperatura y potencia, un programa sólo es el objetivo si ahora mismo usa al menos este % de la CPU total (y
+  /// el equipo, al menos [cpuCalorAtribuible]): al terminar la causa, el incidente sigue abierto un rato y la cuota señala
+  /// a otro que no hizo nada [propuesta].
+  static const cpuObjetivo = 15.0;
+
   /// Un incidente de temperatura sólo se atribuye a una app con la CPU total desde este % y, si su base está madura,
   /// con z ≥ [zAdelanto] sobre ella; si no, es del sistema [propuesta].
   static const cpuCalorAtribuible = 50.0;

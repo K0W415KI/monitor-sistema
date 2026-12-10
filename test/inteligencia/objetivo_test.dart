@@ -1,5 +1,6 @@
 // Sobre qué programa actúan las acciones (§3 del diseño de acciones): una prueba por fila de la tabla. Ante la duda, null.
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:monitor_sistema/acciones/procesos.dart' show claveIntocable;
@@ -39,9 +40,11 @@ App _app(String n, {double cpu = 0, int mb = 200, bool pp = false, String? padre
       primerPlano: pp,
     );
 
-Muestra _m(DateTime t, List<App> apps, {double? cpu, double ramPct = 60}) {
-  final m = mapaMuestra(cpu: cpu ?? apps.fold<double>(0, (s, a) => s + a.cpuPct), hora: t, ramPct: ramPct);
-  m['com'] = [8 * _gb, 24 * _gb];
+Muestra _m(DateTime t, List<App> apps, {double? cpu, double ramPct = 60, double commit = 1 / 3, double hard = 0, double potencia = 10, List<String> fin = const []}) {
+  final m = mapaMuestra(cpu: cpu ?? apps.fold<double>(0, (s, a) => s + a.cpuPct), hora: t, ramPct: ramPct, potencia: potencia);
+  m['com'] = [(24 * _gb * commit).round(), 24 * _gb];
+  (m['sen'] as Map)['hardRate'] = hard;
+  m['appsFin'] = fin;
   m['apps'] = [for (final a in apps) a.toList()];
   return Muestra.desde(m);
 }
@@ -68,6 +71,37 @@ class _Piso extends ReglasDePiso {
   List<Incidente> dan = const [];
   @override
   List<Incidente> actualizar(Muestra m) => dan;
+}
+
+/// Motor y reglas de piso reales, con una muestra cada 2 s.
+class _Vivo {
+  final MotorInteligente mo;
+  DateTime t;
+  _Vivo([DateTime? desde]) : this._(desde ?? DateTime(2026, 12, 10, 10));
+  _Vivo._(this.t) : mo = MotorInteligente(reloj: () => DateTime(2026, 12, 10, 10));
+
+  /// El incidente [id] tras la muestra, si sigue abierto.
+  Incidente? tick(String id, List<App> apps,
+      {double? cpu, double ramPct = 60, double commit = 1 / 3, double hard = 0, double potencia = 10, List<String> fin = const []}) {
+    t = t.add(_paso);
+    return mo.actualizar(_m(t, apps, cpu: cpu, ramPct: ramPct, commit: commit, hard: hard, potencia: potencia, fin: fin)).where((x) => x.id == id).firstOrNull;
+  }
+}
+
+/// Atribución de memoria de la app en primer plano: termina con [mb] de [total] MB y con [suba] de los 1000 MB que crecen.
+Atribucion _memoriaAdelante({required int mb, required int total, int suba = 1000}) {
+  var t = DateTime(2026, 12, 10, 10);
+  final d = DetectorCulpables(), lb = LineasBase(reloj: () => t), calc = CalculadorSenales(nucleos: 4);
+  for (var i = 0; i <= 100; i++) {
+    t = t.add(_paso);
+    final falta = 100 - i;
+    final m = _m(t, [
+      _app('juego', mb: mb - suba * falta ~/ 100, pp: true),
+      _app('otra', mb: total - mb - (1000 - suba) * falta ~/ 100),
+    ], ramPct: 92);
+    d.agregar(m, calc.calcular(m), lb);
+  }
+  return d.atribuir(TipoIncidente.memoria, t);
 }
 
 Incidente _inc(String id, TipoIncidente tipo, DateTime desde, {Objetivo? objetivo, Nivel nivel = Nivel.critico}) =>
@@ -101,6 +135,28 @@ void main() {
         hay ? _es(a.objetivo, 'juego', 'juego', enAviso: false, automatico: false) : expect(a.objetivo, isNull);
       });
     }
+
+    test('la mitad justa cuenta', () {
+      final a = _atribuir([_app('juego', cpu: 50, pp: true), _app('a', cpu: 25), _app('b', cpu: 25)], n: 200);
+      _es(a.objetivo, 'juego', 'juego', enAviso: false, automatico: false);
+    });
+
+    for (final (mb, hay) in [(5000, true), (4990, false)]) {
+      test('memoria: con $mb de 10000 MB, ${hay ? 'ella' : 'nadie'}', () {
+        final a = _memoriaAdelante(mb: mb, total: 10000);
+        expect(a.app, isNull);
+        expect(a.repartida, isFalse);
+        hay ? _es(a.objetivo, 'juego', 'juego', enAviso: false, automatico: false) : expect(a.objetivo, isNull);
+      });
+    }
+
+    test('memoria: cuenta su parte de la memoria, no su parte del crecimiento', () {
+      // Tiene el 60 % de la memoria y el 60 % de lo que creció: la cuota ponderada es 0,36.
+      final a = _memoriaAdelante(mb: 6000, total: 10000, suba: 600);
+      expect(a.cuota, closeTo(0.36, 0.01));
+      expect(a.app, isNull);
+      _es(a.objetivo, 'juego', 'juego', enAviso: false, automatico: false);
+    });
 
     test('otra consume más: no se ofrece la que se está usando', () {
       final a = _atribuir([_app('juego', cpu: 30, pp: true), _app('chrome', cpu: 60)]);
@@ -140,6 +196,140 @@ void main() {
     }
   });
 
+  group('CPU: hace falta consumo de ahora, del equipo y del programa', () {
+    for (final (nombre, app, visto) in [
+      ('causa', _app('chrome'), 'Chrome'),
+      ('primer plano', _app('juego', pp: true), null),
+      ('compilador', _app('cl'), null),
+    ]) {
+      App con(double cpu) => _app(app.nombre, cpu: cpu, pp: app.primerPlano);
+      test('$nombre: con el equipo por debajo del 50 %, nadie; desde ahí, sí', () {
+        final poca = _atribuir([con(49)]);
+        expect(poca.app, visto); // lo que se muestra no cambia
+        expect(poca.objetivo, isNull);
+        expect(_atribuir([con(50)]).objetivo?.clave, app.clave);
+      });
+
+      test('$nombre: si el programa bajó del 15 %, nadie, aunque su cuota todavía sea alta', () {
+        for (final (cpu, hay) in [(15.0, true), (14.9, false)]) {
+          var t = t0;
+          final d = DetectorCulpables(), lb = LineasBase(reloj: () => t), calc = CalculadorSenales(nucleos: 4);
+          for (var i = 0; i <= 30; i++) {
+            t = t.add(_paso);
+            final m = _m(t, [con(i < 30 ? 90 : cpu)], cpu: 90);
+            d.agregar(m, calc.calcular(m), lb);
+          }
+          final a = d.atribuir(TipoIncidente.cpu, t);
+          expect(a.cuota, greaterThan(0.7));
+          expect(a.app, visto);
+          expect(a.objetivo != null, hay, reason: '$cpu %');
+        }
+      });
+    }
+  });
+
+  group('la causa terminó y el incidente sigue abierto', () {
+    for (final avisa in [true, false]) {
+      test('CPU: nunca pasa a otro programa (${avisa ? 'el lector avisa que terminó' : 'sólo deja de venir'})', () {
+        final v = _Vivo();
+        Incidente? i;
+        for (var k = 0; k < 90; k++) {
+          i = v.tick('cpu:', [_app('render', cpu: 85), _app('chrome', cpu: 5), _app('Code', cpu: 1)], cpu: 92);
+        }
+        expect(i!.nivel, Nivel.critico);
+        _es(i.objetivo, 'render', 'render', enAviso: true, automatico: true);
+        var abiertos = 0, mostroChrome = false;
+        for (var k = 0; k < 120; k++) {
+          i = v.tick('cpu:', [_app('chrome', cpu: 5), _app('Code', cpu: 1)], cpu: 7, fin: [if (avisa && k == 0) _clave('render')]);
+          if (i == null) break;
+          abiertos++;
+          mostroChrome |= i.causa?.app == 'Chrome';
+          expect(i.objetivo?.clave, anyOf(isNull, _clave('render')), reason: 'tick $k');
+        }
+        expect(i, isNull); // se cerró
+        expect(abiertos, greaterThan(20));
+        // La prueba pasa por el caso: lo que se muestra sí cambia (sin aviso, recién en la instantánea del minuto).
+        if (avisa) expect(mostroChrome, isTrue);
+      });
+    }
+
+    test('potencia alta con la CPU baja: nadie', () {
+      final v = _Vivo(t0);
+      // 73 h de base: CPU 20 %, 10 W.
+      final lb = LineasBase(reloj: () => t0), calc = CalculadorSenales(nucleos: 4);
+      for (var t = t0.subtract(const Duration(hours: 73)); t.isBefore(t0); t = t.add(const Duration(minutes: 1))) {
+        final m = _m(t, const [], cpu: 20 + t.minute % 5 - 2, potencia: 10 + t.minute % 3 - 1);
+        lb.agregar(m, calc.calcular(m));
+      }
+      v.mo.lineasBase.cargar(lb.guardar());
+      expect(v.mo.aprendiendo, isNull);
+      var vistos = 0;
+      for (var k = 0; k < 150; k++) {
+        final i = v.tick('cpu:', [_app('chrome', cpu: 18), _app('Code', cpu: 2)], cpu: 20, potencia: 45);
+        if (i == null) continue;
+        vistos++;
+        expect(i.titulo, Tx.potenciaAlta);
+        expect(i.causa?.app, 'Chrome');
+        expect(i.objetivo, isNull);
+      }
+      expect(vistos, greaterThan(30));
+    });
+
+    /// `render` crece hasta abrir el incidente y se cierra; Chrome crece 200 MB después. [alto] y [bajo]: RAM (%), commit
+    /// y fallos duros antes y después del cierre.
+    void memoria(String titulo, (double, double, double) alto, (double, double, double) bajo) {
+      final v = _Vivo();
+      Incidente? i;
+      for (var k = 0; k < 90; k++) {
+        i = v.tick('memoria:', [_app('render', mb: 3000 + k * 60), _app('chrome', mb: 2000), _app('Code', mb: 500)],
+            ramPct: alto.$1, commit: alto.$2, hard: alto.$3);
+      }
+      expect(i!.titulo, titulo);
+      _es(i.objetivo, 'render', 'render', enAviso: true, automatico: true);
+      var mostroChrome = false;
+      for (var k = 0; k < 60; k++) {
+        i = v.tick('memoria:', [_app('chrome', mb: 2000 + math.min(k * 10, 200)), _app('Code', mb: 500)],
+            ramPct: bajo.$1, commit: bajo.$2, hard: bajo.$3, fin: [if (k == 0) _clave('render')]);
+        expect(i, isNotNull, reason: 'sigue abierto en el tick $k');
+        mostroChrome |= i!.causa?.app == 'Chrome';
+        expect(i.objetivo?.clave, anyOf(isNull, _clave('render')), reason: 'tick $k');
+      }
+      expect(mostroChrome, isTrue);
+    }
+
+    test('la memoria se va a agotar (proyección): sólo con el commit ya alto, y nadie al cerrarse el que crecía', () {
+      var t = t0;
+      final mo = MotorInteligente(reloj: () => t);
+      Incidente? tick(List<App> apps, double commit, {List<String> fin = const []}) {
+        t = t.add(const Duration(minutes: 1));
+        return mo.actualizar(_m(t, apps, commit: commit, fin: fin)).where((x) => x.id == 'memoria:').firstOrNull;
+      }
+
+      var bajos = 0, altos = 0;
+      for (var k = 0; k < 52; k++) {
+        final commit = 0.16 + k * 0.015;
+        final i = tick([_app('render', mb: 3000 + k * 368), _app('chrome', mb: 2000)], commit);
+        if (i == null) continue;
+        expect(i.titulo, Tx.memoriaSeAgota);
+        expect(i.causa?.app, 'render');
+        commit >= 0.85 ? altos++ : bajos++;
+        expect(i.objetivo?.clave, commit >= 0.85 ? _clave('render') : isNull, reason: 'commit $commit');
+      }
+      expect((bajos > 0, altos > 0), (true, true));
+      // La proyección se recalcula cada 5 min: el incidente sigue un rato.
+      final i = tick([_app('chrome', mb: 2100)], 0.4, fin: [_clave('render')]);
+      expect(i?.causa?.app, 'Chrome');
+      expect(i!.objetivo, isNull);
+    });
+
+    // El piso abre con 90 % y no cierra hasta bajar de 75 %.
+    test('memoria en uso (regla de piso): nunca pasa a otro programa', () => memoria(Tx.memoriaAlta, (93, 0.5, 0), (80, 0.4, 0)));
+    // La presión abre con 85 % de commit y no cierra hasta bajar de 80 %.
+    test('memoria comprometida (presión): nunca pasa a otro programa', () => memoria(Tx.presionMemoria, (60, 0.9, 800), (50, 0.82, 0)));
+    // Por RAM disponible (con el piso, que gana el título): los fallos duros la mantienen abierta al cerrar el piso.
+    test('poca RAM disponible (presión): nunca pasa a otro programa', () => memoria(Tx.memoriaAlta, (96, 0.5, 800), (70, 0.4, 800)));
+  });
+
   group('sin nadie a quien señalar', () {
     test('carga repartida', () {
       final a = _atribuir([for (final n in ['chrome', 'Teams', 'Code', 'Zoom', 'cl']) _app(n, cpu: 18, pp: n == 'chrome')]);
@@ -174,7 +364,7 @@ void main() {
 
   group('fuga de memoria', () {
     /// Incidente del motor para un `fuga:…` con esas apps.
-    Incidente fuga(String id, List<App> Function(int i) apps) {
+    Incidente fuga(String id, List<App> Function(int i) apps, {(int, String)? fin}) {
       var t = t0;
       final piso = _Piso();
       final mo = MotorInteligente(piso: piso, reloj: () => t);
@@ -182,7 +372,7 @@ void main() {
       for (var i = 0; i < 60; i++) {
         t = t.add(_paso);
         piso.dan = [_inc(id, TipoIncidente.fuga, t0)];
-        ult = mo.actualizar(_m(t, apps(i)));
+        ult = mo.actualizar(_m(t, apps(i), fin: [if (fin?.$1 == i) fin!.$2]));
       }
       return ult.singleWhere((x) => x.id == id);
     }
@@ -198,6 +388,12 @@ void main() {
       final i = fuga('fuga:${_clave('chrome')}', (i) => [_app('chrome', mb: 4000 + i * 40), _app('Code', mb: 500)]);
       expect(i.causa?.app, 'Chrome');
       _es(i.objetivo, 'chrome', 'Chrome', enAviso: false, automatico: false);
+    });
+
+    test('si el programa de la fuga ya no está abierto, nadie', () {
+      final i = fuga('fuga:${_clave('ms-teams')}', (i) => [if (i < 30) _app('ms-teams', mb: 900), _app('chrome', mb: 4000 + i * 40)], fin: (30, _clave('ms-teams')));
+      expect(i.causa?.app, 'Chrome');
+      expect(i.objetivo, isNull);
     });
 
     test('nunca uno del sistema ni algo que no es una clave', () {

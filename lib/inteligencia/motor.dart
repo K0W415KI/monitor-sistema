@@ -83,12 +83,12 @@ Incidente _copia(Incidente i,
     );
 
 /// Programa de una fuga: siempre el del id (`fuga:<clave>`), nunca el que encabeza el crecimiento. Null si el id no trae
-/// una clave (imagen|huella) o es un programa sobre el que no se actúa.
-Objetivo? _objetivoDeFuga(String id) {
+/// una clave (imagen|huella), el programa ya no está abierto o es uno sobre el que no se actúa.
+Objetivo? _objetivoDeFuga(String id, bool Function(String clave) sigueAbierto) {
   const prefijo = 'fuga:';
   if (!id.startsWith(prefijo)) return null;
   final clave = id.substring(prefijo.length);
-  if (clave.indexOf('|') <= 0 || nuncaObjetivo(clave)) return null;
+  if (clave.indexOf('|') <= 0 || nuncaObjetivo(clave) || !sigueAbierto(clave)) return null;
   return Objetivo(clave, nombreVisible(nombreDeClave(clave)));
 }
 
@@ -161,6 +161,10 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps, ConPisoDe
   final _avisosHora = <DateTime>[];
   Set<String> _enAumento = const {};
   Duration _ultimoTick = Duration.zero;
+
+  /// Lo que abrió el incidente de memoria sigue alto en la última muestra. Los incidentes tardan en cerrar: mientras
+  /// tanto, el programa que lo causó puede haber terminado y la atribución señalar a otro.
+  bool _memoriaAlta = false;
 
   /// Líneas base (para pruebas y diagnóstico).
   LineasBase get lineasBase => _lb;
@@ -315,7 +319,23 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps, ConPisoDe
     _autoevaluar(t);
     _proyectar(t);
     _crudos = _conProyecciones(_juntar(fuentes));
+    _memoriaAlta = _sigueAltaLaMemoria(m, s, dePiso);
     return _mezclar(dePiso, _crudos, t);
+  }
+
+  /// Alguna fuente abierta del incidente de memoria tiene su propia medida en el nivel con que abre (no el de cierre, que
+  /// es más bajo): el piso, la RAM en uso crítica; la presión, el commit o la RAM disponible, lo que la disparó; el
+  /// detector estadístico, su piso absoluto; la proyección, el commit de la presión.
+  bool _sigueAltaLaMemoria(Muestra m, Senales s, List<Incidente> dePiso) {
+    final commitAlto = (s.commitRatio ?? 0) >= U.commitPresion;
+    if (dePiso.any((i) => i.tipo == TipoIncidente.memoria) && nivelDe(Metrica.memoria, m.ramPct) == Nivel.critico) return true;
+    if (_presion.desde != null && (_presion.porCommit ? commitAlto : m.ramPct > limiteRamPresion(m.ramTotal))) return true;
+    for (final d in _detectores) {
+      if (!d.abierta || (d.serie != 'commit' && d.serie != 'memStall')) continue;
+      final x = LineasBase.valor(d.serie, m, s);
+      if (x != null && _sobrePiso(d.serie, x, s)) return true;
+    }
+    return commitAlto && _idsProyeccion.contains('memoria:');
   }
 
   /// Recalcula las proyecciones si toca (por tiempo de las muestras o por un análisis horario nuevo) y relee las series
@@ -572,12 +592,17 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps, ConPisoDe
 
   /// Completa el incidente (propio o del piso) con la atribución: confianza, causa o «carga repartida», involucrados y,
   /// si lo encabeza una carga conocida, «esperado: …» en el dato. También mientras aprende: la cuota no depende de la base.
-  /// El objetivo de las acciones sale de la misma atribución, salvo en las fugas, que lo llevan en el id.
+  /// El objetivo de las acciones sale de la misma atribución (en memoria, sólo mientras siga alta), salvo en las fugas,
+  /// que lo llevan en el id.
   Incidente _atribuido(Incidente i) {
     final commit = _rastroDe[i.id] == 'commit';
     final a = _culpables.atribuir(i.tipo, i.desde, commit: commit);
     final esFuga = i.tipo == TipoIncidente.fuga;
-    final objetivo = esFuga ? _objetivoDeFuga(i.id) : a.objetivo;
+    final objetivo = switch (i.tipo) {
+      TipoIncidente.fuga => _objetivoDeFuga(i.id, _culpables.sigueAbierto),
+      TipoIncidente.memoria => _memoriaAlta ? a.objetivo : null,
+      _ => a.objetivo,
+    };
     if (identical(a, Atribucion.vacia)) return esFuga ? _copia(i, objetivo: objetivo) : i;
     final extra = a.esperado != null ? Tx.esperado(a.esperado!) : a.motivo;
     return Incidente(
@@ -653,6 +678,7 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps, ConPisoDe
     _calc = null;
     _ultima = null;
     _crudos = const [];
+    _memoriaAlta = false;
     _mostrados.clear();
     _cierres.clear();
     _avisosHora.clear();
