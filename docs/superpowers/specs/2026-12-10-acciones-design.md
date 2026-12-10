@@ -38,23 +38,41 @@ programa».
 
 ## 3. Las acciones
 
-Una acción se aplica a **todos los procesos del programa** (la misma agrupación que ya muestra la app, por `clave`).
+Una acción se aplica a **todos los procesos del programa**: los que comparten `clave` (imagen y ruta), la misma agrupación
+que ya muestra la app. Un ejecutable distinto abierto por ese programa no se toca.
+
+Cada programa tiene **una sola acción a la vez**. Al elegir otra, primero se revierte la anterior. «Reanudar» lo deja como
+estaba antes de toda acción.
 
 | Acción | Qué hace | Se deshace | Cuándo se ofrece |
 |---|---|---|---|
-| **Modo eficiencia** | EcoQoS (`ProcessPowerThrottling`, velocidad de ejecución) y prioridad `BELOW_NORMAL` si era mayor | Sí | CPU y temperatura. Botón principal |
+| **Modo eficiencia** | EcoQoS (`ProcessPowerThrottling`, velocidad de ejecución). No cambia la prioridad | Sí | CPU y temperatura. Botón principal |
 | **Pausar / Reanudar** | `NtCreateProcessStateChange` + `NtChangeProcessState` | Sí | CPU y temperatura. Pide confirmación: «Su ventana no va a responder hasta reanudar». Si Windows no tiene esas funciones (Windows 10), el botón no aparece |
-| **Ignorar 1 h** | No avisa por ese tipo de incidente y ese programa durante una hora. El incidente se sigue viendo | Vence solo | Todos |
-| **Cerrar** | `WM_CLOSE` a sus ventanas visibles. Si a los 5 s sigue abierto, ofrece «Forzar cierre» (`TerminateProcess`) con otra confirmación. Sin ventanas, va directo a esa segunda confirmación | No | Todos. En memoria y fuga, es el único botón de solución |
+| **Ignorar 1 h** | No avisa por ese tipo de incidente y ese programa durante una hora, aunque pase a crítico, y el modo automático tampoco actúa sobre él. El incidente se sigue viendo. Si la causa pasa a ser otro programa, se avisa. Sin un programa identificado, vale para el tipo entero. No se guarda al cerrar la app | Vence solo | Todos los de Rendimiento |
+| **Cerrar** | `WM_CLOSE` a sus ventanas visibles. Si a los 5 s sigue abierto, ofrece «Forzar cierre» (`TerminateProcess`) con otra confirmación. Sin ventanas, va directo a esa segunda confirmación | No | Todos los que tienen un programa identificado. En memoria y fuga, es el único botón de solución |
 
 **Memoria y fuga de memoria:** ni el modo eficiencia ni pausar la liberan. Se muestran Ignorar y Cerrar, con el texto
 «Lo que libera memoria es cerrar el programa, o documentos y pestañas dentro de él».
 
-**Sin causa clara** (carga repartida) o con una carga esperada (Defender, Windows Update): no hay acciones; sólo Ignorar.
+### Sobre qué programa actúan
+
+El programa de las acciones es un dato propio del incidente (`objetivo`: clave y nombre), aparte de la causa que se muestra:
+
+| Situación | Programa de las acciones | Botón en el aviso | Automático |
+|---|---|---|---|
+| Causa clara | La causa | Sí | Sí, con las reglas de §4 |
+| Fuga de memoria | **Siempre el de la fuga**, aunque otro programa encabece el crecimiento | No | No |
+| El que más consume es el que se está usando, sin causa atribuida | Ese, si tiene la mitad o más del consumo | No | No |
+| Compilación | El compilador que más consume | No | No |
+| Carga repartida, Defender, Windows Update, indexación | Ninguno: sólo Ignorar | No | No |
+
+La tarjeta y los botones nombran siempre al programa («Cerrar Chrome»), y la confirmación lo repite. Si el objetivo cambia
+con una confirmación abierta, la confirmación sigue siendo sobre el que nombró.
 
 **Comprobado el 2026-12-10** en Windows 11, sin administrador, sobre un proceso propio: el modo eficiencia se pone, se lee
-y se revierte; en pausa el proceso pasa de un núcleo entero a 0 %; al soltar el handle sigue solo. No se midió cuánto baja
-la temperatura: hasta medirlo, ningún texto promete una cifra.
+y se revierte; los procesos hijos no lo heredan; en pausa el proceso pasa de un núcleo entero a 0 %; al soltar el handle
+sigue solo. **No está demostrado cuánto ayuda:** dos mediciones con el equipo ocupado por otros procesos no dieron una
+diferencia clara. Por eso la medición de §9 va primero, y hasta entonces ningún texto promete un resultado.
 
 ### Programas que nunca se tocan
 
@@ -81,7 +99,7 @@ eficiencia.
 3. No está en primer plano ni lo estuvo en los últimos 60 s.
 4. No está reproduciendo ni grabando audio (cubre llamadas y música).
 5. No hay ninguna aplicación en pantalla completa.
-6. El dueño no deshizo una acción automática sobre ese programa desde las 00:00 de ese día.
+6. El dueño no deshizo una acción automática sobre ese programa desde las 00:00 de ese día, ni lo ignoró (§3).
 
 Si al abrirse el incidente falta alguna, se vuelve a comprobar mientras siga abierto.
 
@@ -92,15 +110,17 @@ Si al abrirse el incidente falta alguna, se vuelve a comprobar mientras siga abi
 - El programa empieza a usar audio.
 - El dueño toca «Deshacer», apaga el interruptor, sale de la app o cierra la sesión.
 
-**Tope:** 3 veces por programa en una hora. Después sólo avisa, hasta la hora siguiente.
+**Tope:** 3 veces por programa en una hora. Después sólo avisa, hasta la hora siguiente. El tope y los «Deshacer» del día
+sobreviven a un reinicio de la app.
 
 Una acción **elegida por el dueño** no se revierte sola: dura hasta que la deshace, el programa se cierra o la app sale.
 Si elige una acción sobre un programa que ya estaba en modo automático, pasa a ser suya.
 
 ## 5. Qué se ve
 
-**Aviso cuando actúa sola** (respeta el nivel mínimo, las pausas y «no molestar» de Ajustes; si el aviso no se puede
-mostrar, igual actúa y queda a la vista en la ventana):
+**Aviso cuando actúa sola.** Reemplaza al aviso anterior de ese incidente y no cuenta para el máximo de uno cada 5 minutos.
+Respeta los avisos desactivados, el nivel mínimo, la pausa y «no molestar», y no sale si la ventana tiene el foco. En
+todos esos casos igual actúa, y queda a la vista en la ventana y en el menú del ícono:
 
 ```
 Uso de CPU alto
@@ -116,8 +136,11 @@ HandBrake usa el 78 %.
 [ Modo eficiencia ]   [ Ver detalles ]
 ```
 
-En memoria el aviso sólo trae «Ver detalles»: cerrar exige confirmar en la ventana. Un botón tocado cuando ya no
-corresponde (el programa se cerró) abre la ventana y lo dice.
+En memoria el aviso sólo trae «Ver detalles»: cerrar exige confirmar en la ventana.
+
+**Vigencia de los botones:** los avisos quedan horas en el centro de notificaciones. «Modo eficiencia» sólo actúa si sigue
+abierto el mismo incidente (tipo y hora de inicio) con el mismo programa; «Deshacer», si esa misma acción sigue en curso. Si
+no, abre la ventana y dice que ya no corresponde.
 
 **Incidente:** la tarjeta «Acciones» a la derecha de «Causa probable», como en la
 [maqueta](../../diseno/v2/rendimiento.png). Con una acción en curso, el botón pasa a «Quitar modo eficiencia» o
@@ -137,18 +160,19 @@ nombre. En el menú del ícono, «Deshacer todo», sólo si hay algo en curso.
 
 ## 6. Cómo se garantiza el «Deshacer»
 
-- **Antes** de cambiar un proceso se guarda su estado (EcoQoS y prioridad) en `acciones.json`, junto al historial, con
-  `pid` + hora de creación y lo que la app va a poner. El archivo no lleva nombres de programas.
+- **Antes** de cambiar un proceso se guarda su estado de EcoQoS en `acciones.json`, junto al historial, con
+  `pid` + hora de creación y lo que la app va a poner. El archivo no lleva nombres de programas:
+  para el tope y los «Deshacer» del día los identifica con una huella de su `clave`.
 - Justo antes de actuar o revertir se vuelve a comprobar `pid` + hora de creación: Windows reutiliza los números.
 - Al revertir, sólo se toca lo que sigue como lo dejó la app. Si el programa u otra herramienta lo cambió, se respeta.
-- Los procesos que el programa abra con la acción en curso también la reciben, a más tardar en la lectura siguiente.
+- Los procesos nuevos con la misma `clave` también reciben la acción, a más tardar en la lectura siguiente.
 - **Al salir** (menú, actualización, cierre de sesión) se revierte todo antes de terminar, dentro del tiempo que ya tiene
   el guardado al salir.
 - **Si la app falla:** lo pausado sigue solo, porque Windows lo reanuda al cerrarse el handle. El modo eficiencia se
   revierte al volver a abrir la app, antes de leer el primer dato.
 - **Si falla sólo el isolate del lector**, que la app relanza: no se pierde ningún estado ni queda nada en pausa sin
   dueño. Quien guarda los handles de las pausas no puede ser ese isolate.
-- «Borrar historial» no borra `acciones.json` mientras haya algo por revertir.
+- «Borrar historial» borra de `acciones.json` el tope y los «Deshacer» del día, pero no lo que falte revertir.
 
 ## 7. Detección y registro
 
@@ -167,12 +191,20 @@ nombre. En el menú del ícono, «Deshacer todo», sólo si hay algo en curso.
 
 ## 9. Cuándo está terminado
 
+**Primero, la medición.** Antes de construir el modo automático se comprueba que el modo eficiencia sirve, en el equipo del
+dueño y con menos de 15 % de CPU ocupada por lo demás. Una carga propia, alternando normal y eficiencia tres veces, un
+minuto cada una. Alcanza con que se cumpla una, de forma repetible:
+- potencia del procesador 15 % menor, o 5 °C menos, con la carga a medias; o
+- otro programa rinde 10 % más, con la CPU llena.
+
+El resultado se anota en `decisiones.md`. **Si no se cumple ninguna, el modo automático no se construye** y se vuelve a
+conversar; las acciones con clic siguen, y los textos dicen sólo lo que se haya comprobado.
+
+Después:
 - Pruebas automáticas de las reglas de §4, la lista de §3 y el archivo de §6 (cortado, viejo, con `pid` reutilizado),
   sin tocar procesos ajenos.
 - Pruebas reales sobre procesos creados por la propia prueba: eficiencia, pausa, cierre, cierre forzado, hijo nuevo con
   la acción en curso, y corte brusco de la app con una pausa y un modo eficiencia puestos.
-- Medición en el equipo del dueño, con una carga sostenida: potencia y temperatura antes y después del modo eficiencia.
-  El resultado se anota en `decisiones.md`. Si no baja, se revisa el texto y si el modo automático tiene sentido.
 - Revisión del dueño con la versión instalada antes de publicar.
 
 ## 10. Queda a criterio de quien construye
@@ -181,9 +213,11 @@ Cómo se reparten las clases, qué va en Dart (`dart:ffi`) y qué en el runner C
 `acciones.json`, la disposición exacta en modo compacto y el texto de cada error.
 
 **Decisiones tomadas al escribir esto, para revisar:**
-1. Modo eficiencia usa prioridad `BELOW_NORMAL` y no `IDLE` (la del Administrador de tareas): con la CPU llena, `IDLE`
-   puede dejar al programa casi detenido.
+1. Modo eficiencia no baja la prioridad, a diferencia del Administrador de tareas: los programas que se abren desde otro con
+   prioridad baja la heredan, y quedarían cambiados sin que la app lo sepa.
 2. Para revertir no alcanza con que termine el incidente: el programa también tiene que haber bajado.
 3. El tope de 3 veces por hora y la espera de 60 s después de dejar de usar el programa.
 4. Pausar también pide confirmación, porque la ventana deja de responder.
-5. Los compiladores sí se pueden frenar, aunque la app los muestre como «esperado», pero sólo con un clic.
+5. Los compiladores y el programa en uso sí se pueden frenar o cerrar, pero sólo desde la ventana.
+6. «Ignorar 1 h» calla también los críticos de ese programa.
+7. El modo automático depende de que la medición dé bien.
