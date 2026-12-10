@@ -38,6 +38,13 @@ void anotar(String texto, {required String name, Object? error, StackTrace? stac
 /// nombres de programas): se deja sólo el mensaje y la posición.
 String describir(Object? e) => e is FormatException ? 'FormatException: ${e.message}${e.offset == null ? '' : ' (posición ${e.offset})'}' : '$e';
 
+/// Windows 11 se presenta como «Windows 10» con un número de compilación desde 22000: se corrige el nombre.
+String nombreWindows([String? version]) {
+  final v = (version ?? Platform.operatingSystemVersion).replaceAll('"', '');
+  final n = int.tryParse(RegExp(r'Build (\d+)').firstMatch(v)?[1] ?? '') ?? 0;
+  return n >= 22000 ? v.replaceFirst('Windows 10', 'Windows 11') : v;
+}
+
 final _rxUsuario = RegExp(r'([A-Za-z]:[\\/]+(?:Users|Usuarios)[\\/]+)[^\\/:*?"<>|\r\n]+', caseSensitive: false);
 final _rxOneDrive = RegExp(r'OneDrive - [^\\/:*?"<>|\r\n]+', caseSensitive: false);
 final _rxUnc = RegExp(r'(^|[\s"' "'" r'(=])\\\\(?![?.]\\)[^\\\s"]+\\[^\\\s"]+');

@@ -356,7 +356,7 @@ abstract final class Tx {
   static const borrarConfirmar =
       'Se borran todo el historial y el registro de errores, y la app vuelve a aprender lo normal de este equipo. No se puede deshacer.';
   static const privacidadNota =
-      'Sólo se guardan nombres de programas y métricas; nunca líneas de comando ni títulos de ventana. Nada sale del equipo.';
+      'Sólo se guardan nombres de programas, métricas y errores de la app; nunca líneas de comando ni títulos de ventana. Nada sale del equipo.';
 
   // Ajustes: secciones y créditos
   static const apariencia = 'Apariencia';

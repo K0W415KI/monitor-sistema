@@ -29,6 +29,11 @@ void main() {
     test('un usuario de dos letras no tapa palabras', () => expect(taparPrivado('la app', {'USERNAME': 'la'}), 'la app'));
   });
 
+  test('nombreWindows: desde la compilación 22000 es Windows 11', () {
+    expect(nombreWindows('"Windows 10 Pro" 10.0 (Build 26200)'), 'Windows 11 Pro 10.0 (Build 26200)');
+    expect(nombreWindows('"Windows 10 Pro" 10.0 (Build 19045)'), 'Windows 10 Pro 10.0 (Build 19045)');
+  });
+
   group('RegistroLocal', () {
     late DateTime ahora;
     late RegistroLocal r;

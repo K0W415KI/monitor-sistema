@@ -91,7 +91,7 @@ void _registrarErrores(Directory carpeta) {
   for (final a in abrirSesion(carpeta, versionApp)) {
     anotar(a, name: 'sesion');
   }
-  anotar('Inicio: versión $versionApp, ${Platform.operatingSystemVersion}', name: 'sesion');
+  anotar('Inicio: versión $versionApp, ${nombreWindows()}', name: 'sesion');
   final previo = FlutterError.onError;
   FlutterError.onError = (d) {
     previo?.call(d);
@@ -240,7 +240,7 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
     return textoReporte(
       DatosReporte(
         version: versionApp,
-        windows: Platform.operatingSystemVersion,
+        windows: nombreWindows(),
         equipo: widget.equipo,
         ahora: DateTime.now(),
         inicio: _inicio,
