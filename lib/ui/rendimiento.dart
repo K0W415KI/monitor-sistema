@@ -44,6 +44,21 @@ class _RendimientoEstado extends State<Rendimiento> {
   String? _idSel;
   int _ultimoPedido = 0;
 
+  /// El botón principal de la tarjeta de acciones. Otro por cada tarjeta: el foco puesto en un programa no pasa solo a otro.
+  FocusNode _focoAccion = FocusNode();
+  Key? _tarjeta;
+
+  FocusNode _focoDe(Incidente? i) {
+    final tarjeta = i == null ? null : TarjetaAcciones.claveDe(i);
+    if (tarjeta != _tarjeta) {
+      final viejo = _focoAccion;
+      _tarjeta = tarjeta;
+      _focoAccion = FocusNode();
+      WidgetsBinding.instance.addPostFrameCallback((_) => viejo.dispose());
+    }
+    return _focoAccion;
+  }
+
   List<Incidente> get _propios => [for (final i in widget.estado.incidentes) if (seccionDe(i.tipo) == Seccion.rendimiento) i];
 
   @override
@@ -74,6 +89,7 @@ class _RendimientoEstado extends State<Rendimiento> {
   @override
   void dispose() {
     widget.estado.removeListener(_sincronizar);
+    _focoAccion.dispose();
     super.dispose();
   }
 
@@ -99,6 +115,7 @@ class _RendimientoEstado extends State<Rendimiento> {
           final propios = _propios;
           final acciones = widget.acciones;
           final elegido = propios.isEmpty ? null : propios.firstWhere((i) => i.id == _idSel, orElse: () => propios.first);
+          final foco = _focoDe(elegido);
           final m = e.muestra;
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -120,6 +137,8 @@ class _RendimientoEstado extends State<Rendimiento> {
               if (acciones != null)
                 LineaEnCurso(
                   pedidos: acciones,
+                  mirando: !e.oculto,
+                  focoTarjeta: foco,
                   enTarjeta: _vista == VistaRendimiento.incidentes ? elegido?.objetivo?.clave : null,
                   abajo: ModoMarco.de(context) == ModoMarco.compacto ? 8 : 10,
                 ),
@@ -130,6 +149,7 @@ class _RendimientoEstado extends State<Rendimiento> {
                       lista: propios,
                       elegido: elegido,
                       acciones: acciones,
+                      focoAccion: foco,
                       anim: widget.anim,
                       alElegir: (id) => setState(() => _idSel = id),
                     ),
@@ -151,12 +171,13 @@ class _RendimientoEstado extends State<Rendimiento> {
 // ---------- Incidentes ----------
 
 class _Incidentes extends StatelessWidget {
-  const _Incidentes({required this.estado, required this.lista, required this.elegido, required this.acciones, required this.anim, required this.alElegir});
+  const _Incidentes({required this.estado, required this.lista, required this.elegido, required this.acciones, required this.focoAccion, required this.anim, required this.alElegir});
 
   final EstadoApp estado;
   final List<Incidente> lista;
   final Incidente? elegido;
   final PedidosAcciones? acciones;
+  final FocusNode focoAccion;
   final ValueListenable<double> anim;
   final ValueChanged<String> alElegir;
 
@@ -206,9 +227,11 @@ class _Incidentes extends StatelessWidget {
                     Expanded(
                       flex: 10,
                       child: TarjetaAcciones(
+                        key: TarjetaAcciones.claveDe(inc),
                         inc: inc,
                         pedidos: a,
-                        vivo: estado.incidentesVivos.any((i) => i.objetivo?.clave == inc.objetivo?.clave),
+                        mirando: !estado.oculto,
+                        foco: focoAccion,
                       ),
                     ),
                   ],
@@ -379,8 +402,7 @@ class _Causa extends StatelessWidget {
         etiqueta: Tx.causaProbable,
         child: Expanded(
           child: Encoge(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+              prescindibles: causa.explicacion.length,
               children: [
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.baseline,
@@ -399,7 +421,6 @@ class _Causa extends StatelessWidget {
                 ),
                 for (final (k, v) in causa.explicacion) FilaDato(k, v),
               ],
-            ),
           ),
         ),
       );
@@ -418,8 +439,8 @@ class _Causa extends StatelessWidget {
     // Carga repartida: se dice así, sin nombrar a nadie como causa, y debajo se listan los mayores consumos.
     return Tarjeta(
       etiqueta: inc.cargaRepartida ? Tx.causaProbable : Tx.mayorConsumo,
-      child: Expanded(child: Encoge(child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: Expanded(child: Encoge(
+        prescindibles: filas.length,
         children: [
           if (inc.cargaRepartida)
             Padding(
@@ -434,7 +455,7 @@ class _Causa extends StatelessWidget {
             ),
           for (final (n, v) in filas) FilaDato(n, v),
         ],
-      ))),
+      )),
     );
   }
 }

@@ -153,7 +153,7 @@ class Recortado extends StatelessWidget {
 enum TipoBoton { principal, secundario, peligro }
 
 class Boton extends StatefulWidget {
-  const Boton(this.texto, {super.key, this.icono, this.tipo = TipoBoton.secundario, this.onTap, this.ayuda, this.foco = false, this.recorta = false});
+  const Boton(this.texto, {super.key, this.icono, this.tipo = TipoBoton.secundario, this.onTap, this.ayuda, this.foco = false, this.recorta = false, this.identidad, this.nodo});
 
   final String texto;
   final IconData? icono;
@@ -166,8 +166,14 @@ class Boton extends StatefulWidget {
   /// Toma el foco del teclado al aparecer.
   final bool foco;
 
-  /// El texto lleva un nombre que puede no entrar: se corta con «…». Los demás botones se leen siempre enteros.
+  /// El texto lleva un nombre que puede no entrar: se corta con «…» (o es tan largo que podría no entrar con el texto agrandado). Los demás botones se leen siempre enteros.
   final bool recorta;
+
+  /// Sobre qué actúa, si el texto no alcanza para distinguirlo: si cambia con el botón apretado, soltarlo no hace nada.
+  final Object? identidad;
+
+  /// Para darle el foco desde afuera.
+  final FocusNode? nodo;
 
   @override
   State<Boton> createState() => _BotonEstado();
@@ -175,6 +181,23 @@ class Boton extends StatefulWidget {
 
 class _BotonEstado extends State<Boton> {
   bool _encima = false, _enfocado = false;
+  FocusNode? _propio;
+  FocusNode get _nodo => widget.nodo ?? (_propio ??= FocusNode());
+
+  /// Qué decía el botón al apretarlo; null si se activó de otra forma.
+  (String, Object?)? _apretado;
+
+  @override
+  void dispose() {
+    _propio?.dispose();
+    super.dispose();
+  }
+
+  void _tocado() {
+    final antes = _apretado;
+    _apretado = null;
+    if (antes == null || antes == (widget.texto, widget.identidad)) widget.onTap?.call();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -200,36 +223,43 @@ class _BotonEstado extends State<Boton> {
         overflow: widget.recorta ? TextOverflow.ellipsis : null,
         style: TextStyle(fontSize: 11, fontWeight: principal ? FontWeight.w600 : FontWeight.w500, color: colorTexto));
     final boton = FocusableActionDetector(
-      enabled: activo,
+      focusNode: _nodo,
+      // Si se deshabilita con el foco puesto (un pedido en vuelo, una confirmación abierta) lo conserva.
+      enabled: activo || _nodo.enclosingScope?.focusedChild == _nodo,
+      onFocusChange: (_) => setState(() {}),
       autofocus: widget.foco,
       mouseCursor: activo ? SystemMouseCursors.click : SystemMouseCursors.basic,
       onShowHoverHighlight: (v) => setState(() => _encima = v),
       onShowFocusHighlight: (v) => setState(() => _enfocado = v),
       actions: {ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) => widget.onTap?.call())},
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onTap,
-        child: Opacity(
-          opacity: activo ? 1 : 0.5,
-          child: Container(
-            padding: EdgeInsets.symmetric(horizontal: principal ? 12 : 10, vertical: 5),
-            decoration: BoxDecoration(
-              color: fondo,
-              border: borde,
-              borderRadius: BorderRadius.circular(7),
-            ),
-            foregroundDecoration: _enfocado && activo
-                ? BoxDecoration(border: Border.all(color: principal ? p.acTx : p.tx, width: 1.5), borderRadius: BorderRadius.circular(7))
-                : null,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (widget.icono != null) ...[
-                  Icono(widget.icono!, tam: 15, color: colorTexto),
-                  const SizedBox(width: 6),
+      child: Listener(
+        onPointerDown: (_) => _apretado = (widget.texto, widget.identidad),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: activo ? _tocado : null,
+          onTapCancel: () => _apretado = null,
+          child: Opacity(
+            opacity: activo ? 1 : 0.5,
+            child: Container(
+              padding: EdgeInsets.symmetric(horizontal: principal ? 12 : 10, vertical: 5),
+              decoration: BoxDecoration(
+                color: fondo,
+                border: borde,
+                borderRadius: BorderRadius.circular(7),
+              ),
+              foregroundDecoration: _enfocado && _nodo.hasFocus
+                  ? BoxDecoration(border: Border.all(color: principal ? p.acTx : p.tx, width: 1.5), borderRadius: BorderRadius.circular(7))
+                  : null,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (widget.icono != null) ...[
+                    Icono(widget.icono!, tam: 15, color: colorTexto),
+                    const SizedBox(width: 6),
+                  ],
+                  widget.recorta ? Flexible(child: texto) : texto,
                 ],
-                widget.recorta ? Flexible(child: texto) : texto,
-              ],
+              ),
             ),
           ),
         ),

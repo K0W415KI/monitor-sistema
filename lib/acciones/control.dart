@@ -63,6 +63,7 @@ class ControlAcciones extends ChangeNotifier {
   final _intentos = <String, _Intento>{};
   final _tocables = <String, _Averiguado>{};
   final _ignorados = <_Ignorado>[];
+  final _mirados = <String>[]; // con repetidos: uno por cada quien lo mira
   final _cierres = <String, Future<CierrePedido>>{};
   Set<String> _alterados = const {};
   final _conteo = <(String, Origen), Map<String, int>>{};
@@ -80,6 +81,15 @@ class ControlAcciones extends ChangeNotifier {
 
   /// Si se puede actuar sobre el programa de un incidente abierto; null mientras se averigua.
   Tocable? tocable(String clave) => _tocables[clave]?.valor;
+
+  /// Alguien muestra ese programa: se averigua si se puede tocar aunque su incidente ya no esté abierto (vista en pausa),
+  /// hasta que se llame a [dejarDeMirar], una vez por cada llamada.
+  void mirar(String clave) {
+    _mirados.add(clave);
+    if (!_saliendo) _averiguar(clave);
+  }
+
+  void dejarDeMirar(String clave) => _mirados.remove(clave);
 
   // ---------- Acciones que se deshacen ----------
 
@@ -214,7 +224,7 @@ class ControlAcciones extends ChangeNotifier {
   void alRecibir(Muestra m, List<Incidente> vivos) {
     if (_saliendo) return;
     _canal.extender();
-    final claves = {for (final i in vivos) ?i.objetivo?.clave};
+    final claves = {for (final i in vivos) ?i.objetivo?.clave, ..._mirados};
     _tocables.removeWhere((clave, _) => !claves.contains(clave));
     claves.forEach(_averiguar);
     final antes = _ignorados.length;

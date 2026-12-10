@@ -15,6 +15,7 @@ import 'package:monitor_sistema/inteligencia/umbrales.dart';
 import 'package:monitor_sistema/modelo.dart';
 import 'package:monitor_sistema/paleta.dart';
 import 'package:monitor_sistema/textos.dart';
+import 'package:monitor_sistema/ui/acciones.dart';
 import 'package:monitor_sistema/ui/comunes.dart';
 import 'package:monitor_sistema/ui/dialogos.dart';
 import 'package:monitor_sistema/ui/marco.dart';
@@ -660,18 +661,224 @@ void main() {
       expect(find.text(Tx.accionFallo('HandBrake')), findsNothing);
     });
 
-    testWidgets('con la vista en pausa y el programa ya cerrado: actúa sobre el que se ve y lo explica', (t) async {
-      final b = await _montar(t, [_inc(TipoIncidente.cpu, _a)]);
-      b.estado.alternarPausa();
-      b.recibir(const []);
-      b.canal.alAplicar = Resultado.terminado;
-      b.estado.ir(Seccion.rendimiento); // redibuja con el programa fuera de los incidentes vivos
+    for (final (valor, habilitado) in [(Tocable.si, true), (Tocable.terminado, false)]) {
+      testWidgets('con la vista en pausa y el incidente terminado se averigua igual: ${valor.name}', (t) async {
+        final b = await _montar(t, [_inc(TipoIncidente.cpu, _a)], antes: (b) => b.canal.tocable = valor);
+        b.estado.alternarPausa();
+        for (var i = 0; i < 3; i++) {
+          b.ahora = b.ahora.add(U.reevaluarTocable);
+          b.recibir(const []);
+          await t.pump();
+        }
+        expect(b.control.tocable(_a.clave), valor);
+        // También si la tarjeta aparece cuando ya había terminado.
+        await t.tap(find.text(Tx.procesos));
+        await t.pump();
+        b.recibir(const []);
+        await t.pump();
+        expect(b.control.tocable(_a.clave), isNull, reason: 'sin nadie mirándolo, no se averigua');
+        await t.tap(find.text(Tx.incidentesN(1)));
+        await t.pump();
+        await t.pump();
+        expect(_habilitado(t, Tx.modoEficiencia), habilitado);
+        expect(find.text(Tx.yaNoAbierto('HandBrake')), habilitado ? findsNothing : findsOneWidget);
+      });
+    }
+
+    testWidgets('el resultado de un programa no se pierde por pedir o ignorar algo en otro', (t) async {
+      final b = await _montar(t, [_inc(TipoIncidente.cpu, _a), _inc(TipoIncidente.memoria, _b)]);
+      b.canal.alCerrar = (resultado: Resultado.bien, ventanas: 0, procesos: 12, reanudado: false);
+      await b.pedidos.cerrar(_a, procesos: 12);
       await t.pump();
-      expect(b.control.tocable(_a.clave), isNull);
-      await _tocar(t, Tx.modoEficiencia);
-      expect(b.canal.pedidos, ['aplicar ${_a.clave} eficiencia']);
-      expect(find.text(Tx.yaNoAbierto('HandBrake')), findsOneWidget);
+      expect(_boton(Tx.forzarCierre), findsOneWidget);
+      await t.tap(find.text('Título memoria'));
+      await t.pump();
+      await _tocar(t, Tx.ignorar1h);
+      b.canal.alAplicar = Resultado.fallo;
+      await b.pedidos.aplicar(_b, TipoAccion.eficiencia);
+      await t.pump();
+      expect(find.text(Tx.accionFallo('Chrome')), findsOneWidget); // en la tarjeta
+      expect(find.text(Tx.sinVentanas('HandBrake')), findsOneWidget); // en la línea
+      expect(_boton(Tx.forzarCierre), findsOneWidget);
       await _vencer(t);
+      expect(_boton(Tx.forzarCierre), findsNothing);
+    });
+
+    testWidgets('el resultado espera a que se lo vea, hasta un máximo', (t) async {
+      final b = await _montar(t, [_inc(TipoIncidente.cpu, _a)], antes: (b) => b.canal.alAplicar = Resultado.fallo);
+      b.estado.oculto = true;
+      await b.pedidos.aplicar(_a, TipoAccion.eficiencia);
+      await t.pump();
+      await t.pump(const Duration(minutes: 2));
+      expect(find.text(Tx.accionFallo('HandBrake')), findsOneWidget);
+      b.estado.oculto = false;
+      await t.pump();
+      await t.pump(const Duration(seconds: 11));
+      expect(find.text(Tx.accionFallo('HandBrake')), findsOneWidget);
+      await t.pump(const Duration(seconds: 2));
+      expect(find.text(Tx.accionFallo('HandBrake')), findsNothing);
+      b.estado.oculto = true;
+      await b.pedidos.aplicar(_a, TipoAccion.eficiencia);
+      await t.pump(const Duration(minutes: 11));
+      b.estado.oculto = false;
+      await t.pump();
+      expect(find.text(Tx.accionFallo('HandBrake')), findsNothing);
+    });
+  });
+
+  group('apretar, que cambie lo que hay debajo y soltar no hace nada', () {
+    final otroComienzo = Incidente(
+        id: 'cpu:', tipo: TipoIncidente.cpu, nivel: Nivel.critico, desde: DateTime(2026, 12, 10, 14), titulo: 'Título cpu', dato: '', objetivo: _a);
+    for (final (que, nuevo) in [('otro programa', _inc(TipoIncidente.cpu, _b)), ('otro comienzo', otroComienzo), ('otro tipo', _inc(TipoIncidente.temperatura, _a))]) {
+      for (final s in [Tx.modoEficiencia, Tx.pausar, Tx.ignorar1h, 'Cerrar HandBrake']) {
+        testWidgets('$s, $que', (t) async {
+          final b = await _montar(t, [_inc(TipoIncidente.cpu, _a)]);
+          final dedo = await t.startGesture(t.getCenter(_boton(s)));
+          await t.pump(const Duration(milliseconds: 20));
+          b.recibir([nuevo]);
+          await t.pump();
+          await dedo.up();
+          await t.pumpAndSettle();
+          expect(b.canal.pedidos, isEmpty);
+          expect(find.byType(Dialog), findsNothing);
+          expect(b.control.ignorado(nuevo), isFalse);
+        });
+      }
+    }
+
+    testWidgets('«Modo eficiencia» que pasa a «Quitar» con el botón apretado no la quita', (t) async {
+      final b = await _montar(t, [_inc(TipoIncidente.cpu, _a)]);
+      final dedo = await t.startGesture(t.getCenter(_boton(Tx.modoEficiencia)));
+      await b.control.actuar(_a, TipoAccion.eficiencia, Origen.automatica);
+      await t.pump();
+      await dedo.up();
+      await t.pumpAndSettle();
+      expect(b.canal.pedidos, ['aplicar ${_a.clave} eficiencia']);
+      expect(b.control.enCurso, hasLength(1));
+    });
+
+    testWidgets('«Deshacer» de la línea es de la acción que mostraba', (t) async {
+      final b = await _montar(t, const []);
+      await b.control.elegir(_a, TipoAccion.eficiencia);
+      await t.pump();
+      final dedo = await t.startGesture(t.getCenter(_boton(Tx.deshacer)));
+      await b.control.deshacer(b.control.enCurso.single.id);
+      await b.control.elegir(_b, TipoAccion.eficiencia);
+      await t.pump();
+      await dedo.up();
+      await t.pumpAndSettle();
+      expect(b.control.enCurso.single.clave, _b.clave);
+    });
+  });
+
+  group('cuántos procesos abarca, al abrir la confirmación', () {
+    for (final s in [Tx.pausar, 'Cerrar HandBrake']) {
+      testWidgets(s, (t) async {
+        final b = await _montar(t, [_inc(TipoIncidente.cpu, _a)]);
+        b.estado.alternarPausa(); // la tarjeta no se redibuja, pero el número es el de ahora
+        b.apps = [_app(_a, procesos: 3)];
+        b.recibir();
+        await t.pump();
+        await _tocar(t, s);
+        expect(find.textContaining('Abarca 3 procesos'), findsOneWidget);
+      });
+    }
+
+    testWidgets('forzar: los que quedan, no los que había al pedir el cierre', (t) async {
+      final b = await _montar(t, [_inc(TipoIncidente.cpu, _a)]);
+      await _tocar(t, 'Cerrar HandBrake');
+      expect(find.textContaining('Abarca 12 procesos'), findsOneWidget);
+      await _tocar(t, 'Cerrar HandBrake', enDialogo: true);
+      await t.pump(U.esperaCierre);
+      await t.pumpAndSettle();
+      b.apps = [_app(_a, procesos: 3)];
+      b.recibir();
+      await t.pump();
+      await _tocar(t, Tx.forzarCierre);
+      expect(find.textContaining('Abarca 3 procesos'), findsOneWidget);
+      await _vencer(t);
+    });
+  });
+
+  group('teclado', () {
+    /// El texto del botón con el foco; null si no lo tiene ninguno.
+    String? enfocado() => FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<Boton>()?.texto;
+    Future<void> tecla(WidgetTester t, LogicalKeyboardKey k) async {
+      await t.sendKeyEvent(k);
+      await t.pumpAndSettle();
+    }
+
+    testWidgets('un segundo Enter actúa sobre el botón nuevo', (t) async {
+      final b = await _montar(t, [_inc(TipoIncidente.cpu, _a)]);
+      await tecla(t, LogicalKeyboardKey.tab);
+      await tecla(t, LogicalKeyboardKey.enter);
+      expect(enfocado(), Tx.quitarEficiencia);
+      await tecla(t, LogicalKeyboardKey.enter);
+      expect(b.control.enCurso, isEmpty);
+      expect(enfocado(), Tx.modoEficiencia);
+    });
+
+    testWidgets('pausar y reanudar, con la confirmación en el medio', (t) async {
+      final b = await _montar(t, [_inc(TipoIncidente.cpu, _a)]);
+      await tecla(t, LogicalKeyboardKey.tab);
+      await tecla(t, LogicalKeyboardKey.tab);
+      expect(enfocado(), Tx.pausar);
+      await tecla(t, LogicalKeyboardKey.enter);
+      expect(enfocado(), Tx.cancelar);
+      await tecla(t, LogicalKeyboardKey.tab);
+      await tecla(t, LogicalKeyboardKey.enter);
+      expect(b.control.enCurso.single.tipo, TipoAccion.pausa);
+      expect(enfocado(), Tx.reanudar);
+      await tecla(t, LogicalKeyboardKey.enter);
+      expect(b.control.enCurso, isEmpty);
+    });
+
+    testWidgets('mientras espera conserva el foco sin repetir el pedido', (t) async {
+      final b = await _montar(t, [_inc(TipoIncidente.cpu, _a)]);
+      final d = b.canal.demora = Completer<void>();
+      await tecla(t, LogicalKeyboardKey.tab);
+      await tecla(t, LogicalKeyboardKey.enter);
+      await tecla(t, LogicalKeyboardKey.enter);
+      expect(b.canal.pedidos, hasLength(1));
+      expect(enfocado(), Tx.modoEficiencia);
+      d.complete();
+      await t.pumpAndSettle();
+      expect(enfocado(), Tx.quitarEficiencia);
+    });
+
+    testWidgets('«Deshacer» de la línea: al irse, el foco pasa al botón de ese programa', (t) async {
+      final b = await _montar(t, [_inc(TipoIncidente.cpu, _a)]);
+      await b.control.elegir(_a, TipoAccion.eficiencia);
+      await t.pump();
+      await tecla(t, LogicalKeyboardKey.tab);
+      expect(enfocado(), Tx.deshacer);
+      await tecla(t, LogicalKeyboardKey.enter);
+      expect(b.control.enCurso, isEmpty);
+      expect(enfocado(), Tx.modoEficiencia);
+    });
+
+    testWidgets('el foco no pasa al botón de otro programa', (t) async {
+      final b = await _montar(t, [_inc(TipoIncidente.cpu, _a)]);
+      await tecla(t, LogicalKeyboardKey.tab);
+      expect(enfocado(), Tx.modoEficiencia);
+      b.recibir([_inc(TipoIncidente.cpu, _b)]);
+      await t.pumpAndSettle();
+      await tecla(t, LogicalKeyboardKey.enter);
+      expect(b.canal.pedidos, isEmpty);
+    });
+
+    testWidgets('ningún botón queda marcado sin tener el foco', (t) async {
+      final b = await _montar(t, [_inc(TipoIncidente.cpu, _a)]);
+      await tecla(t, LogicalKeyboardKey.tab);
+      final d = b.canal.demora = Completer<void>();
+      await tecla(t, LogicalKeyboardKey.enter);
+      FocusManager.instance.primaryFocus!.unfocus();
+      await t.pump();
+      d.complete();
+      await t.pumpAndSettle();
+      expect(enfocado(), isNull);
+      final marcas = t.widgetList<Container>(find.descendant(of: find.byType(Boton), matching: find.byType(Container))).where((c) => c.foregroundDecoration != null);
+      expect(marcas, isEmpty);
     });
   });
 
@@ -766,6 +973,19 @@ void main() {
       }
       for (final tam in const [Size(660, 380), Size(1100, 720)]) {
         await recorrer(t, tam, Paleta.oscura, escala: 1.5);
+        await t.pumpWidget(const SizedBox());
+      }
+      // Con nombres comunes, tres incidentes y un resultado largo a la vista, la letra no baja del mínimo.
+      for (final (tam, escala) in const [(Size(660, 380), 1.0), (Size(720, 436), 1.5)]) {
+        final b = await _montar(t, [_inc(TipoIncidente.cpu, _a), _inc(TipoIncidente.memoria, _b), _inc(TipoIncidente.temperatura, _c)],
+            tam: tam, compacto: true, escala: escala);
+        b.canal.alAplicar = Resultado.noSePudoAnotar;
+        await b.pedidos.aplicar(_a, TipoAccion.eficiencia);
+        await t.pump();
+        for (final e in t.renderObjectList<RenderEncoge>(find.byType(Encoge))) {
+          expect(e.escala, greaterThanOrEqualTo(RenderEncoge.minimo - 1e-9), reason: '$tam $escala');
+        }
+        await _vencer(t);
         await t.pumpWidget(const SizedBox());
       }
     });

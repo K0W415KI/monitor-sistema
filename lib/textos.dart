@@ -131,9 +131,11 @@ abstract final class Tx {
   static const deshacerTodo = 'Deshacer todo';
   static const automatico = 'automático';
 
-  static const eficienciaQueHace = 'Le pide a Windows que le dé menos prioridad de energía. El programa sigue funcionando.';
-  static const eficienciaNota = 'Modo eficiencia le pide a Windows que le dé menos prioridad de energía al programa, que sigue funcionando.';
+  static const eficienciaQueHace = 'Windows lo hace trabajar con menos energía. Sigue funcionando, pero puede ir más lento.';
+  static const eficienciaNota = 'En modo eficiencia, Windows lo hace trabajar con menos energía: sigue funcionando, pero puede ir más lento.';
   static const pausarQueHace = 'Detiene el programa. Su ventana no va a responder hasta reanudar.';
+  static const quitarQueHace = 'Deja el programa como estaba.';
+  static const forzarQueHace = 'Lo cierra de golpe. Antes pide otra confirmación.';
   static const ignorarQueHace = 'Durante una hora no avisa por este incidente. Se sigue viendo en esta ventana.';
   static const cerrarQueHace = 'Le pide al programa que se cierre. Antes pide confirmación.';
   static const queSeDeshace = 'Modo eficiencia y Pausar se pueden deshacer. Cerrar pide confirmación.';

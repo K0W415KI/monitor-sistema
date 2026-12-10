@@ -16,6 +16,19 @@ typedef Forzable = ({Objetivo objetivo, int? procesos});
 /// salió como se pidió.
 typedef AvisoAccion = ({String? clave, String texto, bool problema, Forzable? forzar});
 
+class _Resultado {
+  _Resultado(this.aviso, this.tope);
+  final AvisoAccion aviso;
+
+  /// Lo saca aunque nadie lo haya visto.
+  final Timer tope;
+
+  /// Corre desde que se lo vio.
+  Timer? vence;
+}
+
+/// Todo pedido que la ventana tenga que reflejar (botón sin repetir, resultado a la vista) pasa por acá y no directo por
+/// [ControlAcciones]: también los de los avisos y los del modo automático.
 class PedidosAcciones extends ChangeNotifier {
   PedidosAcciones(this.control, {this._procesosDe}) {
     control.addListener(_alCambiar);
@@ -24,18 +37,41 @@ class PedidosAcciones extends ChangeNotifier {
   final ControlAcciones control;
   final int? Function(String clave)? _procesosDe;
 
-  /// Cuánto se ve un resultado, y cuánto se ofrece forzar un cierre: más, porque el programa puede estar preguntando algo.
+  /// Desde que se lo ve, cuánto dura un resultado, y cuánto se ofrece forzar un cierre: más, porque el programa puede estar preguntando algo.
   static const duraAviso = Duration(seconds: 12), duraForzar = Duration(minutes: 1);
+
+  /// Lo más que espera a que se lo vea.
+  static const esperaMaxima = Duration(minutes: 10);
 
   final _enVuelo = <String>{}, _cerrando = <String>{};
   bool _todo = false, _cerrado = false;
-  AvisoAccion? _aviso;
-  Timer? _vence;
+
+  /// El último resultado de cada programa, del más viejo al más nuevo; con null, el de «Deshacer todo».
+  final _resultados = <String?, _Resultado>{};
 
   /// Hay una confirmación abierta: otro clic no abre otra.
   bool confirmando = false;
 
-  AvisoAccion? get aviso => _aviso;
+  /// El resultado de ese programa.
+  AvisoAccion? avisoDe(String clave) => _resultados[clave]?.aviso;
+
+  /// El que corresponde mostrar fuera de la tarjeta de [enTarjeta]: el más nuevo. Una oferta de forzar dura más: cede el
+  /// lugar mientras haya otro.
+  AvisoAccion? avisoFuera(String? enTarjeta) {
+    final otros = [
+      for (final r in _resultados.values)
+        if (r.aviso.clave == null || r.aviso.clave != enTarjeta) r.aviso
+    ];
+    return otros.where((a) => a.forzar == null).lastOrNull ?? otros.lastOrNull;
+  }
+
+  /// Se está viendo: recién ahora empieza a correr su tiempo.
+  void visto(AvisoAccion a) {
+    final r = _resultados[a.clave];
+    if (r == null || r.aviso != a) return;
+    r.vence ??= Timer(a.forzar == null ? duraAviso : duraForzar, () => _vencio(r));
+  }
+
   bool get deshaciendoTodo => _todo;
 
   /// Hay un pedido sin contestar sobre ese programa.
@@ -86,7 +122,9 @@ class PedidosAcciones extends ChangeNotifier {
   Future<void> deshacerTodo() async {
     if (_todo) return;
     _todo = true;
-    _quitarAviso();
+    for (final clave in [null, for (final e in control.enCurso) e.clave]) {
+      if (_resultados[clave]?.aviso.forzar == null) _quitarAviso(clave);
+    }
     _avisar();
     final faltan = await control.deshacerTodo();
     _todo = false;
@@ -137,15 +175,16 @@ class PedidosAcciones extends ChangeNotifier {
       };
 
   void ignorar(Incidente i) {
-    _quitarAviso();
+    final clave = i.objetivo?.clave;
+    if (clave != null && avisoDe(clave)?.forzar == null) _quitarAviso(clave);
     control.ignorar(i); // avisa
   }
 
-  /// Un pedido por programa a la vez; el resultado anterior deja de verse.
+  /// Un pedido por programa a la vez; su resultado anterior deja de verse.
   Future<void> _pedir(String clave, Future<void> Function() pedido) async {
     if (ocupado(clave)) return;
     _enVuelo.add(clave);
-    _quitarAviso();
+    _quitarAviso(clave);
     _avisar();
     try {
       await pedido();
@@ -157,23 +196,34 @@ class PedidosAcciones extends ChangeNotifier {
 
   void _mostrar(String? clave, String texto, {bool problema = true, Forzable? forzar}) {
     if (_cerrado) return;
-    _aviso = (clave: clave, texto: texto, problema: problema, forzar: forzar);
-    _vence?.cancel();
-    _vence = Timer(forzar == null ? duraAviso : duraForzar, () {
-      _aviso = null;
-      _avisar();
-    });
+    _quitarAviso(clave);
+    late final _Resultado r;
+    r = _Resultado((clave: clave, texto: texto, problema: problema, forzar: forzar), Timer(esperaMaxima, () => _vencio(r)));
+    _resultados[clave] = r;
+    if (forzar != null) control.mirar(forzar.objetivo.clave); // para dejar de ofrecerlo si se cierra
   }
 
-  void _quitarAviso() {
-    _vence?.cancel();
-    _aviso = null;
+  void _vencio(_Resultado r) {
+    if (!identical(_resultados[r.aviso.clave], r)) return;
+    _quitarAviso(r.aviso.clave);
+    _avisar();
+  }
+
+  void _quitarAviso(String? clave) {
+    final r = _resultados.remove(clave);
+    if (r == null) return;
+    r.tope.cancel();
+    r.vence?.cancel();
+    final forzar = r.aviso.forzar;
+    if (forzar != null) control.dejarDeMirar(forzar.objetivo.clave);
   }
 
   void _alCambiar() {
     // Se cerró solo después de ofrecer forzarlo: ya no hay qué forzar.
-    final forzar = _aviso?.forzar;
-    if (forzar != null && control.tocable(forzar.objetivo.clave) == Tocable.terminado) _quitarAviso();
+    for (final MapEntry(key: clave, value: r) in [..._resultados.entries]) {
+      final forzar = r.aviso.forzar;
+      if (forzar != null && control.tocable(forzar.objetivo.clave) == Tocable.terminado) _quitarAviso(clave);
+    }
     _avisar();
   }
 
@@ -184,7 +234,7 @@ class PedidosAcciones extends ChangeNotifier {
   @override
   void dispose() {
     _cerrado = true;
-    _vence?.cancel();
+    [..._resultados.keys].forEach(_quitarAviso);
     control.removeListener(_alCambiar);
     super.dispose();
   }
