@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:developer' as dev;
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:ui' as ui;
@@ -24,6 +23,10 @@ import 'modelo.dart';
 import 'nativo.dart' show registro;
 import 'paleta.dart';
 import 'preferencias.dart';
+import 'registro_local.dart';
+import 'reporte.dart';
+import 'reporte_control.dart';
+import 'sensores/pawnio.dart' show versionPawnio;
 import 'sensores/pawnio_control.dart';
 import 'simulacion.dart';
 import 'textos.dart';
@@ -34,10 +37,12 @@ import 'ui/marco.dart';
 import 'ui/rendimiento.dart';
 import 'ui/resumen.dart';
 import 'ventana_nativa.dart';
+import 'version.dart';
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   final carpeta = carpetaDatos(Platform.environment);
+  _registrarErrores(carpeta);
   final (datos, control, avisosLector) = await iniciarLector(datos: carpeta);
   final (actualizaciones, controlAct) = await iniciarActualizador();
   const bios = r'HARDWARE\DESCRIPTION\System\BIOS';
@@ -68,14 +73,34 @@ Future<void> main(List<String> args) async {
           estado.olvidarHistorial();
           if (proveedor is MotorInteligente) unawaited(proveedor.reiniciar());
         }),
-    guardarAlSalir: (espera) => guardarPendiente(espera,
-        volcar: (e) => volcarHistorial(control, avisosLector, espera: e),
-        guardarMotor: proveedor is MotorInteligente ? proveedor.guardar : null),
+    guardarAlSalir: (espera) {
+      cerrarSesion(carpeta, versionApp); // antes de guardar: si el runner no espera más, igual fue un cierre pedido
+      return guardarPendiente(espera,
+          volcar: (e) => volcarHistorial(control, avisosLector, espera: e), guardarMotor: proveedor is MotorInteligente ? proveedor.guardar : null);
+    },
     equipo: [fabricante, cpu].where((s) => s.isNotEmpty).join(' · '),
     estado: estado,
     ventana: VentanaNativa(),
     minimizada: args.contains('--minimizada'),
   ));
+}
+
+/// Desde acá, lo que se anota y todo error que nadie atrapó queda en el registro local.
+void _registrarErrores(Directory carpeta) {
+  iniciarRegistro(carpeta, archivoRegistroApp);
+  for (final a in abrirSesion(carpeta, versionApp)) {
+    anotar(a, name: 'sesion');
+  }
+  anotar('Inicio: versión $versionApp, ${Platform.operatingSystemVersion}', name: 'sesion');
+  final previo = FlutterError.onError;
+  FlutterError.onError = (d) {
+    previo?.call(d);
+    anotar('error de la interfaz (${d.library ?? 'app'}): ${describir(d.exception).split('\n').first}', name: 'interfaz', stackTrace: d.stack);
+  };
+  ui.PlatformDispatcher.instance.onError = (e, pila) {
+    anotar('error sin atrapar: ${describir(e).split('\n').first}', name: 'app', stackTrace: pila);
+    return true;
+  };
 }
 
 /// Antes de salir: el lector vuelca el historial y el motor guarda sus líneas base, a la vez y como mucho [espera]
@@ -86,7 +111,7 @@ Future<void> guardarPendiente(Duration espera,
     try {
       await f().timeout(espera);
     } catch (e) {
-      dev.log('al salir no se pudo $que: $e', name: 'salida');
+      anotar('al salir no se pudo $que: ${describir(e)}', name: 'salida');
     }
   }
 
@@ -204,6 +229,41 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
 
   /// Estado de PawnIO para Ajustes: la lectura llega con cada muestra y el resultado del helper como evento.
   late final _pawnio = ControlPawnio(enviar: widget.control.send);
+  /// Última muestra tal como llegó y cuándo se abrió la app, para el reporte.
+  Map<String, Object?>? _ultimaMuestra;
+  final _inicio = DateTime.now();
+  late final ControlReporte? _reporte =
+      widget.privacidad == null ? null : ControlReporte(datos: widget.privacidad!.datos, texto: _textoReporte);
+
+  String _textoReporte({required bool nombres}) {
+    final d = _pawnio.disponible;
+    return textoReporte(
+      DatosReporte(
+        version: versionApp,
+        windows: Platform.operatingSystemVersion,
+        equipo: widget.equipo,
+        ahora: DateTime.now(),
+        inicio: _inicio,
+        rssMB: ProcessInfo.currentRss >> 20,
+        escala: View.maybeOf(context)?.devicePixelRatio,
+        aprendiendo: _estado.aprendiendo,
+        muestra: _ultimaMuestra,
+        pawnio: d == null
+            ? null
+            : (
+                instalado: d.instalado,
+                version: versionPawnio(),
+                instalador: d.instalador,
+                modulos: d.modulos,
+                habilitado: d.habilitado,
+                codigo: _pawnio.ultimoCodigo
+              ),
+        incidentes: _estado.bitacora.entradas,
+      ),
+      nombres: nombres,
+    );
+  }
+
   late final _bandeja = SincroBandeja(_ventana);
   late final Avisos _avisos;
   Timer? _salirDiag;
@@ -221,7 +281,7 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
     try {
       await f(espera);
     } catch (e) {
-      dev.log('al salir no se pudo guardar: $e', name: 'salida');
+      anotar('al salir no se pudo guardar: ${describir(e)}', name: 'salida');
     }
   }
 
@@ -290,6 +350,7 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
         if (widget.privacidad?.recibirEvento(mapa) != true) _pawnio.recibirEvento(mapa);
         return;
       }
+      _ultimaMuestra = mapa;
       _pawnio.recibirMuestra(mapa);
       final m = Muestra.desde(mapa);
       _estado.recibir(m);
@@ -314,6 +375,9 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
     final aplicarSolo = Platform.environment['MONITOR_ACTUALIZAR_APLICAR'] == '1'; // diagnóstico
     _suscripciones.add(widget.actualizaciones.listen((e) {
       _act.value = e;
+      if (const {'error', 'lista', 'salir'}.contains(e.fase)) {
+        anotar('Actualización: ${[e.fase, e.version, e.detalle].whereType<String>().join(', ')}', name: 'actualizaciones');
+      }
       // Se sale por el runner (saca el ícono y guarda la posición); si en 3 s sigue viva, se fuerza.
       if (e.fase == 'salir') {
         Future.delayed(const Duration(milliseconds: 300), () async {
@@ -379,6 +443,7 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
     _desliz.dispose();
     _pawnio.dispose();
     widget.privacidad?.dispose();
+    _reporte?.dispose();
     _tema.dispose();
     _act.dispose();
     super.dispose();
@@ -395,7 +460,7 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
         Seccion.rendimiento: (_) => Rendimiento(estado: _estado, anim: _anim),
         Seccion.disco: (_) => DiscoPantalla(estado: _estado, onAbrirUri: (u) => widget.control.send(u)),
         Seccion.historial: (_) => HistorialPantalla(estado: _estado),
-        Seccion.ajustes: (_) => AjustesPantalla(tema: _tema, controlAct: widget.controlAct, act: _act, pawnio: _pawnio, privacidad: widget.privacidad),
+        Seccion.ajustes: (_) => AjustesPantalla(tema: _tema, controlAct: widget.controlAct, act: _act, pawnio: _pawnio, privacidad: widget.privacidad, reporte: _reporte),
       };
 
   @override

@@ -534,6 +534,64 @@ void main() {
     });
   });
 
+  group('instalador de PawnIO', () {
+    late Directory d;
+    late String exe;
+    late String hash;
+    setUp(() {
+      d = Directory.systemTemp.createTempSync('setup');
+      exe = '${d.path}\\PawnIO_setup.exe';
+      final b = Uint8List.fromList([1, 2, 3]);
+      File(exe).writeAsBytesSync(b);
+      hash = hex(sha256(b));
+    });
+    tearDown(() => d.deleteSync(recursive: true));
+
+    test('sólo corre el oficial, en silencio', () {
+      final pedidos = <String>[];
+      expect(instalarDriverPawnio(exe, (e, p) { pedidos.add(p); return 0; }, esperado: hash), 0);
+      expect(pedidos, ['-install -silent']);
+      expect(instalarDriverPawnio(exe, (e, p) { pedidos.add(p); return 0; }), codigoInstaladorAlterado);
+      expect(instalarDriverPawnio('$exe.no', (e, p) { pedidos.add(p); return 0; }), codigoSinInstalador);
+      expect(pedidos, hasLength(1));
+    });
+
+    test('los errores de Windows no se confunden con los del helper', () {
+      int con(int c) => instalarDriverPawnio(exe, (_, _) => c, esperado: hash);
+      expect(con(14), 10014);
+      expect(con(5), 10005);
+      expect(con(codigoReiniciar), codigoReiniciar);
+      expect(con(codigoCancelado), codigoCancelado);
+      expect(con(codigoFalloLanzar), codigoFalloLanzar);
+      expect(falloInstalador(con(14)), isTrue);
+      expect(falloInstalador(codigoReiniciar), isFalse);
+    });
+
+    test('instalar PawnIO no activa la lectura por su cuenta', () async {
+      final a = AlmacenMemoria(), enviados = <Map<String, Object?>>[];
+      final s = ServicioPawnio(enviar: enviados.add, ejecutar: (_) async => 0, disponibilidad: () => {'evento': 'pawnioDisponible'}, almacen: a);
+      expect(s.atender('pawnio:driver'), isTrue);
+      await Future<void>.delayed(Duration.zero);
+      expect(enviados.first, {'evento': 'pawnio', 'accion': 'driver', 'codigo': 0});
+      expect(leerPawnioHabilitado(a), isFalse);
+      expect(() => parametrosHelper(AccionPawnio.driver, 'x'), throwsArgumentError);
+    });
+
+    test('si después PawnIO aparece instalado, el intento fallido se olvida', () {
+      final c = ControlPawnio(enviar: (_) {})..recibirEvento({'evento': 'pawnio', 'accion': 'driver', 'codigo': 10005});
+      addTearDown(c.dispose);
+      expect(c.ultimoCodigo, 10005);
+      c.recibirEvento({'evento': 'pawnioDisponible', 'instalado': true});
+      expect(c.ultimoCodigo, isNull);
+    });
+
+    test('la app, publicar.ps1 y el LEEME fijan el mismo SHA-256', () {
+      for (final f in ['tool/publicar.ps1', 'windows/pawnio-instalador/LEEME.txt']) {
+        expect(File(f).readAsStringSync().toLowerCase(), contains(sha256InstaladorPawnio), reason: f);
+      }
+    });
+  });
+
   group('argumentos del helper', () {
     test('sinPrefijoLargo', () {
       expect(sinPrefijoLargo('\\\\?\\C:\\app\\h.exe'), 'C:\\app\\h.exe');

@@ -52,10 +52,12 @@ cola del procesador, fallos de página y memoria comprimida (contadores de rendi
 ### Temperatura del procesador con PawnIO (opcional)
 
 Windows no da la temperatura del procesador a un programa común. Para leerla, la app usa
-[PawnIO](https://pawnio.eu), un controlador gratuito de código abierto que el usuario instala por su cuenta: la app no
-lo incluye ni lo instala.
+[PawnIO](https://pawnio.eu), un controlador gratuito de código abierto. El paquete trae su instalador oficial, pero la
+app nunca lo instala sola: en *Ajustes → Sensores*, **Instalar PawnIO** explica qué es, pide confirmación y recién
+entonces Windows pide permiso de administrador. Al desinstalar la app, PawnIO queda, porque otros programas pueden
+usarlo; se quita desde las aplicaciones instaladas de Windows.
 
-Con PawnIO instalado, en *Ajustes → Sensores* se activa la lectura. Eso pide permiso de administrador **una sola vez**:
+Con PawnIO instalado, en el mismo lugar se activa la lectura. Eso pide permiso de administrador **una sola vez**:
 copia el lector de la app (`monitor_sensores.exe`) a `%ProgramFiles%\MonitorDelSistema\Sensores` y crea una tarea
 programada que lo arranca, elevado, al iniciar sesión, sin volver a pedir permiso. La app sigue sin administrador y
 lee los grados por una memoria compartida. Desde el mismo lugar se quita (otra vez con permiso de administrador). Funciona con Intel y con AMD Ryzen
@@ -72,6 +74,11 @@ administrador por su cuenta.
   ventana ni el usuario.
 - En *Ajustes → Privacidad*: **Abrir carpeta**, **Exportar historial** (un CSV en Descargas) y **Borrar historial**
   (pide confirmación; la app vuelve a aprender lo normal).
+- **Crear reporte** guarda un `.zip` en Descargas para entender una falla: el registro de errores de la app, las versiones,
+  los modelos del equipo, qué sensores respondieron y los incidentes de la sesión. No lleva el usuario, el nombre del
+  equipo ni rutas personales; los nombres de programas van sólo si se marca la casilla. La app no lo envía a ningún lado.
+- El registro de errores (`registro-app.log` y `registro-lector.log`, 256 KB cada uno más una copia anterior) está en la
+  misma carpeta, no lleva nombres de programas y también lo borra **Borrar historial**.
 - Al desinstalar la app se borra el historial.
 
 ### Límites conocidos
@@ -123,6 +130,7 @@ lector de sensores están en C++.
 | `lib/historial/` | Formato propio del historial (columnar, zlib y CRC), resúmenes por minuto y por hora, exportar y borrar. |
 | `lib/inteligencia/` | Señales derivadas, líneas base, detección, culpables, proyecciones, autoevaluación nocturna y el *replay* para calibrar. Todos los umbrales están en `umbrales.dart`. |
 | `lib/reglas.dart` | Las reglas fijas que funcionan como piso de los avisos. |
+| `lib/registro_local.dart`, `lib/reporte.dart` | Registro local de errores y el `.zip` de **Crear reporte**. |
 | `lib/ui/` | Las pantallas: Resumen, Rendimiento, Disco, Historial, Ajustes y la barra inferior. |
 | `lib/textos.dart`, `lib/paleta.dart`, `lib/formato.dart` | Todos los textos, los colores de los dos temas y el formato de números y unidades. |
 | `lib/actualizador.dart` | Actualizaciones con la librería en C de Velopack (`velopack_libc`), en otro *isolate*. |
@@ -145,7 +153,12 @@ grabado (o días sintéticos) con el mismo código de detección.
 El paquete incluye, sin modificar, dos módulos de [PawnIO.Modules](https://github.com/namazso/PawnIO.Modules)
 0.2.12 (`IntelMSR.bin` y `AMDFamily17.bin`), con licencia **GNU LGPL 2.1**. Están en `pawnio-modulos\` junto con el
 texto de la licencia (`COPYING`) y un `LEEME.txt` con el origen y su SHA-256; el lector sólo carga los que coinciden con
-ese SHA-256. El controlador PawnIO no se incluye.
+ese SHA-256.
+
+También incluye, sin modificar, el instalador oficial de [PawnIO](https://pawnio.eu) 2.2.0, de namazso, en
+`pawnio-instalador\`. Es gratuito, se ofrece sin garantía y su autor
+[permite redistribuirlo](https://github.com/namazso/PawnIO.Setup/issues/13) si no se modifica. La app comprueba su
+SHA-256 antes de abrirlo. Monitor del sistema no está afiliado a PawnIO.
 
 ## Compilar y publicar
 

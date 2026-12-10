@@ -1,13 +1,13 @@
 // Privacidad del historial (investigación 10 §7): el control de Ajustes para exportar a CSV y borrar todo. Lo que toca
 // archivos está en privacidad_datos.dart (sin Flutter) y se reexporta acá.
 import 'dart:async';
-import 'dart:developer' as dev;
 import 'dart:io';
 import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
 
 import '../nativo.dart' as nativo;
+import '../registro_local.dart';
 import '../textos.dart';
 import 'privacidad_datos.dart';
 
@@ -80,7 +80,7 @@ class ControlPrivacidad extends ChangeNotifier {
   }
 
   void abrirCarpeta() {
-    _abrirCarpeta(datos.path).catchError((Object e) => dev.log('no se pudo abrir la carpeta: $e', name: 'privacidad'));
+    _abrirCarpeta(datos.path).catchError((Object e) => anotar('no se pudo abrir la carpeta: ${describir(e)}', name: 'privacidad'));
   }
 
   Future<void> exportar() async {
@@ -93,9 +93,9 @@ class ControlPrivacidad extends ChangeNotifier {
     try {
       final f = await _exportar(datos, await _destino());
       _resultado(Tx.exportadoEn(f.path), fallo: false);
-      unawaited(_mostrarArchivo(f.path).catchError((Object e) => dev.log('no se pudo abrir el Explorador: $e', name: 'privacidad')));
+      unawaited(_mostrarArchivo(f.path).catchError((Object e) => anotar('no se pudo abrir el Explorador: ${describir(e)}', name: 'privacidad')));
     } catch (e) {
-      dev.log('falló la exportación: $e', name: 'privacidad');
+      anotar('falló la exportación: ${describir(e)}', name: 'privacidad');
       _resultado(Tx.exportarFallo, fallo: true);
     }
     _exportando = false;

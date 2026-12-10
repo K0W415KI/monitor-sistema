@@ -1,8 +1,8 @@
 import 'dart:convert';
-import 'dart:developer' as dev;
 import 'dart:io';
 import 'dart:typed_data';
 
+import '../registro_local.dart';
 import 'codec.dart';
 
 abstract final class TipoRegistro {
@@ -103,7 +103,7 @@ int _recortar(File f, Uint8List d, int validos) {
           Uint8List.sublistView(d, validos),
           mode: FileMode.append);
     } on FileSystemException catch (e) {
-      dev.log('no se pudo copiar la cola rota, no se trunca: $e',
+      anotar('no se pudo copiar la cola rota, no se trunca: ${describir(e)}',
           name: 'historial');
       return 0;
     }
@@ -115,7 +115,7 @@ int _recortar(File f, Uint8List d, int validos) {
         r.closeSync();
       }
     } on FileSystemException catch (e) {
-      dev.log('no se pudo truncar la cola rota: $e', name: 'historial');
+      anotar('no se pudo truncar la cola rota: ${describir(e)}', name: 'historial');
       return 0;
     }
   }
@@ -181,7 +181,7 @@ class EscritorSegmento {
       File('${archivo.path}.corrupto').writeAsBytesSync(d, mode: FileMode.append);
       return true;
     } on FileSystemException catch (e) {
-      dev.log('no se pudo copiar el archivo dañado, no se reinicia: $e',
+      anotar('no se pudo copiar el archivo dañado, no se reinicia: ${describir(e)}',
           name: 'historial');
       return false;
     }
@@ -200,14 +200,14 @@ class EscritorSegmento {
     try {
       archivo.renameSync(destino.path);
     } on FileSystemException catch (e) {
-      dev.log('no se pudo apartar ${archivo.path}: $e', name: 'historial');
+      anotar('no se pudo apartar ${archivo.path}: ${describir(e)}', name: 'historial');
       archivo = _libre('${archivo.path}.nuevo');
     }
   }
 
   void agregar(int tipo, List<int> payload) {
     if (payload.length > maxRegistro) {
-      dev.log('registro de ${payload.length} bytes descartado (tope $maxRegistro)',
+      anotar('registro de ${payload.length} bytes descartado (tope $maxRegistro)',
           name: 'historial');
       return;
     }
@@ -221,7 +221,7 @@ class EscritorSegmento {
       if (i < 0 || i == _pendiente.length - 1) break;
       _tiposPendientes.removeAt(i);
       _bytesPendientes -= _pendiente.removeAt(i).length;
-      dev.log('pendiente sobre $maxPendiente bytes: registro viejo descartado',
+      anotar('pendiente sobre $maxPendiente bytes: registro viejo descartado',
           name: 'historial');
     }
   }
@@ -255,7 +255,7 @@ class EscritorSegmento {
       _bytesPendientes = 0;
       return true;
     } on FileSystemException catch (e) {
-      dev.log('fallo al volcar el historial: $e', name: 'historial');
+      anotar('fallo al volcar el historial: ${describir(e)}', name: 'historial');
       _deshacer();
       return false;
     }

@@ -9,7 +9,9 @@
      La librería no se versiona en el repo: se baja la primera vez a .cache\ y se verifica por su SHA-256 fijo (no viene
      firmada). HWiNFO ya no se empaqueta: la app sólo lee sus grados si el usuario lo tiene abierto.
      Los módulos de PawnIO (windows\pawnio-modulos, LGPL 2.1, con COPYING y LEEME.txt) los copia CMake a
-     pawnio-modulos\ después de verificar su SHA-256; acá se vuelve a comprobar que estén. El driver PawnIO no se empaqueta.
+     pawnio-modulos\ después de verificar su SHA-256; acá se vuelve a comprobar que estén.
+     El instalador oficial de PawnIO va sin modificar en pawnio-instalador\ (el autor lo permite así). No se versiona: se
+     baja la primera vez a .cache\ y se verifican su SHA-256 y su firma. La app sólo lo abre si el usuario lo pide.
   3. vpk download github (para el delta, si hay una versión anterior) y vpk pack (canal win, sin portable).
   4. Con -Upload: vpk upload github con el tag v<versión>. Falla si esa versión ya existe.
   El token sale de la cuenta personal de gh (K0W415KI) y nunca se imprime.
@@ -29,6 +31,10 @@ $exe = 'MonitorDelSistema.exe'
 $versionVpk = '1.2.161'
 $libcZip = "https://github.com/velopack/velopack/releases/download/$versionVpk/velopack_libc_$versionVpk.zip"
 $libcSha256 = '31DE8F2CF05A47BD5328A9F98B0C41AEC1582156F6075F1058B26941F7F17C20'
+
+$versionPawnio = '2.2.0'
+# El mismo que fija lib/sensores/pawnio.dart (sha256InstaladorPawnio); test/sensores/pawnio_test.dart los compara.
+$pawnioSha256 = '1F519A22E47187F70A1379A48CA604981C4FCF694F4E65B734AAA74A9FBA3032'
 
 $version = ((Get-Content (Join-Path $raiz 'pubspec.yaml')) -match '^version:\s*' | Select-Object -First 1) -replace '^version:\s*([\d.]+).*$', '$1'
 if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "No se pudo leer la versión de pubspec.yaml (vino '$version')." }
@@ -55,6 +61,11 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'flutter analyze encontró problemas.' }
         & $flutter build windows --release --obfuscate --split-debug-info=build\simbolos --build-name $base --dart-define=VERSION=$version
         if ($LASTEXITCODE -ne 0) { throw 'flutter build falló.' }
+        # Sin los símbolos de esa misma compilación, los errores del registro no se pueden leer.
+        $simbolos = Join-Path $raiz ".cache\simbolos\$version"
+        if (Test-Path $simbolos) { [IO.Directory]::Delete($simbolos, $true) }
+        New-Item -ItemType Directory -Force (Split-Path $simbolos) | Out-Null
+        Copy-Item 'build\simbolos' $simbolos -Recurse
     }
 
     # 2. Carpeta del paquete
@@ -90,6 +101,19 @@ try {
         Expand-Archive $zip $cacheLibc -Force
     }
     Copy-Item $dllLibc $paquete
+
+    $setupPawnio = Join-Path $raiz '.cache\pawnio\PawnIO_setup.exe'
+    if (-not (Test-Path $setupPawnio)) {
+        New-Item -ItemType Directory -Force (Split-Path $setupPawnio) | Out-Null
+        Invoke-WebRequest "https://github.com/namazso/PawnIO.Setup/releases/download/$versionPawnio/PawnIO_setup.exe" -OutFile $setupPawnio
+    }
+    if ((Get-FileHash $setupPawnio -Algorithm SHA256).Hash -ne $pawnioSha256) { [IO.File]::Delete($setupPawnio); throw 'PawnIO_setup.exe no coincide con el SHA-256 esperado.' }
+    $firma = Get-AuthenticodeSignature $setupPawnio
+    if ($firma.Status -ne 'Valid' -or $firma.SignerCertificate.Subject -notmatch 'CN=namazso') { throw "La firma de PawnIO_setup.exe no es válida ($($firma.Status))." }
+    $destinoPawnio = Join-Path $paquete 'pawnio-instalador'
+    New-Item -ItemType Directory -Force $destinoPawnio | Out-Null
+    Copy-Item $setupPawnio $destinoPawnio
+    Copy-Item 'windows\pawnio-instalador\LEEME.txt' $destinoPawnio
 
     # 3. Velopack
     $salida = Join-Path $raiz 'releases'

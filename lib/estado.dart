@@ -1,11 +1,12 @@
 import 'dart:async';
-import 'dart:developer' as dev;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'bitacora.dart';
 import 'historial/almacen.dart';
 import 'incidentes.dart';
 import 'modelo.dart';
+import 'registro_local.dart';
 
 /// Estado único que leen todas las pantallas.
 class EstadoApp extends ChangeNotifier {
@@ -20,6 +21,9 @@ class EstadoApp extends ChangeNotifier {
   final _nuevos = StreamController<Incidente>.broadcast();
 
   final historial = Historial();
+
+  /// Últimos incidentes de esta sesión, para «Crear reporte».
+  final bitacora = BitacoraIncidentes();
   Muestra? _muestra;
   List<Incidente> _incidentes = const [];
   /// Incidentes abiertos (id → nivel) y los que ya escalaron a crítico (una escalada por incidente).
@@ -122,13 +126,14 @@ class EstadoApp extends ChangeNotifier {
     try {
       crudos = proveedor.actualizar(m);
     } catch (e, st) {
-      dev.log('El proveedor de incidentes falló: $e', name: 'estado', error: e, stackTrace: st);
+      anotar('El proveedor de incidentes falló: ${describir(e)}', name: 'estado', error: e, stackTrace: st);
       crudos = switch (proveedor) {
         final ConPisoDeRespaldo p => p.ultimoPiso,
         _ => const [],
       };
     }
     final lista = List<Incidente>.unmodifiable(crudos);
+    bitacora.actualizar(lista, _ultimaLectura!);
     final antes = _abiertos;
     _abiertos = {for (final i in lista) i.id: i.nivel};
     // Un id queda escalado hasta que su incidente se cierra.
@@ -155,6 +160,7 @@ class EstadoApp extends ChangeNotifier {
   /// «Borrar historial»: los gráficos de la última hora en memoria también se vacían.
   void olvidarHistorial() {
     historial.vaciar();
+    bitacora.vaciar();
     notifyListeners();
   }
 

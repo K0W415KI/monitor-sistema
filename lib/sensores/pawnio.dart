@@ -10,6 +10,7 @@ import 'package:ffi/ffi.dart';
 
 import '../nativo.dart';
 import '../preferencias.dart';
+import '../registro_local.dart';
 
 /// Sitio de PawnIO (Ajustes lo abre cuando falta).
 const urlPawnio = 'https://pawnio.eu';
@@ -25,6 +26,11 @@ const sha256ModulosPawnio = {
 };
 
 const carpetaModulosPawnio = 'pawnio-modulos';
+
+/// El instalador oficial de PawnIO 2.2.0, sin modificar (el autor permite redistribuirlo así). Lo agrega
+/// tool/publicar.ps1; en una compilación sin él, Ajustes ofrece ir a pawnio.eu.
+const instaladorPawnio = r'pawnio-instalador\PawnIO_setup.exe';
+const sha256InstaladorPawnio = '1f519a22e47187f70a1379a48ca604981c4fcf694f4e65b734aaa74a9fba3032';
 const exeHelperSensores = 'monitor_sensores.exe';
 
 // Códigos propios de la app (los del helper son 0 y 2–17).
@@ -42,6 +48,19 @@ const codigoFalloLanzar = -4;
 
 /// El helper publica un error de lectura (estado 4).
 const codigoErrorLectura = -5;
+
+/// No está el instalador de PawnIO en el paquete, o no es el oficial: no se ejecuta.
+const codigoSinInstalador = -6, codigoInstaladorAlterado = -7;
+
+/// PawnIO quedó instalado, pero Windows pide reiniciar (ERROR_SUCCESS_REBOOT_REQUIRED).
+const codigoReiniciar = 3010;
+
+/// Los errores de Windows que devuelve el instalador de PawnIO van sumados a esto, para no confundirlos con los códigos
+/// del helper.
+const baseCodigoInstalador = 10000;
+
+/// El código es de una instalación de PawnIO que no se hizo.
+bool falloInstalador(int? c) => c != null && (c == codigoSinInstalador || c == codigoInstaladorAlterado || c > baseCodigoInstalador);
 
 // ---------- Memoria compartida (contrato de la tarea 7) ----------
 const _magia = 0x5353444D, versionCompartida = 1, _sinDato = -32768, tamCompartida = 160;
@@ -355,6 +374,9 @@ bool pawnioInstalado() {
   return registro(clave, 'DisplayName') != null || registro(clave, 'DisplayVersion') != null;
 }
 
+/// Versión instalada de PawnIO según su clave Uninstall, o null.
+String? versionPawnio() => registro(r'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO', 'DisplayVersion');
+
 String get _dirApp => File(Platform.resolvedExecutable).parent.path;
 
 /// Está el módulo que necesita este procesador en `<app>\pawnio-modulos\` y coincide su SHA-256.
@@ -407,7 +429,8 @@ String sinPrefijoLargo(String r) {
 /// Argumentos del helper. En `--instalar "<dir>"` una barra final antes de la comilla la escaparía: se quita (y las
 /// comillas, que no existen en rutas de Windows).
 String parametrosHelper(AccionPawnio accion, String dir) {
-  if (accion != AccionPawnio.instalar) return '--quitar';
+  if (accion == AccionPawnio.driver) throw ArgumentError.value(accion, 'accion', 'no es del helper');
+  if (accion == AccionPawnio.quitar) return '--quitar';
   var d = sinPrefijoLargo(dir).replaceAll('"', '');
   while (d.endsWith(r'\')) {
     d = d.substring(0, d.length - 1);
@@ -419,6 +442,10 @@ String parametrosHelper(AccionPawnio accion, String dir) {
 /// un isolate aparte (la espera bloquea), y devuelve su código.
 Future<int> ejecutarAccionPawnio(AccionPawnio accion) {
   final dir = _dirApp;
+  if (accion == AccionPawnio.driver) {
+    final setup = '$dir\\$instaladorPawnio', ventana = ventanaPropiaAdelante();
+    return Isolate.run(() => instalarDriverPawnio(setup, (e, p) => abrirElevado(e, p, ventana: ventana)));
+  }
   final exe = '$dir\\$exeHelperSensores';
   final parametros = parametrosHelper(accion, dir);
   final esperado = sha256EsperadoHelper();
@@ -426,16 +453,31 @@ Future<int> ejecutarAccionPawnio(AccionPawnio accion) {
   return Isolate.run(() => lanzarHelperVerificado(exe, parametros, esperado: esperado, lanzar: (e, p) => abrirElevado(e, p, ventana: ventana)));
 }
 
+/// Corre el instalador oficial de PawnIO en silencio (lo que es y sus condiciones ya se mostraron en la confirmación),
+/// con el mismo control que el helper: sólo si su SHA-256 es el esperado.
+int instalarDriverPawnio(String setup, int Function(String exe, String parametros) lanzar, {String esperado = sha256InstaladorPawnio}) {
+  var corrio = false;
+  final c = lanzarHelperVerificado(setup, '-install -silent', esperado: esperado, lanzar: (e, p) {
+    corrio = true;
+    return lanzar(e, p);
+  });
+  if (!corrio) return c == codigoHelperAlterado ? codigoInstaladorAlterado : codigoSinInstalador;
+  // 0, reiniciar y lo propio de abrirElevado (cancelado, no se pudo lanzar) pasan tal cual.
+  return c == 0 || c == codigoReiniciar || c == codigoCancelado || c == codigoFalloLanzar ? c : baseCodigoInstalador + (c & 0xFFFF);
+}
+
 /// Lo que Ajustes necesita saber para elegir el estado y que la interfaz no puede mirar (registro, archivos, SHA-256).
 /// Se calcula en el isolate del lector.
 Map<String, Object?> disponibilidadPawnio({AlmacenPref? almacen, String? dirApp}) => {
       'evento': 'pawnioDisponible',
       'instalado': pawnioInstalado(),
+      'instalador': File('${dirApp ?? _dirApp}\\$instaladorPawnio').existsSync(),
       'modulos': hayModulosPawnio(dirApp),
       'habilitado': leerPawnioHabilitado(almacen),
     };
 
-enum AccionPawnio { instalar, quitar }
+/// `instalar` y `quitar` son del lector (el helper); `driver` instala PawnIO.
+enum AccionPawnio { instalar, quitar, driver }
 
 /// Atiende los mensajes `pawnio:*` en el isolate del lector. `pawnio:revisar` (y el arranque) manda la disponibilidad;
 /// `pawnio:instalar` / `pawnio:quitar` corren el helper (una acción a la vez), guardan `Sensores` si salió bien,
@@ -487,10 +529,12 @@ class ServicioPawnio {
     try {
       try {
         codigo = await _ejecutar(accion);
-      } catch (_) {
+      } catch (e) {
+        anotar('PawnIO: ${accion.name} lanzó ${describir(e)}', name: 'pawnio');
         codigo = codigoFalloLanzar;
       }
-      if (codigo == 0) guardarPawnioHabilitado(accion == AccionPawnio.instalar, almacen);
+      anotar('PawnIO: ${accion.name} terminó con el código $codigo', name: 'pawnio');
+      if (codigo == 0 && accion != AccionPawnio.driver) guardarPawnioHabilitado(accion == AccionPawnio.instalar, almacen);
       if (codigo != codigoCancelado) alTerminar?.call();
     } catch (_) {
       if (codigo == 0) codigo = codigoFalloLanzar;

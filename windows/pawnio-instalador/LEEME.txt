@@ -1,0 +1,19 @@
+Instalador de PawnIO
+====================
+
+PawnIO_setup.exe es el instalador oficial de PawnIO 2.2.0 (15/03/2026), sin
+modificar. Monitor del sistema lo abre sólo si se elige «Instalar PawnIO» en
+Ajustes > Sensores y se confirma; nunca por su cuenta.
+
+Autor: namazso (https://pawnio.eu). Monitor del sistema no está afiliado a
+PawnIO.
+Release: https://github.com/namazso/PawnIO.Setup/releases/tag/2.2.0
+Permiso: el autor permite redistribuir el instalador si no se modifica
+         (https://github.com/namazso/PawnIO.Setup/issues/13).
+Código fuente del controlador: https://github.com/namazso/PawnIO
+
+SHA-256:
+  1f519a22e47187f70a1379a48ca604981c4fcf694f4e65b734aaa74a9fba3032
+
+Desinstalar Monitor del sistema no quita PawnIO: se quita desde las
+aplicaciones instaladas de Windows.
