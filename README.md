@@ -108,7 +108,7 @@ Desde **Ajustes** se elige si se abre al iniciar sesión y si arranca minimizada
 ### Actualizaciones
 
 La app busca versiones nuevas en los releases de este repo a los 20 s de abrirse y después cada 6 horas.
-Si hay una, la descarga en segundo plano y muestra **«Versión X lista · Reiniciar»** en el encabezado: un clic y se
+No usa la API de GitHub, que limita las consultas por IP. Si hay una, la descarga completa en segundo plano y muestra **«Versión X lista · Reiniciar»** en el encabezado: un clic y se
 reinicia actualizada. Si no se toca, queda lista y se ofrece de nuevo la próxima vez que se abra. En **Ajustes** está la versión instalada,
 el botón *Buscar ahora* y el interruptor para desactivar la búsqueda automática.
 

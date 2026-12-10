@@ -457,7 +457,7 @@ String _textoAct(EstadoAct e) => switch (e.fase) {
       'descargando' => Tx.actDescargando(e.version ?? ''),
       'lista' => Tx.actLista(e.version ?? ''),
       'aplicando' || 'salir' => Tx.actAplicando(e.version ?? ''),
-      'error' => Tx.actError(e.detalle ?? Tx.actErrorDesconocido),
+      'error' => textoErrorAct(e.detalle),
       'no-instalada' => Tx.actNoInstalada,
       _ => Tx.actInactivo,
     };

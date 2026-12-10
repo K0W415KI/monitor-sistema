@@ -298,6 +298,9 @@ abstract final class Tx {
   static String actAplicando(String v) => 'Aplicando la versión $v…';
   static String actError(String d) => 'No se pudo buscar: $d';
   static const actErrorDesconocido = 'error desconocido';
+  static const actLimite = 'GitHub limitó las consultas desde esta conexión. Se puede volver a buscar más tarde.';
+  static String actRespuesta(int codigo) => 'GitHub respondió con un error ($codigo). Se puede volver a buscar más tarde.';
+  static const actSinConexion = 'No se pudo conectar con GitHub. Conviene comprobar la conexión a internet.';
   static const actNoInstalada =
       'Sólo se actualiza la versión instalada con el instalador.';
   static const actInactivo = 'Se busca sola cada 6 horas.';
@@ -413,4 +416,13 @@ abstract final class Tx {
       };
   static const creditoIconos =
       'Íconos: Material Symbols, de Google, con licencia Apache 2.0.';
+}
+
+/// Error de Velopack en palabras (viene como `Network(Http(StatusCode(403)))`). El original queda en el registro.
+String textoErrorAct(String? detalle) {
+  if (detalle == null || detalle.isEmpty) return Tx.actError(Tx.actErrorDesconocido);
+  final codigo = int.tryParse(RegExp(r'StatusCode\((\d+)\)').firstMatch(detalle)?.group(1) ?? '');
+  if (codigo == 403 || codigo == 429) return Tx.actLimite;
+  if (codigo != null) return Tx.actRespuesta(codigo);
+  return detalle.contains('Network') ? Tx.actSinConexion : Tx.actError(detalle);
 }

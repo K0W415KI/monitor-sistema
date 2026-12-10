@@ -7,7 +7,9 @@ import 'dart:isolate';
 
 import 'package:ffi/ffi.dart';
 
-const repoActualizaciones = 'https://github.com/K0W415KI/monitor-sistema';
+/// Archivos del último release, por la descarga pública: la API de GitHub sin cuenta permite 60 consultas por hora
+/// por IP, y las puede gastar cualquier otro programa que salga por la misma.
+const fuenteActualizaciones = 'https://github.com/K0W415KI/monitor-sistema/releases/latest/download';
 
 /// Estado que ve la interfaz.
 class EstadoAct {
@@ -17,7 +19,7 @@ class EstadoAct {
   const EstadoAct(this.fase, {this.version, this.detalle});
 }
 
-typedef _NuevaFuente = Pointer<Void> Function(Pointer<Utf8>, Pointer<Utf8>, bool);
+typedef _NuevaFuente = Pointer<Void> Function(Pointer<Utf8>);
 typedef _NuevoGestor = bool Function(Pointer<Void>, Pointer<Void>, Pointer<Void>, Pointer<Pointer<Void>>);
 typedef _Version = int Function(Pointer<Void>, Pointer<Utf8>, int);
 typedef _Pendiente = bool Function(Pointer<Void>, Pointer<Pointer<Pointer<Utf8>>>);
@@ -27,7 +29,7 @@ typedef _Aplicar = bool Function(Pointer<Void>, Pointer<Pointer<Utf8>>, bool, bo
 typedef _Error = int Function(Pointer<Utf8>, int);
 
 class _Velopack {
-  final _NuevaFuente nuevaFuente;
+  final _NuevaFuente fuenteWeb, fuenteCarpeta;
   final _NuevoGestor nuevoGestor;
   final _Version versionActual;
   final _Pendiente pendiente;
@@ -37,7 +39,8 @@ class _Velopack {
   final _Error ultimoError;
 
   _Velopack(DynamicLibrary l)
-      : nuevaFuente = l.lookupFunction<Pointer<Void> Function(Pointer<Utf8>, Pointer<Utf8>, Bool), _NuevaFuente>('vpkc_new_source_github'),
+      : fuenteWeb = l.lookupFunction<Pointer<Void> Function(Pointer<Utf8>), _NuevaFuente>('vpkc_new_source_http_url'),
+        fuenteCarpeta = l.lookupFunction<Pointer<Void> Function(Pointer<Utf8>), _NuevaFuente>('vpkc_new_source_file'),
         nuevoGestor = l.lookupFunction<Bool Function(Pointer<Void>, Pointer<Void>, Pointer<Void>, Pointer<Pointer<Void>>), _NuevoGestor>('vpkc_new_update_manager_with_source'),
         versionActual = l.lookupFunction<Size Function(Pointer<Void>, Pointer<Utf8>, Size), _Version>('vpkc_get_current_version'),
         pendiente = l.lookupFunction<Bool Function(Pointer<Void>, Pointer<Pointer<Pointer<Utf8>>>), _Pendiente>('vpkc_update_pending_restart'),
@@ -87,18 +90,10 @@ void _principal((SendPort, String, String?) args) {
     }
   }
 
-  // Fuente: los Releases públicos del repo, o una carpeta local (MONITOR_ACTUALIZAR_DESDE) para probar.
+  // Fuente: el último release público, o una carpeta local (MONITOR_ACTUALIZAR_DESDE) para probar.
   final pGestor = calloc<Pointer<Void>>();
-  bool ok;
-  if (desde != null) {
-    final ruta = desde.toNativeUtf8();
-    final fuente = DynamicLibrary.open(dll).lookupFunction<Pointer<Void> Function(Pointer<Utf8>), Pointer<Void> Function(Pointer<Utf8>)>('vpkc_new_source_file')(ruta);
-    ok = v.nuevoGestor(fuente, nullptr, nullptr, pGestor);
-  } else {
-    final fuente = v.nuevaFuente(repoActualizaciones.toNativeUtf8(), nullptr, false);
-    ok = fuente != nullptr && v.nuevoGestor(fuente, nullptr, nullptr, pGestor);
-  }
-  if (!ok) {
+  final fuente = desde != null ? v.fuenteCarpeta(desde.toNativeUtf8()) : v.fuenteWeb(fuenteActualizaciones.toNativeUtf8());
+  if (fuente == nullptr || !v.nuevoGestor(fuente, nullptr, nullptr, pGestor)) {
     enviar('no-instalada', null, error());
     comandos.listen((_) {});
     return;
@@ -128,7 +123,12 @@ void _principal((SendPort, String, String?) args) {
         final r = v.buscar(gestor, pInfo);
         if (r == 1 || r == 2) return enviar('al-dia', actual); // sin novedades / no hay releases
         if (r != 0) return enviar('error', actual, error());
-        final info = pInfo.value; // vpkc_update_info_t: TargetFullRelease, ...
+        final info = pInfo.value; // vpkc_update_info_t: TargetFullRelease, BaseRelease, DeltasToTarget, DeltasToTargetCount, ...
+        // Siempre el paquete completo. El último release sólo trae el delta desde la versión anterior: a quien saltea una,
+        // Velopack se lo aplica igual y no comprueba el resultado. (MaximumDeltasBeforeFallback no hace nada en 1.2.161.)
+        info[1] = nullptr;
+        info[2] = nullptr;
+        info[3] = nullptr; // size_t: 0
         final destino = info[0];
         final version = destino[1].toDartString();
         enviar('descargando', version);
