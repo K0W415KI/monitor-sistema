@@ -512,7 +512,7 @@ void main() {
     String firma(List<Incidente> l) => [
           for (final i in l)
             [
-              i.id, i.nivel, i.dato, i.confianza, i.cargaRepartida, i.causa?.app, i.causa?.consumo, i.causa?.explicacion,
+              i.id, i.nivel, i.dato, i.confianza, i.cargaRepartida, i.causa?.app, i.causa?.consumo, i.causa?.explicacion, i.objetivo?.clave, i.objetivo?.enAviso, i.objetivo?.automatico,
               [for (final x in i.involucrados) (x.app, x.consumo, x.papel)],
             ].join('|'),
         ].join('\n');

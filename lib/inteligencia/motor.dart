@@ -16,6 +16,7 @@ import '../textos.dart';
 import '../historial/apps_guardadas.dart';
 import '../registro_local.dart';
 import 'autoevaluacion.dart';
+import 'cargas_conocidas.dart';
 import 'costo_tick.dart';
 import 'culpables.dart';
 import 'deteccion.dart';
@@ -62,7 +63,7 @@ class _Fuente {
 }
 
 Incidente _copia(Incidente i,
-        {Nivel? nivel, DateTime? desde, String? titulo, String? dato, String? unidad, List<double>? serie, double? limite, MedidaSerie? medida}) =>
+        {Nivel? nivel, DateTime? desde, String? titulo, String? dato, String? unidad, List<double>? serie, double? limite, MedidaSerie? medida, Objetivo? objetivo}) =>
     Incidente(
       id: i.id,
       tipo: i.tipo,
@@ -78,7 +79,18 @@ Incidente _copia(Incidente i,
       serie: serie ?? i.serie,
       limite: serie != null ? limite : i.limite,
       medida: serie != null ? medida : i.medida,
+      objetivo: objetivo ?? i.objetivo,
     );
+
+/// Programa de una fuga: siempre el del id (`fuga:<clave>`), nunca el que encabeza el crecimiento. Null si el id no trae
+/// una clave (imagen|huella) o es un programa sobre el que no se actúa.
+Objetivo? _objetivoDeFuga(String id) {
+  const prefijo = 'fuga:';
+  if (!id.startsWith(prefijo)) return null;
+  final clave = id.substring(prefijo.length);
+  if (clave.indexOf('|') <= 0 || nuncaObjetivo(clave)) return null;
+  return Objetivo(clave, nombreVisible(nombreDeClave(clave)));
+}
 
 /// Proveedor de incidentes con inteligencia. Las reglas de piso siempre corren y ninguno de sus incidentes se pierde;
 /// durante «aprendiendo» sólo avisan el piso y las reglas absolutas (presión de memoria, sobrecarga de CPU).
@@ -560,10 +572,13 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps, ConPisoDe
 
   /// Completa el incidente (propio o del piso) con la atribución: confianza, causa o «carga repartida», involucrados y,
   /// si lo encabeza una carga conocida, «esperado: …» en el dato. También mientras aprende: la cuota no depende de la base.
+  /// El objetivo de las acciones sale de la misma atribución, salvo en las fugas, que lo llevan en el id.
   Incidente _atribuido(Incidente i) {
     final commit = _rastroDe[i.id] == 'commit';
     final a = _culpables.atribuir(i.tipo, i.desde, commit: commit);
-    if (identical(a, Atribucion.vacia)) return i;
+    final esFuga = i.tipo == TipoIncidente.fuga;
+    final objetivo = esFuga ? _objetivoDeFuga(i.id) : a.objetivo;
+    if (identical(a, Atribucion.vacia)) return esFuga ? _copia(i, objetivo: objetivo) : i;
     final extra = a.esperado != null ? Tx.esperado(a.esperado!) : a.motivo;
     return Incidente(
       id: i.id,
@@ -580,6 +595,7 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps, ConPisoDe
       serie: i.serie,
       limite: i.limite,
       medida: i.medida,
+      objetivo: objetivo,
     );
   }
 
@@ -594,7 +610,8 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps, ConPisoDe
         unidad: mo.unidad ?? p.unidad,
         serie: gana.serie,
         limite: gana.limite,
-        medida: gana.medida);
+        medida: gana.medida,
+        objetivo: mo.objetivo ?? p.objetivo);
   }
 
   /// Un incidente nuevo reabre el anterior del mismo id si se cerró hace menos de U.agrupar (mismo desde); mientras

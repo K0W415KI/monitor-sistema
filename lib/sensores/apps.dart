@@ -59,6 +59,10 @@ class Agrupador {
   /// ninguno. Salir del top-K no cuenta.
   List<String> terminadas = const [];
 
+  /// Clave de la app del proceso en primer plano del último [agrupar], aunque no entre en el top-K; null si no hay o no se
+  /// pudo leer.
+  String? claveAdelante;
+
   /// Procesos con identidad conocida (ruta y contadores): se purga con los que desaparecen.
   int get tamCache => _vivos.length;
 
@@ -68,6 +72,7 @@ class Agrupador {
 
   (List<App>, List<EventoProc>) agrupar(List<Proc> procs, Duration dt, {int? pidPrimerPlano}) {
     terminadas = const []; // si algo lanza más abajo, no queda la lista del tick anterior
+    claveAdelante = null;
     if (procs.isEmpty) {
       // Falló la lectura de procesos (una máquina viva siempre tiene alguno): se conserva el estado anterior; nada
       // terminó ni desapareció por eso.
@@ -117,7 +122,10 @@ class Agrupador {
       g.dDuros += dDuros;
       g.dBlandos += dBlandos;
       g.dIo += dIo;
-      if (pidPrimerPlano != null && p.pid == pidPrimerPlano) g.primerPlano = true;
+      if (pidPrimerPlano != null && p.pid == pidPrimerPlano) {
+        g.primerPlano = true;
+        claveAdelante = v.clave;
+      }
       final m = g.masViejo;
       if (m == null || p.creado < m.creado) g.masViejo = p;
     }

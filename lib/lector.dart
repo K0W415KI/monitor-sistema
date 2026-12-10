@@ -317,6 +317,8 @@ class Lector {
         'activo': _seguro('entrada', () => segundosSinEntrada() < 300, true),
         'pantallaCompleta': _seguro('pantallaCompleta', pantallaCompletaActiva, false),
         'app': appAdelante,
+        // Sólo para actuar en vivo: `Almacen` no la guarda.
+        'clave': _agrupador.claveAdelante,
       },
     };
   }

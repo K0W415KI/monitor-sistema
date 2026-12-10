@@ -287,6 +287,7 @@ Incidente _liviano(Incidente i) => Incidente(
       serie: i.serie.isEmpty ? const [] : [i.serie.last],
       limite: i.limite,
       medida: i.medida,
+      objetivo: i.objetivo,
     );
 
 /// Series horarias de [ruta] hasta [ahora], sin cubetas que cierran después (en vivo todavía no existen).

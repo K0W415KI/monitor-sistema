@@ -52,7 +52,11 @@ class Contexto {
   final bool activo;
   final bool pantallaCompleta;
   final String? appPrimerPlano;
-  const Contexto({this.activo = true, this.pantallaCompleta = false, this.appPrimerPlano});
+
+  /// Clave de la app en primer plano, aunque no esté entre las de mayor consumo. Sólo en vivo: no se guarda en el
+  /// historial, y al reprocesarlo es null.
+  final String? claveAdelante;
+  const Contexto({this.activo = true, this.pantallaCompleta = false, this.appPrimerPlano, this.claveAdelante});
 }
 
 /// Una aplicación (procesos agrupados por imagen + ruta) en un tick.
@@ -395,7 +399,11 @@ class Muestra {
       apps: [for (final x in (m['apps'] as List? ?? const []).cast<List>()) App.fromList(x)],
       appsFin: [for (final x in (m['appsFin'] as List? ?? const [])) if (x is String) x],
       eventos: [for (final x in (m['eventos'] as List? ?? const []).cast<List>()) EventoProc.fromList(x)],
-      ctx: Contexto(activo: ctx['activo'] != false, pantallaCompleta: ctx['pantallaCompleta'] == true, appPrimerPlano: ctx['app'] as String?),
+      ctx: Contexto(
+          activo: ctx['activo'] != false,
+          pantallaCompleta: ctx['pantallaCompleta'] == true,
+          appPrimerPlano: ctx['app'] as String?,
+          claveAdelante: ctx['clave'] as String?),
       presion: Presion.values.asNameMap()[sen['presion']] ?? Presion.normal,
     );
   }

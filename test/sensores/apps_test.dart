@@ -90,6 +90,23 @@ void main() {
     expect(apps, isNotEmpty);
   });
 
+  test('claveAdelante: la app del proceso en primer plano aunque no entre en el top-K; null si no está o falló la lectura', () {
+    final a = Agrupador(rutaDe: (pid) => 'C:\\x\\$pid.exe', nucleos: 4);
+    // 300 apps con más memoria que la de adelante: queda afuera de la lista.
+    final procs = [for (var i = 1; i <= 300; i++) _p(i, 'app$i', priv: 1000 + i), _p(999, 'adelante')];
+    final (apps, _) = a.agrupar(procs, dt, pidPrimerPlano: 999);
+    expect(apps.any((x) => x.primerPlano), isFalse);
+    expect(a.claveAdelante, claveApp('adelante', r'C:\x\999.exe'));
+    a.agrupar(procs, dt, pidPrimerPlano: 5000);
+    expect(a.claveAdelante, isNull);
+    a.agrupar(procs, dt, pidPrimerPlano: 999);
+    a.agrupar(const [], dt, pidPrimerPlano: 999);
+    expect(a.claveAdelante, isNull);
+    a.agrupar(procs, dt, pidPrimerPlano: 999);
+    a.agrupar(procs, dt);
+    expect(a.claveAdelante, isNull);
+  });
+
   test('terminadas: sólo las apps cuyo último proceso terminó, no las que salen del top-K', () {
     final a = Agrupador(rutaDe: (_) => null, nucleos: 2);
     a.agrupar([_p(1, 'editor'), _p(2, 'editor'), _p(3, 'juego')], dt);

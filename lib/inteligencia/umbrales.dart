@@ -209,6 +209,9 @@ abstract final class U {
   static const cuotaPrimerPlano = 0.5;
   static const zPrimerPlano = zEntrar;
 
+  /// La app en primer plano que no es causa sólo es el objetivo de las acciones desde esta parte del consumo [propuesta].
+  static const cuotaObjetivo = 0.5;
+
   /// Un incidente de temperatura sólo se atribuye a una app con la CPU total desde este % y, si su base está madura,
   /// con z ≥ [zAdelanto] sobre ella; si no, es del sistema [propuesta].
   static const cpuCalorAtribuible = 50.0;

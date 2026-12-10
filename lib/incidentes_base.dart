@@ -41,6 +41,17 @@ class Causa {
   const Causa(this.app, this.procesos, this.consumo, this.explicacion);
 }
 
+/// Sobre qué programa actúan las acciones de un incidente. Es un dato aparte de la causa que se muestra: cerrar no se
+/// deshace, así que ante la duda el incidente no lleva ninguno.
+class Objetivo {
+  /// Clave de la app (imagen|huella de la ruta) y su nombre visible.
+  final String clave, nombre;
+
+  /// Si la acción se ofrece también en el aviso, y si el modo automático puede actuar sobre él (con sus propias reglas).
+  final bool enAviso, automatico;
+  const Objetivo(this.clave, this.nombre, {this.enAviso = false, this.automatico = false});
+}
+
 class Incidente {
   final String id;
   final TipoIncidente tipo;
@@ -62,6 +73,9 @@ class Incidente {
   /// Medida de [serie] cuando no es la del tipo (% o, en temperatura, °C): potencia en W, fuga en MB.
   final MedidaSerie? medida;
 
+  /// Programa de las acciones; null: sólo se puede ignorar.
+  final Objetivo? objetivo;
+
   const Incidente({
     required this.id,
     required this.tipo,
@@ -77,6 +91,7 @@ class Incidente {
     this.serie = const [],
     this.limite,
     this.medida,
+    this.objetivo,
   });
 }
 

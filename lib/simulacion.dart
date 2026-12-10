@@ -52,6 +52,8 @@ class ProveedorSimulado implements ProveedorIncidentes {
     ],
     serie: _serieMemoria(),
     limite: 90,
+    // Una huella que ninguna ruta puede dar: en la simulación no hay programa real sobre el que actuar.
+    objetivo: const Objetivo('chrome|simulado', 'Chrome', enAviso: true, automatico: true),
   );
 
   /// 1800 valores (20 min a 1 s): sube de ~66 a ~86 con un temblor determinista.

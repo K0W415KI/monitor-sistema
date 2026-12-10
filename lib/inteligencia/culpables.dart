@@ -59,6 +59,10 @@ class Atribucion {
   final double consumo, parte;
   final Duration ventana;
 
+  /// Programa sobre el que se puede actuar (no siempre el que se muestra); null si no hay ninguno seguro. En las fugas lo
+  /// pone el motor, que conoce el id.
+  final Objetivo? objetivo;
+
   const Atribucion({
     this.app,
     this.procesos = 0,
@@ -74,6 +78,7 @@ class Atribucion {
     this.consumo = 0,
     this.parte = 0,
     this.ventana = Duration.zero,
+    this.objetivo,
   });
 
   /// Sin datos de apps: nada que decir.
@@ -486,7 +491,16 @@ class DetectorCulpables {
       consumo: r == _cpu ? e.cpu : e.priv.toDouble(),
       parte: mejor.parte,
       ventana: ventana,
+      objetivo: tipo == TipoIncidente.fuga ? null : _objetivo(e, mejor.cuota, causa: causa != null, primerPlano: primerPlano, esperado: esperado != null),
     );
+  }
+
+  /// Sobre qué programa actúan las acciones (§3 del diseño de acciones). Ante la duda, ninguno.
+  static Objetivo? _objetivo(_Estado e, double cuota, {required bool causa, required bool primerPlano, required bool esperado}) {
+    if (nuncaObjetivo(e.clave)) return null;
+    if (causa) return Objetivo(e.clave, e.visible, enAviso: true, automatico: true);
+    final desdeLaVentana = primerPlano ? cuota >= U.cuotaObjetivo : esperado && esCompilacion(e.app);
+    return desdeLaVentana ? Objetivo(e.clave, e.visible) : null;
   }
 
   /// Causa (o carga esperada, o app en primer plano) primero; después los del top-k en su orden estable, sin poner
