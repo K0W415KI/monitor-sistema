@@ -628,7 +628,7 @@ void main() {
       final c = ControlPawnio(enviar: (_) {});
       expect(c.disponible, isNull);
       c.recibirEvento(const {'evento': 'pawnioDisponible', 'instalado': true, 'modulos': false, 'habilitado': true});
-      expect(c.disponible, (instalado: true, modulos: false, habilitado: true));
+      expect(c.disponible, (instalado: true, modulos: false, habilitado: true, instalador: false));
     });
 
     test('quitar bien borra la lectura guardada: la tarjeta cambia sin esperar la próxima muestra', () {
