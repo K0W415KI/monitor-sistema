@@ -137,7 +137,7 @@ void main() {
     expect(horas.single.$3['cpu']!.n, 90);
   });
 
-  test('retener a las 49 h borra el crudo del primer día y deja el de 1 min', () {
+  test('retener pasados 7 días borra el crudo del primer día y deja el de 1 min', () {
     var ahora = DateTime(2026, 12, 8, 23, 0);
     var mono = Duration.zero;
     final a = Almacen(dir, reloj: () => ahora, monotono: () => mono);
@@ -145,7 +145,8 @@ void main() {
     _llenar(a, DateTime(2026, 12, 9, 10, 0), 30);
     a.volcar();
     expect(_f(dir, 'crudo', '2026-12-08').existsSync(), isTrue);
-    for (var h = 0; h < 49; h++) {
+    for (var h = 0; h < 169; h++) {
+      if (h == 167) expect(_f(dir, 'crudo', '2026-12-08').existsSync(), isTrue, reason: 'una semana entera queda');
       ahora = ahora.add(const Duration(hours: 1));
       mono += const Duration(hours: 1);
       a.retener();
@@ -389,13 +390,14 @@ void main() {
     final a = Almacen(dir, reloj: () => ahora, monotono: () => mono);
     _llenar(a, ahora, 30);
     _llenar(a, DateTime(2026, 12, 9, 10, 0), 30);
-    // Un salto de 49 h que el tiempo monótono también ve (por ejemplo, suspendido dos días): un día por vez.
-    ahora = ahora.add(const Duration(hours: 49));
-    mono += const Duration(hours: 49);
+    // Un salto de 169 h que el tiempo monótono también ve (por ejemplo, suspendido una semana): un día por vez.
+    ahora = ahora.add(const Duration(hours: 169));
+    mono += const Duration(hours: 169);
     a.retener();
     expect(_f(dir, 'crudo', '2026-12-08').existsSync(), isTrue);
-    a.retener();
-    a.retener();
+    for (var i = 0; i < 7; i++) {
+      a.retener();
+    }
     expect(_f(dir, 'crudo', '2026-12-08').existsSync(), isFalse);
     a.cerrar();
   });
@@ -459,12 +461,12 @@ void main() {
     final a = Almacen(dir, reloj: () => ahora, monotono: () => mono);
     _llenar(a, ahora, 30);
     _llenar(a, DateTime(2026, 12, 9, 10, 0), 30); // el archivo abierto pasa a ser el del 9
-    ahora = ahora.add(const Duration(hours: 49)); // el reloj saltó; el tiempo monótono, no
+    ahora = ahora.add(const Duration(hours: 169)); // el reloj saltó; el tiempo monótono, no
     mono += const Duration(minutes: 1);
     a.retener();
     expect(_f(dir, 'crudo', '2026-12-08').existsSync(), isTrue);
     // Desde la nueva referencia, coherente: la retención vuelve a avanzar, a lo sumo un día por vez.
-    for (var i = 0; i < 3; i++) {
+    for (var i = 0; i < 8; i++) {
       ahora = ahora.add(const Duration(hours: 1));
       mono += const Duration(hours: 1);
       a.retener();
