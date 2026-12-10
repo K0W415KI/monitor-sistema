@@ -110,6 +110,16 @@ void main() {
     expect(find.text(Tx.actLista('2.0.0')), findsOneWidget);
   });
 
+  testWidgets('el límite de GitHub se explica sin el error técnico, y cabe en modo compacto', (t) async {
+    await _superficie(t);
+    await t.pumpWidget(_pantalla(ValueNotifier(TemaElegido.sistema), AlmacenMemoria(), AlmacenMemoria(),
+        tam: const Size(720, 448), modo: ModoMarco.compacto, act: const EstadoAct('error', version: '2.0.2', detalle: 'Network(Http(StatusCode(403)))')));
+    expect(t.takeException(), isNull);
+    expect(find.text(Tx.actLimite), findsOneWidget);
+    expect(find.textContaining('StatusCode'), findsNothing);
+    expect(find.text(Tx.buscarAhora), findsOneWidget);
+  });
+
   for (final (p, nombre) in [(Paleta.oscura, 'oscura'), (Paleta.clara, 'clara')]) {
     for (final (tam, modo) in [(const Size(720, 448), ModoMarco.compacto), (const Size(926, 648), ModoMarco.normal)]) {
       testWidgets('cabe sin scroll en ${tam.width.toInt()}x${tam.height.toInt()} ($nombre)', (t) async {

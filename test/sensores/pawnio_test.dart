@@ -426,9 +426,9 @@ void main() {
       expect(File('windows/pawnio-modulos/LEEME.txt').readAsStringSync(), contains('github.com/namazso/PawnIO.Modules'));
     }, tags: ['nativo']);
 
-    test('sin helper en este equipo: la sección no abre y el lector da null sin lanzar', () {
+    test('el lector real no lanza: da null sin helper, o una lectura de la versión esperada si está habilitado', () {
       final l = LectorPawnio();
-      expect(l.leer(), isNull);
+      expect(l.leer()?.version, anyOf(isNull, versionCompartida));
       l.cerrar();
     }, tags: ['nativo']);
 

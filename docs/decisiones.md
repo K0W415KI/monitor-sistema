@@ -2,6 +2,19 @@
 
 Cada entrada: fecha, decisión, motivo. Las más nuevas arriba.
 
+## 2026-12-10 — Versión 2.0.2
+
+1. **Las versiones se buscan en la descarga pública del último release** (`releases/latest/download`), no en la API de
+   GitHub.
+   *Motivo:* la API sin cuenta permite 60 consultas por hora por IP, compartidas con cualquier programa que salga por la
+   misma. En un equipo con el cupo agotado, «Buscar ahora» daba error 403.
+2. **La app baja siempre el paquete completo (unos 18 MB), nunca el delta.** El último release sólo trae el delta desde la
+   versión anterior. Si un equipo saltea una versión, Velopack 1.2.161 se lo aplica igual y no comprueba el resultado:
+   en la prueba 2.0.0 → 2.0.2 quedaron cinco archivos mal sin ningún error. `MaximumDeltasBeforeFallback` no sirve para
+   evitarlo, porque esa versión lo ignora. El delta se sigue publicando para la 2.0.1 y anteriores, que buscan por la API
+   y reciben la cadena entera.
+3. **El error de búsqueda se muestra en palabras**; el original queda en el registro.
+
 ## 2026-12-10 — Versión 2.0.1
 
 1. **El instalador oficial de PawnIO se incluye en el paquete** (`pawnio-instalador\PawnIO_setup.exe`, 2.2.0, sin
