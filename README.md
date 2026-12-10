@@ -105,7 +105,10 @@ Si hay una, la descarga en segundo plano y muestra **«Versión X lista · Reini
 reinicia actualizada. Si no se toca, se aplica la próxima vez que se abra. En **Ajustes** está la versión instalada,
 el botón *Buscar ahora* y el interruptor para desactivar la búsqueda automática.
 
-**Si se usaba la 1.x con HWiNFO abierto, hay que cerrarlo antes de actualizar.**
+**Si se usaba la 1.x con HWiNFO abierto, hay que cerrarlo antes de actualizar.** La 1.x lo abre sola al
+iniciar y, mientras está abierto, Windows no deja reemplazar la carpeta de la app: la actualización no se aplica y vuelve a
+abrirse la 1.x, sin perder nada. Con la 1.x abierta, hay que cerrar HWiNFO desde su ícono junto al reloj y volver a
+actualizar.
 
 ## Cómo está hecha
 
