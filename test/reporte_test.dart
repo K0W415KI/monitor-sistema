@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:monitor_sistema/acciones/modelo.dart';
 import 'package:monitor_sistema/bitacora.dart';
 import 'package:monitor_sistema/incidentes.dart';
 import 'package:monitor_sistema/registro_local.dart';
@@ -73,6 +74,18 @@ void main() {
 
     test('con la casilla, los de los incidentes', () {
       expect(textoReporte(_datos(muestra: m, incidentes: b.entradas), nombres: true), contains('Programa Secreto (causa): 80 %'));
+    });
+
+    test('acciones: una línea por tipo y origen, con la cantidad y los resultados', () {
+      final s = textoReporte(
+          DatosReporte(version: '2', windows: 'W', equipo: 'E', ahora: _t, inicio: _t, acciones: const [
+            (que: 'eficiencia', origen: Origen.automatica, resultados: {'bien': 2, 'fallo': 1}),
+            (que: 'cerrar', origen: Origen.elegida, resultados: {'cerrado': 1}),
+          ]),
+          nombres: false);
+      expect(s, contains('eficiencia (automatica): 3 (bien 2, fallo 1)\r\n'));
+      expect(s, contains('cerrar (elegida): 1 (cerrado 1)\r\n'));
+      expect(textoReporte(_datos(), nombres: false), contains('Acciones sobre programas en esta sesión'));
     });
 
     test('sin muestra o con una vacía no lanza', () {

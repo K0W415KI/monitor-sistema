@@ -6,7 +6,7 @@ import 'dart:developer' as dev;
 import 'dart:io';
 
 /// Archivos del registro en la carpeta de datos: uno por isolate (así dos isolates nunca escriben el mismo).
-const archivoRegistroApp = 'registro-app.log', archivoRegistroLector = 'registro-lector.log';
+const archivoRegistroApp = 'registro-app.log', archivoRegistroLector = 'registro-lector.log', archivoRegistroAcciones = 'registro-acciones.log';
 
 /// La copia anterior de [archivo] (`registro-app.1.log`).
 String anteriorDe(String archivo) => archivo.replaceFirst(RegExp(r'\.log$'), '.1.log');
@@ -14,7 +14,7 @@ String anteriorDe(String archivo) => archivo.replaceFirst(RegExp(r'\.log$'), '.1
 /// Todos los archivos que puede haber. El vigente va antes que su copia: así, si se borran en este orden y justo se
 /// renombra uno, la copia nueva también se borra.
 final archivosRegistro = [
-  for (final a in const [archivoRegistroApp, archivoRegistroLector]) ...[a, anteriorDe(a)]
+  for (final a in const [archivoRegistroApp, archivoRegistroLector, archivoRegistroAcciones]) ...[a, anteriorDe(a)]
 ];
 
 /// Estado de la última sesión: si quedó «abierta», la app no llegó a cerrar bien.

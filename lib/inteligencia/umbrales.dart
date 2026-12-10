@@ -384,4 +384,27 @@ abstract final class U {
 
   /// Errores propios mínimos para la banda del pronosticador de la evaluación; con menos, intervalo de Sen [propuesta].
   static const erroresMinBandaEvaluacion = 5;
+
+  // Acciones sobre programas (diseño del 2026-12-10).
+
+  /// «Ignorar»: cuánto calla ese tipo de incidente en ese programa.
+  static const ignorarDurante = Duration(hours: 1);
+
+  /// Cuánto se espera a que un programa se cierre solo antes de ofrecer forzarlo, y cada cuánto se mira.
+  static const esperaCierre = Duration(seconds: 5);
+  static const sondeoCierre = Duration(milliseconds: 250);
+
+  /// Cada cuánto se vuelve a averiguar si se puede actuar sobre el programa de un incidente abierto: un «nunca» puede venir
+  /// de un error pasajero [propuesta].
+  static const reevaluarTocable = Duration(seconds: 15);
+
+  /// Cuánto se espera la respuesta del isolate de acciones antes de dar el pedido por fallido [propuesta].
+  static const esperaAccion = Duration(seconds: 5);
+
+  /// Cuánto puede demorar el arranque de la app la recuperación de una sesión cortada [propuesta].
+  static const esperaArranqueAcciones = Duration(seconds: 2);
+
+  /// Espera antes de relanzar el isolate de acciones; menor que [esperaAccion], así lo pedido en el medio llega a
+  /// hacerse [propuesta].
+  static const relanzarAcciones = Duration(seconds: 1);
 }

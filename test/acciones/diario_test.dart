@@ -107,6 +107,39 @@ void main() {
     expect(File('${archivo().path}.malo').existsSync(), isFalse);
   });
 
+  test('olvidar borra la memoria y la copia dañada, pero no lo que falte deshacer', () {
+    final malo = File('${archivo().path}.malo')..writeAsStringSync('viejo');
+    final d = nuevo()
+      ..procesos = [entrada(8)]
+      ..programas = {'a': const MemoriaPrograma(deshechoDia: '2026-12-10')}
+      ..guardar()
+      ..olvidar();
+    expect(d.guardar(), isTrue);
+    expect(malo.existsSync(), isFalse);
+    final otro = nuevo()..cargar();
+    expect(otro.programas, isEmpty);
+    expect(otro.procesos, hasLength(1));
+  });
+
+  test('olvidar sin haber podido leer vale para lo que se lea después, una sola vez', () {
+    nuevo()
+      ..procesos = [entrada(8)]
+      ..programas = {'a': const MemoriaPrograma(deshechoDia: '2026-12-10')}
+      ..guardar();
+    final bloqueo = archivo().openSync(mode: FileMode.append)..lockSync(FileLock.exclusive);
+    final d = nuevo()..cargar();
+    d.olvidar();
+    expect(d.cargar(), isFalse);
+    bloqueo.closeSync();
+    expect(d.cargar(), isTrue);
+    expect(d.programas, isEmpty);
+    expect(d.procesos, hasLength(1));
+    d.programas = {'b': const MemoriaPrograma(deshechoDia: '2026-12-10')};
+    expect(d.guardar(), isTrue);
+    d.cargar();
+    expect(d.programas.keys, ['b']);
+  });
+
   test('bytes que no son texto: no lanza', () {
     archivo().writeAsBytesSync([0xFF, 0xFE, 0, 1, 0x80]);
     expect((nuevo()..cargar()).procesos, isEmpty);

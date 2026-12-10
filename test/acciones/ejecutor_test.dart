@@ -876,6 +876,38 @@ void main() {
     });
   });
 
+  group('olvidar', () {
+    Map<String, MemoriaPrograma> memoria() => {huellaDe(a): MemoriaPrograma(automaticasMs: [DateTime.now().millisecondsSinceEpoch])};
+
+    test('se guarda enseguida y lo que está en curso se puede deshacer', () {
+      final p = eq.abrir(a, _nuncaEco);
+      diario.programas = memoria();
+      ej.aplicar(a, TipoAccion.eficiencia);
+      ej.olvidar();
+      expect((Diario(carpeta)..cargar()).programas, isEmpty);
+      expect(ej.revertir(a), Resultado.bien);
+      expect(p.eco, _nuncaEco);
+    });
+
+    test('si no se pudo leer o escribir, lo completa extender', () {
+      diario
+        ..programas = memoria()
+        ..guardar();
+      final bloqueo = File('${carpeta.path}${Platform.pathSeparator}acciones.json').openSync(mode: FileMode.append)..lockSync(FileLock.exclusive);
+      ej = relanzado()..adoptar(const {});
+      ej.olvidar();
+      bloqueo.closeSync();
+      pasa(const Duration(minutes: 2));
+      diario.falla = true;
+      ej.extender();
+      expect((Diario(carpeta)..cargar()).programas, isNotEmpty);
+      diario.falla = false;
+      pasa(const Duration(minutes: 2));
+      ej.extender();
+      expect((Diario(carpeta)..cargar()).programas, isEmpty);
+    });
+  });
+
   test('el archivo no lleva el nombre de la imagen', () {
     eq.abrir(a);
     diario.programas = {

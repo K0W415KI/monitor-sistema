@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
+import 'acciones/modelo.dart';
 import 'bitacora.dart';
 import 'registro_local.dart';
 import 'sensores/pawnio.dart';
@@ -24,6 +25,7 @@ class DatosReporte {
     this.muestra,
     this.pawnio,
     this.incidentes = const [],
+    this.acciones = const [],
   });
 
   final String version, windows, equipo;
@@ -39,6 +41,7 @@ class DatosReporte {
   final Map<String, Object?>? muestra;
   final ({bool instalado, String? version, bool instalador, bool modulos, bool habilitado, int? codigo})? pawnio;
   final List<EntradaBitacora> incidentes;
+  final List<ConteoAccion> acciones;
 }
 
 String textoReporte(DatosReporte d, {required bool nombres}) {
@@ -122,6 +125,13 @@ String textoReporte(DatosReporte d, {required bool nombres}) {
         l == null
             ? 'no publica'
             : 'estado ${l.estado}, versión ${l.version}, fabricante ${l.fabricante}, paquete ${num1(l.paqueteC, ' °C') ?? 'sin dato'}, ${l.nucleosC.whereType<double>().length} de ${l.nucleosC.length} núcleos con dato');
+  }
+
+  titulo('Acciones sobre programas en esta sesión');
+  if (d.acciones.isEmpty) b.write('Ninguna.\r\n');
+  for (final a in d.acciones) {
+    final total = a.resultados.values.fold(0, (x, y) => x + y);
+    fila('${a.que} (${a.origen.name})', '$total (${[for (final r in a.resultados.entries) '${r.key} ${r.value}'].join(', ')})');
   }
 
   titulo('Incidentes de esta sesión (los últimos ${BitacoraIncidentes.maximo})');

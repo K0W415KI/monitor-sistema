@@ -263,6 +263,39 @@ void main() {
     expect(lb.media('cpu'), isNot(media));
   });
 
+  test('congelarApps: la base del programa en curso no aprende, tampoco tras recargar o borrar; al soltarlo, sí', () async {
+    _ahora = _t0;
+    final mo = MotorInteligente(evaluador: _sinEvaluar, reloj: () => _ahora);
+    void ticks(int n, double cpu) {
+      for (var i = 0; i < n; i++) {
+        _ahora = _ahora.add(_paso);
+        final m = mapaMuestra(cpu: cpu, hora: _ahora);
+        m['apps'] = [
+          ['x|1', 'x', null, 1, 200 << 20, 200 << 20, cpu, 0.0, 0.0, 0.0, 0.0, false]
+        ];
+        mo.actualizar(Muestra.desde(m));
+      }
+    }
+
+    ticks(60, 20);
+    final lb = mo.lineasBase;
+    (double?, double?) base() => (lb.media('app:x|1:cpu'), lb.media('app:x|1:priv'));
+    final antes = base();
+    expect(antes.$1, isNotNull);
+    mo.congelarApps({'x|1'});
+    ticks(60, 5);
+    expect(base(), antes);
+    lb.cargar(lb.guardar());
+    ticks(60, 5);
+    expect(base(), antes);
+    await mo.reiniciar();
+    ticks(60, 5);
+    expect(lb.minutos('app:x|1:cpu') ?? 0, 0);
+    mo.congelarApps(const {});
+    ticks(60, 5);
+    expect(lb.media('app:x|1:cpu'), closeTo(5, 0.5));
+  });
+
   test('un tick con 3 h de hueco no abre ni cierra incidentes', () async {
     // Con la alarma pendiente (20 s de escalón), el hueco reinicia la cuenta: no abre en el hueco ni enseguida.
     final g = _Guion(await _aprendido());

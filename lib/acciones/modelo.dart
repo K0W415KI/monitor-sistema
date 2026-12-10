@@ -21,5 +21,8 @@ typedef EstadoEco = ({int control, int estado});
 /// si el isolate de acciones se relanza.
 typedef Pausa = ({IdProceso id, int handle});
 
+/// Cuántas veces se hizo algo y cómo terminó (resultado → veces), para el reporte. Nunca dice sobre qué programa.
+typedef ConteoAccion = ({String que, Origen origen, Map<String, int> resultados});
+
 /// Lo que está en curso, por clave de programa. `pausas` queda vacía en modo eficiencia.
 typedef EstadoEjecutor = Map<String, ({TipoAccion tipo, List<Pausa> pausas})>;

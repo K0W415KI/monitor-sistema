@@ -169,6 +169,10 @@ class MotorInteligente implements ProveedorIncidentes, TendenciasApps, ConPisoDe
   /// Líneas base (para pruebas y diagnóstico).
   LineasBase get lineasBase => _lb;
 
+  /// Programas con una acción en curso: sus líneas base no aprenden. Vale hasta la próxima llamada, también si se recarga o
+  /// se borra la base. El replay no la usa.
+  void congelarApps(Set<String> claves) => _lb.congelarApps(claves);
+
   /// Duración del último [actualizar].
   Duration get ultimoTick => _ultimoTick;
 

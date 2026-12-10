@@ -67,6 +67,9 @@ class Diario {
   bool get leido => _leido;
   bool _leido = true;
 
+  /// [olvidar] no pudo leer el archivo, o no pudo borrar la copia dañada: se completa al leer o guardar.
+  bool _olvidarAlLeer = false, _borrarCopia = false;
+
   File get _archivo => File('${carpeta.path}${Platform.pathSeparator}acciones.json');
 
   /// Reemplaza lo que hay en memoria por lo del archivo. Nunca lanza. Si no existe, queda vacío; si su contenido no sirve
@@ -100,7 +103,35 @@ class Diario {
     } catch (e) {
       _apartar(bytes, 'está dañado: ${describir(e)}');
     }
+    if (_olvidarAlLeer) {
+      _olvidarAlLeer = false;
+      programas = {};
+      _borrarCopia = true; // la pudo dejar esta misma lectura
+      _quitarCopia();
+    }
     return true;
+  }
+
+  /// «Borrar historial»: olvida la memoria por programa y borra la copia dañada, que también la tiene. Lo que falte
+  /// deshacer queda. No guarda. Si el archivo no se pudo leer, vale para lo que se lea después.
+  void olvidar() {
+    programas = {};
+    _olvidarAlLeer = !_leido;
+    _borrarCopia = true;
+    _quitarCopia();
+  }
+
+  void _quitarCopia() {
+    if (!_borrarCopia) return;
+    try {
+      File('${_archivo.path}.malo').deleteSync();
+    } on PathNotFoundException {
+      // no había
+    } catch (e) {
+      anotar('No se pudo borrar la copia del archivo de acciones: ${describir(e)}', name: 'acciones');
+      return;
+    }
+    _borrarCopia = false;
   }
 
   void _apartar(List<int> bytes, String motivo) {
@@ -117,6 +148,7 @@ class Diario {
   /// false si no se pudo, o si no se sabe qué se estaría pisando ([leido]).
   bool guardar() {
     if (!_leido) return false;
+    _quitarCopia();
     _descartarViejo();
     try {
       carpeta.createSync(recursive: true);

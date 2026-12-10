@@ -89,12 +89,12 @@ class Ejecutor {
 
   /// nunca si algún proceso lo es; si no, requiereAdmin si alguno lo es. También nunca si no se pudo leer la lista de
   /// procesos: no se sabe, y puede ser pasajero.
-  Tocable evaluar(String clave) {
-    final ids = procesos.deClave(clave);
-    return ids == null ? Tocable.nunca : _evaluar(clave, ids).$1;
-  }
+  Tocable evaluar(String clave) => examinar(clave)?.$1 ?? Tocable.nunca;
 
-  (Tocable, List<IdProceso> vivos) _evaluar(String clave, List<IdProceso> ids) {
+  /// [evaluar] y, si da `si`, los procesos vivos sobre los que actuar. null si no se pudo leer la lista.
+  (Tocable, List<IdProceso> vivos)? examinar(String clave) {
+    final ids = procesos.deClave(clave);
+    if (ids == null) return null;
     if (claveIntocable(clave)) return (Tocable.nunca, const []);
     final vivos = <IdProceso>[];
     var admin = false;
@@ -116,9 +116,9 @@ class Ejecutor {
   /// Aplica la acción a todos los procesos del programa; si tenía la otra, antes la revierte.
   Resultado aplicar(String clave, TipoAccion t) {
     if (t == TipoAccion.pausa && !procesos.puedePausar) return Resultado.fallo;
-    final ids = procesos.deClave(clave);
-    if (ids == null) return Resultado.fallo;
-    final (tocable, vivos) = _evaluar(clave, ids);
+    final examen = examinar(clave);
+    if (examen == null) return Resultado.fallo;
+    final (tocable, vivos) = examen;
     switch (tocable) {
       case Tocable.nunca:
         return Resultado.nunca;
@@ -226,6 +226,12 @@ class Ejecutor {
     final r = _restaurar(diario.procesos);
     _guardarSiHaceFalta();
     _avisarPendientes(r.quedan);
+  }
+
+  /// «Borrar historial»: ver [Diario.olvidar]. Si no se puede leer o escribir, lo completa [extender].
+  void olvidar() {
+    diario.olvidar();
+    _guardar();
   }
 
   // ---------- Piezas ----------

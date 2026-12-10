@@ -85,6 +85,10 @@ class LineasBase {
   final _apps = <String, _App>{};
   final _candidatas = <String, _Candidata>{};
   final _congeladas = <String>{};
+
+  /// Claves de los programas con una acción en curso. Aparte de [_congeladas]: ni se guarda ni la toca [cargar], y
+  /// soltar una no suelta la otra.
+  var _enCurso = const <String>{};
   final _minFranja = List<double>.filled(48, 0);
   double _segObs = 0;
   DateTime? _ultima;
@@ -188,6 +192,7 @@ class LineasBase {
       final ap = _apps[a.clave];
       if (ap == null) continue;
       ap.vista = vista;
+      if (_enCurso.contains(a.clave)) continue;
       // Los valores salen de la app misma (lo mismo que `valor`, sin buscarla en la muestra ni armar el nombre).
       final cpu = ap.serieCpu;
       final activa = a.cpuPct.isFinite && a.cpuPct > U.appActivaCpu;
@@ -252,7 +257,8 @@ class LineasBase {
   }
 
   String? _victima(Set<String> top, int vista) {
-    final fuera = _apps.entries.where((e) => !top.contains(e.key)).toList();
+    // Una con una acción en curso consume menos por eso: no pierde su base.
+    final fuera = _apps.entries.where((e) => !top.contains(e.key) && !_enCurso.contains(e.key)).toList();
     if (fuera.isEmpty) return null;
     bool protegida(MapEntry<String, _App> e) =>
         vista - e.value.vista < U.protegidaVista.inMilliseconds || (minutos(_sApp(e.key, 'priv')) ?? 0) >= U.protegidaBaseMin;
@@ -363,6 +369,10 @@ class LineasBase {
     si ? _congeladas.add(serie) : _congeladas.remove(serie);
     _series[serie]?.e.congelada = si;
   }
+
+  /// Las series de estos programas no aprenden mientras dure su acción: tomarían el uso frenado como normal. Reemplaza a
+  /// las anteriores.
+  void congelarApps(Set<String> claves) => _enCurso = {...claves};
 
   /// (día, de 3) mientras aprende; null con ≥ 72 h observadas, o ≥ 24 h y ≥ 24 franjas con al menos 30 min.
   (int, int)? get aprendiendo {

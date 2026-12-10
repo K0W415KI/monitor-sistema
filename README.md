@@ -80,7 +80,7 @@ administrador por su cuenta.
 - **Crear reporte** guarda un `.zip` en Descargas para entender una falla: el registro de errores de la app, las versiones,
   los modelos del equipo, qué sensores respondieron y los incidentes de la sesión. No lleva el usuario, el nombre del
   equipo ni rutas personales; los nombres de programas van sólo si se marca la casilla. La app no lo envía a ningún lado.
-- El registro de errores (`registro-app.log` y `registro-lector.log`, 256 KB cada uno más una copia anterior) está en la
+- El registro de errores (`registro-app.log`, `registro-lector.log` y `registro-acciones.log`, 256 KB cada uno más una copia anterior) está en la
   misma carpeta, no lleva nombres de programas y también lo borra **Borrar historial**.
 - Al desinstalar la app se borra el historial.
 
