@@ -162,8 +162,8 @@ abstract final class U {
   static const guardarBaseCada = Duration(hours: 1);
 
   /// Historial persistente (investigación 10 §2): retención por nivel y ticks por bloque crudo (60 s, lo que se pierde
-  /// en un corte).
-  static const retencionCrudo = Duration(hours: 48);
+  /// en un corte). El crudo queda una semana entera (unos 40 MB): alcanza para recalibrar con días de trabajo reales.
+  static const retencionCrudo = Duration(days: 7);
   static const retencionMinuto = Duration(days: 30);
   static const retencionHora = Duration(days: 365);
   static const bloqueTicks = 30;

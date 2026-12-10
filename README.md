@@ -71,8 +71,8 @@ administrador por su cuenta.
 
 ### Historial y privacidad
 
-- Todo queda en el equipo, en `%LOCALAPPDATA%\MonitorDelSistema\historial`: cada 2 s durante 48 h, por minuto durante
-  30 días y por hora durante un año. Ocupa unos 4 KB por minuto.
+- Todo queda en el equipo, en `%LOCALAPPDATA%\MonitorDelSistema\historial`: cada 2 s durante 7 días, por minuto durante
+  30 días y por hora durante un año. El detalle ocupa unos 4 KB por minuto: hasta 40 MB por semana.
 - De cada proceso se guarda sólo el nombre del programa y una huella de su ruta. Nunca líneas de comando, títulos de
   ventana ni el usuario.
 - En *Ajustes → Privacidad*: **Abrir carpeta**, **Exportar historial** (un CSV en Descargas) y **Borrar historial**
@@ -150,6 +150,10 @@ lector de sensores están en C++.
 Para diagnosticar: `MONITOR_PERF=1` escribe el costo de cada cuadro y de la detección en `%TEMP%\monitor-cuadros.txt`,
 y `MONITOR_CAPTURA=ruta.png` guarda una imagen de la ventana a los 12 s. `tool/replay.dart` reproduce un historial
 grabado (o días sintéticos) con el mismo código de detección.
+
+## Licencia
+
+El código de Monitor del sistema tiene licencia [MIT](LICENSE). Lo que incluye de terceros conserva la suya.
 
 ## Licencias de terceros
 

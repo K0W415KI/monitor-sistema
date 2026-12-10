@@ -2,6 +2,14 @@
 
 Cada entrada: fecha, decisión, motivo. Las más nuevas arriba.
 
+## 2026-12-10 — Versión 2.0.4
+
+1. **El historial de cada 2 s se conserva 7 días** (antes 48 h). Son unos 40 MB como máximo.
+   *Motivo:* la recalibración usa ese detalle; con 48 h, el lunes ya no quedaban los días de trabajo y había que copiarlos
+   a mano.
+2. **El proyecto tiene licencia MIT.** Los módulos de PawnIO (LGPL 2.1), su instalador y la fuente de íconos conservan la
+   suya.
+
 ## 2026-12-10 — Versión 2.0.3
 
 1. **Vista «Características» en Rendimiento, y tipo y velocidad de la memoria en el encabezado.** Los datos salen de la
