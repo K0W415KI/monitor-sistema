@@ -82,6 +82,9 @@ diferencia clara. Por eso la medición de §9 va primero, y hasta entonces ning�
   `svchost`, `csrss`, `wininit`, `winlogon`, `smss`, `dwm`, `explorer`, `audiodg`, `fontdrvhost`, `sihost`, `ctfmon`,
   `taskmgr`, `startmenuexperiencehost`, `shellexperiencehost`, `searchhost`, `textinputhost`, `applicationframehost`,
   `runtimebroker`, `vmmem`, `vmmemwsl`, `vmcompute`, `hwinfo64`, `hwinfo32`, la app y su lector.
+- Todo lo que corre desde la carpeta de Windows, por su ruta real, salvo una lista corta de herramientas de la persona
+  (`herramientasDeWindows`: PowerShell, la consola, el Bloc de notas…). Si no se puede leer la ruta, tampoco se toca.
+- Las demás partes de Windows y los programas de seguridad más comunes, por nombre (`imagenesIntocables`).
 - Las cargas conocidas del sistema (`cargas_conocidas.dart`), salvo los compiladores.
 
 Si un proceso del programa no se puede tocar (crítico, protegido o de la lista), no se toca ninguno. Si lo que falla es el

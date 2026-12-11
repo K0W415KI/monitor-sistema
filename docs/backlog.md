@@ -149,3 +149,5 @@ Encontrados en las revisiones de las acciones. Ninguno deja un programa cambiado
 | 6.11 | «Ver detalles» de un aviso de disco puede abrir Rendimiento. | `lib/avisos.dart` |
 | 6.12 | La función que acorta el identificador de un aviso para que Windows lo reemplace no tiene prueba automática. | `windows/runner/notificaciones.cpp` |
 | 6.13 | Con el texto de Windows al 150 %, los núcleos de Equipo no entran en su tarjeta. Viene de antes de la 2.1.0. | `lib/ui/equipo.dart` |
+| 6.14 | Al desinstalar la app con el modo eficiencia puesto, ese programa queda así hasta que se cierra. | `windows/runner/` |
+| 6.15 | Las acciones no se probaron en Windows 10. | `lib/acciones/` |

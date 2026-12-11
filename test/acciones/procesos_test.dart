@@ -103,6 +103,26 @@ void main() {
       }
     });
 
+    test('las partes de Windows de la sesión del usuario', () {
+      for (final i in [
+        'smartscreen', 'securityhealthsystray', 'securityhealthservice', 'securityhealthhost', 'shellhost', 'taskhostw', 'dllhost', //
+        'useroobebroker', 'microsoft.aad.brokerplugin', 'rdpclip', 'unsecapp', 'conhost', 'openconsole', 'searchapp', 'lockapp', 'logonui',
+        'backgroundtaskhost', 'systemsettings', 'wslhost', 'wslservice', 'wsl', 'spoolsv', 'wudfhost', 'wmiprvse', 'lsaiso', 'userinit',
+        'crossdeviceresume', 'appactions', 'msiexec',
+      ]) {
+        expect(claveIntocable(claveApp(i, r'C:\x')), isTrue, reason: i);
+      }
+    });
+
+    test('la protección del equipo', () {
+      for (final i in [
+        'msmpeng', 'mpdefendercoreservice', 'nissrv', 'mssense', 'sensendr', 'csfalconservice', 'csfalconcontainer', 'fortiesnac', 'forticlient', //
+        'fortitray', 'sentinelagent', 'cybereason', 'ekrn', 'egui', 'avp', 'avgui', 'avastui', 'mbam', 'mbamservice',
+      ]) {
+        expect(claveIntocable(claveApp(i, r'C:\Program Files\x')), isTrue, reason: i);
+      }
+    });
+
     test('la clave sin .exe, como la arma el lector, da lo mismo', () {
       expect(claveIntocable(claveApp('lsass', null)), isTrue);
       expect(claveIntocable(claveApp('Memory Compression', null)), isTrue);
@@ -132,11 +152,53 @@ void main() {
     });
   });
 
+  group('parte de Windows por su carpeta', () {
+    bool parte(String ruta, {String? raiz = r'C:\Windows'}) => esParteDeWindows(ruta, raiz);
+
+    test('todo lo que está en la carpeta de Windows, sin importar mayúsculas', () {
+      for (final r in [
+        r'C:\Windows\System32\loquesea.exe',
+        r'c:\WINDOWS\system32\wbem\unsecapp.exe',
+        r'C:\Windows\SysWOW64\otro.exe',
+        r'C:\Windows\SystemApps\Microsoft.X_cw5n1h2txyewy\X.exe',
+        r'C:\Windows\ImmersiveControlPanel\SystemSettings.exe',
+        r'C:\Windows\WinSxS\a\b.exe',
+        r'C:\Windows\System32\DriverStore\FileRepository\audio.inf\Audio64.exe',
+        r'C:\Windows\System32\msiexec.exe',
+        r'C:\Windows\nuevo.exe',
+      ]) {
+        expect(parte(r), isTrue, reason: r);
+      }
+      expect(parte(r'D:\WinNT\x.exe', raiz: 'd:\\winnt\\'), isTrue);
+    });
+
+    test('lo de afuera no, aunque la carpeta se parezca', () {
+      for (final r in [r'C:\Program Files\A\a.exe', r'C:\Windows2\a.exe', r'C:\WindowsApps\a.exe', r'D:\Windows\a.exe', r'C:\Users\p\Windows\System32\a.exe']) {
+        expect(parte(r), isFalse, reason: r);
+      }
+    });
+
+    test('las herramientas que usa la persona se pueden tocar', () {
+      for (final n in ['powershell', 'cmd', 'notepad', 'mspaint', 'calc', 'mstsc', 'robocopy', 'xcopy', 'tar', 'curl', 'ssh', 'cscript', 'WScript']) {
+        expect(parte('C:\\Windows\\System32\\$n.exe'), isFalse, reason: n);
+      }
+      expect(herramientasDeWindows.intersection(imagenesIntocables), isEmpty);
+      for (final n in herramientasDeWindows) {
+        expect(n, n.toLowerCase());
+      }
+    });
+
+    test('sin saber cuál es la carpeta de Windows, todo puede ser parte', () {
+      expect(parte(r'C:\Program Files\A\a.exe', raiz: null), isTrue);
+      expect(parte(r'C:\Program Files\A\a.exe', raiz: ''), isTrue);
+    });
+  });
+
   group('qué se puede tocar', () {
     // Un programa común, al que se le cambia un dato por vez.
     Tocable decidir({
       bool? esElMismo = true,
-      String? imagen = 'HandBrake.exe',
+      String? ruta = r'C:\Program Files\HandBrake\HandBrake.exe',
       bool criticoOProtegido = false,
       bool otraSesion = false,
       bool otroUsuarioOElevado = false,
@@ -144,7 +206,8 @@ void main() {
     }) =>
         decidirTocable(
           esElMismo: esElMismo,
-          imagen: imagen,
+          imagen: ruta?.split(r'\').last,
+          parteDeWindows: ruta == null || esParteDeWindows(ruta, r'C:\Windows'),
           criticoOProtegido: criticoOProtegido,
           otraSesion: otraSesion,
           otroUsuarioOElevado: otroUsuarioOElevado,
@@ -168,15 +231,16 @@ void main() {
           final caso = 'elevado: $elevado, permisos: $permisos';
           expect(decidir(criticoOProtegido: true, otroUsuarioOElevado: elevado, permisos: permisos), Tocable.nunca, reason: caso);
           expect(decidir(otraSesion: true, otroUsuarioOElevado: elevado, permisos: permisos), Tocable.nunca, reason: caso);
-          expect(decidir(imagen: 'Taskmgr.exe', otroUsuarioOElevado: elevado, permisos: permisos), Tocable.nunca, reason: caso);
-          expect(decidir(imagen: null, otroUsuarioOElevado: elevado, permisos: permisos), Tocable.nunca, reason: caso);
+          expect(decidir(ruta: r'C:\x\Taskmgr.exe', otroUsuarioOElevado: elevado, permisos: permisos), Tocable.nunca, reason: caso);
+          expect(decidir(ruta: r'C:\Windows\System32\x.exe', otroUsuarioOElevado: elevado, permisos: permisos), Tocable.nunca, reason: caso);
+          expect(decidir(ruta: null, otroUsuarioOElevado: elevado, permisos: permisos), Tocable.nunca, reason: caso);
         }
       }
     });
 
     test('otro proceso con el mismo pid es terminado; si no se pudo comprobar, nunca', () {
       expect(decidir(esElMismo: false), Tocable.terminado);
-      expect(decidir(esElMismo: false, imagen: 'lsass.exe', criticoOProtegido: true, otraSesion: true, otroUsuarioOElevado: true), Tocable.terminado);
+      expect(decidir(esElMismo: false, ruta: r'C:\Windows\System32\lsass.exe', criticoOProtegido: true, otraSesion: true, otroUsuarioOElevado: true), Tocable.terminado);
       expect(decidir(esElMismo: null), Tocable.nunca);
     });
 
@@ -190,7 +254,7 @@ void main() {
         (true, 'a.exe', false, false, true),
       ]) {
         decidirTocable(
-            esElMismo: mismo, imagen: imagen, criticoOProtegido: critico, otraSesion: sesion, otroUsuarioOElevado: elevado, permisos: noLlamar);
+            esElMismo: mismo, imagen: imagen, parteDeWindows: false, criticoOProtegido: critico, otraSesion: sesion, otroUsuarioOElevado: elevado, permisos: noLlamar);
       }
     });
 
@@ -256,6 +320,13 @@ void main() {
 
     test('un proceso propio se puede tocar', () async {
       expect(p.evaluar(await quieto()), Tocable.si);
+    }, tags: ['nativo']);
+
+    test('una parte de Windows no, aunque sea propia y Windows la deje abrir', () async {
+      // Un programa de System32 que abre la prueba y que no está en ninguna lista por su nombre.
+      final (_, id) = await lanzar('ping.exe', ['-n', '60', '127.0.0.1']);
+      expect(imagenesIntocables, isNot(contains('ping')));
+      expect(p.evaluar(id), Tocable.nunca);
     }, tags: ['nativo']);
 
     test('eco: se pone, se lee y se quita', () async {

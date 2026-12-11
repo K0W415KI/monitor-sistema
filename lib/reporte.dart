@@ -144,7 +144,9 @@ String textoReporte(DatosReporte d, {required bool nombres}) {
     final v = MedidasAcciones.ventana.inSeconds, a = MedidasAcciones.acomodo.inSeconds;
     b.write('Promedios de los $v s anteriores y de $v s con la acción, desde los $a s de empezada; si se deshizo, también de $v s\r\n'
         'desde los $a s de deshecha. Una ventana completa tiene unas 30 muestras. Un programa que no está entre los de mayor\r\n'
-        'consumo queda sin dato en esa muestra: no es 0. En los de la Tienda, «Programa en uso» puede decir no aunque se usen.\r\n');
+        'consumo queda sin dato en esa muestra: no es 0. En los de la Tienda, «Programa en uso» puede decir no aunque se usen.\r\n'
+        'Si «CPU del programa» tiene menos muestras que «CPU total», su promedio puede estar por encima del real: sólo cuenta\r\n'
+        'los momentos en que el programa estaba entre los de mayor consumo.\r\n');
   }
   for (final (i, x) in d.medidas.indexed) {
     b.write('\r\nAcción ${i + 1}\r\n');
@@ -180,6 +182,7 @@ String textoReporte(DatosReporte d, {required bool nombres}) {
     comparar('Frecuencia efectiva', (v) => v.mhz, en(' MHz'));
     comparar('Enchufado', (v) => v.enchufado, siNo);
     comparar('Programa en uso', (v) => v.enUso, siNo);
+    fila('Otras acciones a la vez', si(x.otras));
   }
 
   titulo('Incidentes de esta sesión (los últimos ${BitacoraIncidentes.maximo})');

@@ -83,7 +83,7 @@ procesos abiertos de ese programa, también los que abra después.
 
 | Acción | Qué hace | Se deshace |
 |---|---|---|
-| **Modo eficiencia** | Le pide a Windows que trate al programa como de bajo consumo (EcoQoS). Puede ir más lento; sigue funcionando. | Sí |
+| **Modo eficiencia** | Activa EcoQoS de Windows en el programa. Windows puede hacerlo ir más lento para dejar lugar a otros programas. Sigue funcionando. | Sí |
 | **Pausar** | Detiene el programa. Su ventana no responde hasta **Reanudar**. Pide confirmación. | Sí |
 | **Cerrar** | Le pide que se cierre, como con la X de su ventana. Si a los 5 s sigue abierto, ofrece **Forzar cierre**, que lo termina de golpe. Las dos piden confirmación y pueden perder lo que no esté guardado. | No |
 | **Ignorar 1 h** | No avisa por ese tipo de incidente en ese programa. El incidente se sigue viendo. | Vence solo |
@@ -98,12 +98,16 @@ concluyente ([decisiones](docs/decisiones.md)). Por eso el reporte lleva los dat
   proceso: su número, su hora de creación y una huella del programa, sin el nombre.
 - **Si la app falla.** Lo pausado sigue solo, porque Windows lo reanuda. El modo eficiencia queda puesto hasta que el programa se
   cierra o se vuelve a abrir la app, que lo quita al arrancar. Si otro programa cambió ese ajuste mientras tanto, se respeta.
+- **Al desinstalar la app** con el modo eficiencia puesto, puede quedar así hasta que ese programa se cierre. Conviene usar antes
+  **Deshacer todo**.
 - **Cuándo no se ofrece:**
-  - Partes de Windows, procesos protegidos, los de otra sesión y la propia app: nunca.
+  - Partes de Windows (todo lo que corre desde su carpeta, salvo herramientas como PowerShell, la consola o el Bloc de notas),
+    programas de seguridad conocidos, procesos protegidos, los de otra sesión y la propia app: nunca.
   - Programas abiertos como administrador o por otro usuario: los botones quedan deshabilitados, con «Requiere administrador».
   - Sin un programa claro (carga repartida, Windows Update, Defender, indexación): sólo **Ignorar 1 h**.
   - En incidentes de memoria: sólo **Cerrar** e **Ignorar 1 h**, porque lo demás no la libera.
   - Si Windows no tiene las funciones para pausar (Windows 10), **Pausar** no aparece.
+- **Windows 10:** las acciones se probaron sólo en Windows 11.
 
 ### Historial y privacidad
 

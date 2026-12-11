@@ -111,6 +111,7 @@ void main() {
       recibir(20, 60, 60, null);
       final sigue = textoReporte(DatosReporte(version: '2', windows: 'W', equipo: 'E', ahora: _t, inicio: _t, medidas: x.lista), nombres: false);
       expect(sigue, contains('Duración: sigue\r\n'));
+      expect(sigue, contains('puede estar por encima del real'));
       x.terminar('1', 'secreto|1', _t.add(const Duration(seconds: 79)));
       x.deshacer('1', Resultado.bien);
       recibir(90, 100, 70, 45);
@@ -140,6 +141,7 @@ void main() {
             'Frecuencia efectiva: antes sin dato (0 muestras); con la acción sin dato (0 muestras); después de deshacer sin dato (0 muestras)',
             'Enchufado: antes sí (10 muestras); con la acción sí (16 muestras); después de deshacer sí (6 muestras)',
             'Programa en uso: antes a ratos, 50 % (10 muestras); con la acción no (16 muestras); después de deshacer no (6 muestras)',
+            'Otras acciones a la vez: no',
             '',
             'Acción 2',
             'Hora: 2026-12-10T09:30:00.000',

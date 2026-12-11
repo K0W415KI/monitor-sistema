@@ -145,6 +145,49 @@ void main() {
     expect(x.lista.single.programa, 1);
   });
 
+  group('otras acciones a la vez', () {
+    test('sola, o con otra que terminó antes de lo promediado: no', () {
+      empezar(0, id: 'b', clave: _b);
+      x.terminar('b', _b, _en(10));
+      recibir(12, 80, _m);
+      empezar(81);
+      recibir(82, 160, _m);
+      expect(x.lista.map((m) => m.otras), [false, false]);
+    });
+
+    test('con una en curso en el antes, o que empezó durante: sí, en las dos', () {
+      empezar(0, id: 'b', clave: _b);
+      recibir(2, 40, _m);
+      empezar(41);
+      recibir(42, 60, _m);
+      expect(x.lista.map((m) => m.otras), [true, true]);
+    });
+
+    test('deshecha dentro del antes: sí; en los 10 s que no se promedian, no', () {
+      empezar(0, id: 'b', clave: _b);
+      recibir(2, 20, _m);
+      x.terminar('b', _b, _en(21));
+      x.deshacer('b', Resultado.bien);
+      recibir(22, 50, _m);
+      empezar(51);
+      expect(x.lista.last.otras, isTrue);
+      x = MedidasAcciones();
+      empezar(0);
+      empezar(1, id: 'b', clave: _b);
+      x.terminar('b', _b, _en(9));
+      recibir(10, 70, _m);
+      expect(x.lista.first.otras, isFalse);
+    });
+
+    test('una que sigue en curso cuenta aunque se haya borrado el historial', () {
+      empezar(0, id: 'b', clave: _b);
+      x.olvidar();
+      recibir(2, 20, _m);
+      empezar(21);
+      expect(x.lista.single.otras, isTrue);
+    });
+  });
+
   test('si el reloj se atrasa, lo de antes no se mezcla', () {
     recibir(100, 120, _m);
     recibir(0, 10, _m);

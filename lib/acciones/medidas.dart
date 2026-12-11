@@ -80,6 +80,10 @@ class MedidaAccion {
   /// Cuándo terminó; null mientras sigue.
   DateTime? hasta;
 
+  /// En alguna muestra promediada había otra acción de la app en curso, sobre cualquier programa.
+  bool get otras => _otras;
+  bool _otras = false;
+
   /// Cómo salió deshacerla.
   Resultado? alDeshacer;
   FinAccion? _motivo;
@@ -98,16 +102,21 @@ class MedidaAccion {
 
   double? get minutos => hasta == null ? null : hasta!.difference(desde).inMilliseconds / 60000;
 
-  void _recibir(Muestra m) {
-    if (!aplicada) return;
-    final t = m.hora, h = hasta;
-    if (!t.isAfter(desde)) {
-      if (t.isAfter(_antesDesde!)) antes._sumar(m, _clave);
-    } else if (h == null || !t.isAfter(h)) {
-      if (_enVentana(t, desde)) durante._sumar(m, _clave);
-    } else if (_enVentana(t, h) && (_despuesHasta == null || !t.isAfter(_despuesHasta!)) && fin == FinAccion.deshecha) {
-      _despues._sumar(m, _clave);
-    }
+  void _recibir(Muestra m, bool Function(String id, DateTime t) habiaOtra) {
+    final v = _ventanaDe(m.hora);
+    if (v == null) return;
+    v._sumar(m, _clave);
+    _otras = _otras || habiaOtra(_id!, m.hora);
+  }
+
+  /// En qué promedio entra una muestra de esa hora; null si en ninguno.
+  Ventana? _ventanaDe(DateTime t) {
+    if (!aplicada) return null;
+    final h = hasta;
+    if (!t.isAfter(desde)) return t.isAfter(_antesDesde!) ? antes : null;
+    if (h == null || !t.isAfter(h)) return _enVentana(t, desde) ? durante : null;
+    final cabe = _enVentana(t, h) && (_despuesHasta == null || !t.isAfter(_despuesHasta!));
+    return cabe && fin == FinAccion.deshecha ? _despues : null;
   }
 
   static bool _enVentana(DateTime t, DateTime desde) {
@@ -127,6 +136,9 @@ class MedidasAcciones {
   final _numeros = <String, int>{};
   final _fines = <String, DateTime>{}; // cuándo terminó la última acción sobre cada programa
 
+  /// Desde y hasta cuándo estuvo en curso cada acción, por id: las que siguen y las que terminaron hace menos de una ventana.
+  final _tramos = <String, (DateTime, DateTime?)>{};
+
   /// De la más vieja a la más nueva.
   List<MedidaAccion> get lista => List.unmodifiable(_lista);
 
@@ -137,8 +149,9 @@ class MedidasAcciones {
     while (_recientes.first.hora.isBefore(desde)) {
       _recientes.removeFirst();
     }
+    _tramos.removeWhere((_, x) => x.$2?.isBefore(desde) ?? false);
     for (final x in _lista) {
-      x._recibir(m);
+      x._recibir(m, _habiaOtra);
     }
   }
 
@@ -150,7 +163,17 @@ class MedidasAcciones {
     final limite = desde.subtract(ventana), previa = _fines[clave]?.add(acomodo);
     m._antesDesde = previa != null && previa.isAfter(limite) ? previa : limite;
     _agregar(m);
-    _recientes.forEach(m._recibir);
+    _tramos[id] = (desde, null);
+    for (final x in _recientes) {
+      m._recibir(x, _habiaOtra);
+    }
+  }
+
+  bool _habiaOtra(String id, DateTime t) {
+    for (final MapEntry(:key, value: (desde, hasta)) in _tramos.entries) {
+      if (key != id && !t.isBefore(desde) && (hasta == null || !t.isAfter(hasta))) return true;
+    }
+    return false;
   }
 
   /// Cómo terminó un pedido hecho en [pedido]. Si no empezó ninguna acción con él, queda como no aplicada, salvo que haya
@@ -177,6 +200,7 @@ class MedidasAcciones {
   /// Ya no está en curso. Por qué, se dice con [deshacer] o [quitar]; si nadie lo dice, se cerró el programa.
   void terminar(String id, String clave, DateTime hasta) {
     _fines[clave] = hasta;
+    if (_tramos[id] case (final desde, null)) _tramos[id] = (desde, hasta);
     _de(id)?.hasta ??= hasta;
   }
 

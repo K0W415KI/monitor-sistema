@@ -916,8 +916,8 @@ void main() {
     expect(desde, greaterThan(0));
     final promesas = RegExp(r'enfr|calor|calent|temperatura|batería|energ|consum|rápid|aceler|mejora', caseSensitive: false);
     expect(promesas.allMatches(s.substring(desde, hasta)).map((m) => m[0]), isEmpty);
-    expect(Tx.eficienciaQueHace, 'Windows lo hace ir más lento para dejar lugar a otros programas. Sigue funcionando.');
-    expect(Tx.eficienciaNota, 'En modo eficiencia, Windows hace ir más lento al programa para dejar lugar a otros. Sigue funcionando.');
+    expect(Tx.eficienciaQueHace, 'Windows puede hacerlo ir más lento para dejar lugar a otros programas. Sigue funcionando.');
+    expect(Tx.eficienciaNota, 'En modo eficiencia, Windows puede hacer ir más lento al programa para dejar lugar a otros. Sigue funcionando.');
   });
 
   group('sin desbordes', () {

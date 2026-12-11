@@ -131,8 +131,8 @@ abstract final class Tx {
   static const deshacerTodo = 'Deshacer todo';
   static const automatico = 'automático';
 
-  static const eficienciaQueHace = 'Windows lo hace ir más lento para dejar lugar a otros programas. Sigue funcionando.';
-  static const eficienciaNota = 'En modo eficiencia, Windows hace ir más lento al programa para dejar lugar a otros. Sigue funcionando.';
+  static const eficienciaQueHace = 'Windows puede hacerlo ir más lento para dejar lugar a otros programas. Sigue funcionando.';
+  static const eficienciaNota = 'En modo eficiencia, Windows puede hacer ir más lento al programa para dejar lugar a otros. Sigue funcionando.';
   static const pausarQueHace = 'Detiene el programa. Su ventana no va a responder hasta reanudar.';
   static const quitarQueHace = 'Deja el programa como estaba.';
   static const forzarQueHace = 'Lo cierra de golpe. Antes pide otra confirmación.';

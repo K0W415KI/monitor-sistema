@@ -52,17 +52,42 @@ abstract interface class ControlProcesos {
   int? get ultimoError;
 }
 
-/// Programas que nunca se tocan (§3 del diseño), en minúsculas y sin `.exe`.
+/// Programas que nunca se tocan (§3 del diseño), en minúsculas y sin `.exe`. Además de éstos, los de la carpeta de Windows:
+/// ver [esParteDeWindows]. Los nombres hacen falta igual: de un proceso que no se deja abrir no se conoce la ruta, y algunas
+/// partes de Windows están en otra carpeta.
 const imagenesIntocables = <String>{
   'system', 'registry', 'memory compression', 'secure system', 'lsass', 'services', 'svchost', 'csrss', 'wininit', //
   'winlogon', 'smss', 'dwm', 'explorer', 'audiodg', 'fontdrvhost', 'sihost', 'ctfmon', 'taskmgr',
   'startmenuexperiencehost', 'shellexperiencehost', 'searchhost', 'textinputhost', 'applicationframehost',
   'runtimebroker', 'vmmem', 'vmmemwsl', 'vmcompute', 'hwinfo64', 'hwinfo32',
+  'shellhost', 'taskhostw', 'dllhost', 'conhost', 'openconsole', 'backgroundtaskhost', 'unsecapp', 'wmiprvse', 'wudfhost', //
+  'spoolsv', 'msiexec', 'lsaiso', 'userinit', 'logonui', 'lockapp', 'useroobebroker', 'microsoft.aad.brokerplugin', 'rdpclip',
+  'searchapp', 'systemsettings', 'crossdeviceresume', 'appactions', 'wsl', 'wslhost', 'wslservice',
+  // La protección del equipo: frenarla o cerrarla lo debilita. La de Windows y las más comunes de otras marcas.
+  'smartscreen', 'securityhealthsystray', 'securityhealthservice', 'securityhealthhost', 'mpdefendercoreservice', 'nissrv', //
+  'mssense', 'sensendr', 'csfalconservice', 'csfalconcontainer', 'fortiesnac', 'forticlient', 'fortitray', 'sentinelagent',
+  'cybereason', 'ekrn', 'egui', 'avp', 'avgui', 'avastui', 'mbam', 'mbamservice',
   // La app (al compilar y ya instalada) y su lector de sensores.
   'monitor_sistema', 'monitordelsistema', 'monitor_sensores',
   // Las cargas conocidas del sistema (cargas_conocidas.dart), sin los compiladores.
   'msmpeng', 'tiworker', 'trustedinstaller', 'mousocoreworker', 'searchindexer', 'searchprotocolhost',
 };
+
+/// Lo único de la carpeta de Windows que se puede tocar: herramientas que la persona abre, o que corren sus tareas, y que
+/// puede querer frenar. Nada que Windows necesite para funcionar.
+const herramientasDeWindows = <String>{
+  'powershell', 'cmd', 'cscript', 'wscript', // consolas y guiones
+  'robocopy', 'xcopy', 'tar', 'curl', 'ssh', // copias y transferencias
+  'notepad', 'mspaint', 'calc', 'mstsc', // programas con ventana
+};
+
+/// El ejecutable [ruta] está dentro de la carpeta de Windows ([raiz]) y no es una de las [herramientasDeWindows]. Sin saber
+/// cuál es esa carpeta, se supone que sí.
+bool esParteDeWindows(String ruta, String? raiz) {
+  if (raiz == null || raiz.isEmpty) return true;
+  final r = raiz.toLowerCase(), base = r.endsWith(r'\') ? r : '$r\\';
+  return ruta.toLowerCase().startsWith(base) && !herramientasDeWindows.contains(_sinExe(ruta.split(r'\').last));
+}
 
 String _sinExe(String imagen) {
   final n = imagen.toLowerCase();
@@ -87,11 +112,13 @@ Tocable tocablePorApertura(int estado) => switch (estado) {
     };
 
 /// La decisión de [ControlProcesos.evaluar], sin llamar a Windows. Lo que nunca se toca gana sobre lo que requiere
-/// administrador. [esElMismo] e [imagen] son null si no se pudieron averiguar; [permisos] abre el proceso con los
+/// administrador. [esElMismo] e [imagen] son null si no se pudieron averiguar. [parteDeWindows], por su ruta: ver
+/// [esParteDeWindows]. [permisos] abre el proceso con los
 /// permisos para actuar y sólo se llama si todo lo demás lo permite.
 Tocable decidirTocable({
   required bool? esElMismo,
   required String? imagen,
+  required bool parteDeWindows,
   required bool criticoOProtegido,
   required bool otraSesion,
   required bool otroUsuarioOElevado,
@@ -99,7 +126,7 @@ Tocable decidirTocable({
 }) {
   if (esElMismo == false) return Tocable.terminado;
   if (esElMismo == null || imagen == null || imagenesIntocables.contains(_sinExe(imagen))) return Tocable.nunca;
-  if (criticoOProtegido || otraSesion) return Tocable.nunca;
+  if (parteDeWindows || criticoOProtegido || otraSesion) return Tocable.nunca;
   return otroUsuarioOElevado ? Tocable.requiereAdmin : permisos();
 }
 
@@ -129,6 +156,8 @@ final _getCurrentProcessId = _k32.lookupFunction<Uint32 Function(), int Function
 final _getCurrentProcess = _k32.lookupFunction<IntPtr Function(), int Function()>('GetCurrentProcess');
 final _queryFullName = _k32.lookupFunction<Int32 Function(IntPtr, Uint32, Pointer<Utf16>, Pointer<Uint32>),
     int Function(int, int, Pointer<Utf16>, Pointer<Uint32>)>('QueryFullProcessImageNameW');
+final _getSystemWindowsDirectory =
+    _k32.lookupFunction<Uint32 Function(Pointer<Utf16>, Uint32), int Function(Pointer<Utf16>, int)>('GetSystemWindowsDirectoryW');
 // Las versiones Nt devuelven el motivo en el valor de retorno (ver NtOpenProcess).
 final _ntTerminateProcess = _ntdll.lookupFunction<Int32 Function(IntPtr, Int32), int Function(int, int)>('NtTerminateProcess');
 final _ntSetInformationProcess = _ntdll.lookupFunction<Int32 Function(IntPtr, Int32, Pointer<Uint32>, Uint32), int Function(int, int, Pointer<Uint32>, int)>(
@@ -229,11 +258,17 @@ int? _sesion(int pid) => using((m) {
 
 bool _esOtraSesion(int? sesion) => sesion == null || sesion != _sesionPropia;
 
-/// Nombre de la imagen de un proceso abierto, o null.
-String? _imagen(int h) => using((m) {
+/// Ruta completa del ejecutable de un proceso abierto, o null.
+String? _ruta(int h) => using((m) {
       final buf = m<Uint16>(1024).cast<Utf16>(), largo = m<Uint32>()..value = 1024;
-      return _queryFullName(h, 0, buf, largo) == 0 ? null : buf.toDartString(length: largo.value).split(r'\').last;
+      return _queryFullName(h, 0, buf, largo) == 0 ? null : buf.toDartString(length: largo.value);
     });
+
+/// La carpeta de Windows, de Windows y no del entorno, que cualquiera puede cambiar. null si no contesta.
+final String? _raizWindows = using((m) {
+  final buf = m<Uint16>(260).cast<Utf16>(), n = _getSystemWindowsDirectory(buf, 260);
+  return n == 0 || n >= 260 ? null : buf.toDartString(length: n);
+});
 
 /// Crítico o protegido. Si Windows no contesta, se supone que sí.
 bool _criticoOProtegido(int h) => using((m) {
@@ -312,9 +347,11 @@ class ProcesosWindows implements ControlProcesos {
     final (h, estado) = _abrir(p.pid, _consultar);
     if (h == 0) return estado == _accesoDenegado ? _evaluarPorLista(p) : tocablePorApertura(estado);
     try {
+      final ruta = _ruta(h);
       return decidirTocable(
         esElMismo: _es(h, p.creado),
-        imagen: _imagen(h),
+        imagen: ruta?.split(r'\').last,
+        parteDeWindows: ruta == null || esParteDeWindows(ruta, _raizWindows),
         criticoOProtegido: _criticoOProtegido(h),
         otraSesion: _esOtraSesion(_sesion(p.pid)),
         otroUsuarioOElevado: _deOtroUsuarioOElevado(h),
@@ -339,6 +376,7 @@ class ProcesosWindows implements ControlProcesos {
       return decidirTocable(
         esElMismo: true,
         imagen: x.nombre,
+        parteDeWindows: false, // sin abrirlo no se conoce su ruta; igual no se toca
         criticoOProtegido: false, // no se puede saber; igual no se toca
         otraSesion: _esOtraSesion(x.sesion),
         otroUsuarioOElevado: false,

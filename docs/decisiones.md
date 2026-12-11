@@ -40,7 +40,10 @@ Diseño completo: [acciones sobre programas](superpowers/specs/2026-12-10-accion
    +2,2 °C), el programa frenado hizo entre 26 % y 48 % menos de trabajo y, con la CPU llena, el otro programa hizo entre
    15 % y 35 % más. La carga ajena no fue igual en los dos modos, así que la diferencia no se puede atribuir al modo.
    Los textos de la acción dejaron de decir «con menos energía», que esta medición no comprueba.
-4. **«Crear reporte» lleva el antes y el después de cada modo eficiencia y cada pausa.** Son promedios de los 60 s anteriores, de
+4. **No se toca nada de la carpeta de Windows, salvo unas pocas herramientas, ni los programas de seguridad conocidos.**
+   *Motivo:* sólo con una lista de nombres, partes de Windows abiertas por la propia persona (SmartScreen, el ícono de
+   seguridad, el inicio de sesión de cuentas) se podían pausar o cerrar.
+5. **«Crear reporte» lleva el antes y el después de cada modo eficiencia y cada pausa.** Son promedios de los 60 s anteriores, de
    60 s con la acción y, si se deshizo, de 60 s después, dejando 10 s para que el equipo se acomode: CPU total, del programa y del
    resto, potencia, temperatura, frecuencia, si estaba enchufado y si el programa estaba en uso. Cada promedio dice cuántas
    muestras tiene, y lo que falta es «sin dato». Viven en memoria (las últimas 50) y los programas van numerados, sin nombre.
