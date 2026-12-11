@@ -84,6 +84,7 @@ diferencia clara. Por eso la medición de §9 va primero, y hasta entonces ning�
   `runtimebroker`, `vmmem`, `vmmemwsl`, `vmcompute`, `hwinfo64`, `hwinfo32`, la app y su lector.
 - Todo lo que corre desde la carpeta de Windows, por su ruta real, salvo una lista corta de herramientas de la persona
   (`herramientasDeWindows`: PowerShell, la consola, el Bloc de notas…). Si no se puede leer la ruta, tampoco se toca.
+- Lo instalado en la carpeta de un programa de seguridad conocido (`carpetasDeSeguridad`) o en la de WSL.
 - Las demás partes de Windows y los programas de seguridad más comunes, por nombre (`imagenesIntocables`).
 - Las cargas conocidas del sistema (`cargas_conocidas.dart`), salvo los compiladores.
 
@@ -167,6 +168,7 @@ nombre. En el menú del ícono, «Deshacer todo», sólo si hay algo en curso.
   `pid` + hora de creación y lo que la app va a poner. El archivo no lleva nombres de programas:
   para el tope y los «Deshacer» del día los identifica con una huella de su `clave`.
 - Justo antes de actuar o revertir se vuelve a comprobar `pid` + hora de creación: Windows reutiliza los números.
+- Deshacer se intenta siempre, aunque el programa haya pasado a ser de los que nunca se tocan.
 - Al revertir, sólo se toca lo que sigue como lo dejó la app. Si el programa u otra herramienta lo cambió, se respeta.
 - Los procesos nuevos con la misma `clave` también reciben la acción, a más tardar en la lectura siguiente.
 - **Al salir** (menú, actualización, cierre de sesión) se revierte todo antes de terminar, dentro del tiempo que ya tiene

@@ -108,7 +108,8 @@ void main() {
         'smartscreen', 'securityhealthsystray', 'securityhealthservice', 'securityhealthhost', 'shellhost', 'taskhostw', 'dllhost', //
         'useroobebroker', 'microsoft.aad.brokerplugin', 'rdpclip', 'unsecapp', 'conhost', 'openconsole', 'searchapp', 'lockapp', 'logonui',
         'backgroundtaskhost', 'systemsettings', 'wslhost', 'wslservice', 'wsl', 'spoolsv', 'wudfhost', 'wmiprvse', 'lsaiso', 'userinit',
-        'crossdeviceresume', 'appactions', 'msiexec',
+        'crossdeviceresume', 'appactions', 'msiexec', 'wslrelay', 'msrdc', 'windowspackagemanagerserver', 'gameinputredistservice',
+        'gameinputrawinputproxy', 'xboxservice',
       ]) {
         expect(claveIntocable(claveApp(i, r'C:\x')), isTrue, reason: i);
       }
@@ -118,6 +119,7 @@ void main() {
       for (final i in [
         'msmpeng', 'mpdefendercoreservice', 'nissrv', 'mssense', 'sensendr', 'csfalconservice', 'csfalconcontainer', 'fortiesnac', 'forticlient', //
         'fortitray', 'sentinelagent', 'cybereason', 'ekrn', 'egui', 'avp', 'avgui', 'avastui', 'mbam', 'mbamservice',
+        'csfalconuihost', 'dlpuseragent', 'mpextms', 'msddsk', 'sechealthui',
       ]) {
         expect(claveIntocable(claveApp(i, r'C:\Program Files\x')), isTrue, reason: i);
       }
@@ -192,6 +194,63 @@ void main() {
       expect(parte(r'C:\Program Files\A\a.exe', raiz: null), isTrue);
       expect(parte(r'C:\Program Files\A\a.exe', raiz: ''), isTrue);
     });
+
+    test('las otras formas de escribir la misma ruta', () {
+      for (final r in [r'\\?\C:\Windows\System32\x.exe', r'C:\Windows\System32\..\x.exe', r'C:\Temp\..\Windows\.\x.exe']) {
+        expect(parte(r), isTrue, reason: r);
+      }
+      for (final r in [r'\\?\C:\Windows\System32\cmd.exe', r'\\?\UNC\servidor\c\x.exe', r'\\servidor\Windows\x.exe', r'C:\Windows\..\x\a.exe']) {
+        expect(parte(r), isFalse, reason: r);
+      }
+      expect(esParteDeWindows(r'\\?\UNC\servidor\win\x.exe', r'\\servidor\win'), isTrue);
+    });
+  });
+
+  group('programas de seguridad por su carpeta', () {
+    test('están en el primer o segundo nivel de las carpetas de programas', () {
+      for (final r in [
+        r'C:\Program Files\CrowdStrike\CsOtro.exe',
+        r'c:\PROGRAM FILES\crowdstrike\x.exe',
+        r'\\?\C:\Program Files\Fortinet\FortiClient\x.exe',
+        r'D:\Program Files (x86)\Mimecast\Servicio\x.exe',
+        r'C:\ProgramData\Microsoft\Windows Defender\Platform\4.18\x.exe',
+        r'C:\Program Files\Windows Defender Advanced Threat Protection\x.exe',
+        r'C:\Program Files\Common Files\McAfee\Platform\x.exe',
+        r'C:\Program Files\Norton Security\Engine\x.exe',
+        r'C:\Program Files (x86)\Cisco\Cisco AnyConnect Secure Mobility Client\vpnui.exe',
+        r'C:\Program Files (x86)\Cisco\Cisco Secure Client\UI\csc_ui.exe',
+        r'C:\Users\persona\AppData\Local\Programs\Zscaler\x.exe',
+        r'C:\Program Files\Git\..\ESET\x.exe',
+        r'C:\Program Files\WindowsApps\Microsoft.SecHealthUI_1000.1_x64__8wekyb3d8bbwe\x.exe',
+        r'C:\Program Files\WSL\x.exe',
+      ]) {
+        expect(esCarpetaProtegida(r), isTrue, reason: r);
+      }
+      for (final v in carpetasDeSeguridad) {
+        expect(v, v.toLowerCase());
+        expect(esCarpetaProtegida('C:\\Program Files\\$v\\x.exe'), isTrue, reason: v);
+      }
+    });
+
+    test('lo demás no: nombre parecido, más adentro, otra carpeta o sólo el nombre del archivo', () {
+      for (final r in [
+        r'C:\Program Files\ESETools\x.exe',
+        r'C:\Program Files\AVGenio\x.exe',
+        r'C:\Program Files\Mi ESET\x.exe',
+        r'C:\Program Files\A\B\ESET\x.exe',
+        r'C:\Program Files\ESET.exe',
+        r'C:\Program Files\Cisco\Webex\x.exe',
+        r'C:\Program Files\WSLTools\x.exe',
+        r'C:\Program Files\A\WSL\x.exe',
+        r'C:\Proyectos\ESET\x.exe',
+        r'C:\Users\persona\ESET\x.exe',
+        r'C:\Users\persona\AppData\Local\ESET\x.exe',
+        r'C:\Otra\Program Files\ESET\x.exe',
+        r'C:\Program Files\HandBrake\HandBrake.exe',
+      ]) {
+        expect(esCarpetaProtegida(r), isFalse, reason: r);
+      }
+    });
   });
 
   group('qué se puede tocar', () {
@@ -207,7 +266,7 @@ void main() {
         decidirTocable(
           esElMismo: esElMismo,
           imagen: ruta?.split(r'\').last,
-          parteDeWindows: ruta == null || esParteDeWindows(ruta, r'C:\Windows'),
+          carpetaIntocable: ruta == null || rutaIntocable(ruta, r'C:\Windows'),
           criticoOProtegido: criticoOProtegido,
           otraSesion: otraSesion,
           otroUsuarioOElevado: otroUsuarioOElevado,
@@ -233,6 +292,7 @@ void main() {
           expect(decidir(otraSesion: true, otroUsuarioOElevado: elevado, permisos: permisos), Tocable.nunca, reason: caso);
           expect(decidir(ruta: r'C:\x\Taskmgr.exe', otroUsuarioOElevado: elevado, permisos: permisos), Tocable.nunca, reason: caso);
           expect(decidir(ruta: r'C:\Windows\System32\x.exe', otroUsuarioOElevado: elevado, permisos: permisos), Tocable.nunca, reason: caso);
+          expect(decidir(ruta: r'C:\Program Files\CrowdStrike\x.exe', otroUsuarioOElevado: elevado, permisos: permisos), Tocable.nunca, reason: caso);
           expect(decidir(ruta: null, otroUsuarioOElevado: elevado, permisos: permisos), Tocable.nunca, reason: caso);
         }
       }
@@ -254,7 +314,7 @@ void main() {
         (true, 'a.exe', false, false, true),
       ]) {
         decidirTocable(
-            esElMismo: mismo, imagen: imagen, parteDeWindows: false, criticoOProtegido: critico, otraSesion: sesion, otroUsuarioOElevado: elevado, permisos: noLlamar);
+            esElMismo: mismo, imagen: imagen, carpetaIntocable: false, criticoOProtegido: critico, otraSesion: sesion, otroUsuarioOElevado: elevado, permisos: noLlamar);
       }
     });
 

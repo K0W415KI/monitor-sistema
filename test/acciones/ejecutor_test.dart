@@ -92,7 +92,7 @@ class _Equipo implements ControlProcesos {
     final p = _de(id);
     ultimoError = p == null || p.fallaPoner ? -2 : 0;
     if (p == null || p.fallaPoner) return false;
-    expect(p.tocable, Tocable.si);
+    if (e == _eficiente) expect(p.tocable, Tocable.si); // deshacer se intenta siempre
     p.eco = e;
     return true;
   }
@@ -519,8 +519,22 @@ void main() {
       expect(enArchivo(), isEmpty);
     });
 
-    test('nunca puede ser un error pasajero: la entrada queda y extender termina de deshacer', () {
-      for (final fallar in <void Function(_P, bool)>[(p, si) => p.tocable = si ? Tocable.nunca : Tocable.si, (p, si) => p.fallaLeer = si]) {
+    test('se deshace aunque ahora el programa sea de los que no se tocan', () {
+      for (final t in [Tocable.nunca, Tocable.requiereAdmin]) {
+        final p = eq.abrir(a, _nuncaEco), q = eq.abrir(b);
+        ej.aplicar(a, TipoAccion.eficiencia);
+        ej.aplicar(b, TipoAccion.eficiencia);
+        p.tocable = q.tocable = t;
+        expect(ej.revertir(a), Resultado.bien, reason: t.name);
+        ej.revertirTodo();
+        expect([p.eco, q.eco], [_nuncaEco, _normal], reason: t.name);
+        expect(enArchivo(), isEmpty);
+        p.vivo = q.vivo = false;
+      }
+    });
+
+    test('un error pasajero: la entrada queda y extender termina de deshacer', () {
+      for (final fallar in <void Function(_P, bool)>[(p, si) => p.fallaPoner = si, (p, si) => p.fallaLeer = si]) {
         final p = eq.abrir(a);
         ej.aplicar(a, TipoAccion.eficiencia);
         fallar(p, true);
@@ -737,12 +751,21 @@ void main() {
     test('el que falla queda para el próximo arranque', () {
       final p = eq.abrir(a);
       ej.aplicar(a, TipoAccion.eficiencia);
-      p.tocable = Tocable.nunca;
+      p.fallaPoner = true;
       expect(relanzado().recuperar(), 0);
       expect(enArchivo().single.id, p.id);
-      p.tocable = Tocable.si;
+      p.fallaPoner = false;
       expect(relanzado().recuperar(), 1);
       expect(p.eco, _normal);
+    });
+
+    test('recupera aunque ahora el programa sea de los que no se tocan', () {
+      final p = eq.abrir(a, _nuncaEco);
+      ej.aplicar(a, TipoAccion.eficiencia);
+      p.tocable = Tocable.nunca;
+      expect(relanzado().recuperar(), 1);
+      expect(p.eco, _nuncaEco);
+      expect(enArchivo(), isEmpty);
     });
 
     test('no pierde el tope ni los «Deshacer» del día', () {

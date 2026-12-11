@@ -338,6 +338,8 @@ class Ejecutor {
 
   /// Devuelve a cada proceso el estado que tenía, sólo si sigue como lo dejó la app. Una entrada sale del diario cuando
   /// ya no hay nada que deshacer; si el proceso vive y no se pudo, queda. No guarda.
+  /// Se intenta aunque ahora el proceso sea de los que no se tocan: el cambio lo hizo la app. [ControlProcesos.ponerEco]
+  /// comprueba que sea el mismo.
   ({int restaurados, int respetados, int quedan}) _restaurar(List<EntradaDiario> entradas) {
     var restaurados = 0, respetados = 0, quedan = 0;
     for (final e in [...entradas]) {
@@ -348,7 +350,7 @@ class Ejecutor {
       } else if (e.antes == e.puso || (ahora != null && ahora != e.puso)) {
         respetados++;
         _borrar(e);
-      } else if (ahora != null && tocable == Tocable.si && procesos.ponerEco(e.id, e.antes)) {
+      } else if (ahora != null && procesos.ponerEco(e.id, e.antes)) {
         restaurados++;
         _borrar(e);
       } else if (procesos.evaluar(e.id) == Tocable.terminado) {

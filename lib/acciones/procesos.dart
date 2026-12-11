@@ -52,8 +52,8 @@ abstract interface class ControlProcesos {
   int? get ultimoError;
 }
 
-/// Programas que nunca se tocan (§3 del diseño), en minúsculas y sin `.exe`. Además de éstos, los de la carpeta de Windows:
-/// ver [esParteDeWindows]. Los nombres hacen falta igual: de un proceso que no se deja abrir no se conoce la ruta, y algunas
+/// Programas que nunca se tocan (§3 del diseño), en minúsculas y sin `.exe`. Además de éstos, los de algunas carpetas:
+/// ver [rutaIntocable]. Los nombres hacen falta igual: de un proceso que no se deja abrir no se conoce la ruta, y algunas
 /// partes de Windows están en otra carpeta.
 const imagenesIntocables = <String>{
   'system', 'registry', 'memory compression', 'secure system', 'lsass', 'services', 'svchost', 'csrss', 'wininit', //
@@ -63,8 +63,10 @@ const imagenesIntocables = <String>{
   'shellhost', 'taskhostw', 'dllhost', 'conhost', 'openconsole', 'backgroundtaskhost', 'unsecapp', 'wmiprvse', 'wudfhost', //
   'spoolsv', 'msiexec', 'lsaiso', 'userinit', 'logonui', 'lockapp', 'useroobebroker', 'microsoft.aad.brokerplugin', 'rdpclip',
   'searchapp', 'systemsettings', 'crossdeviceresume', 'appactions', 'wsl', 'wslhost', 'wslservice',
+  'wslrelay', 'msrdc', 'windowspackagemanagerserver', 'gameinputredistservice', 'gameinputrawinputproxy', 'xboxservice',
   // La protección del equipo: frenarla o cerrarla lo debilita. La de Windows y las más comunes de otras marcas.
   'smartscreen', 'securityhealthsystray', 'securityhealthservice', 'securityhealthhost', 'mpdefendercoreservice', 'nissrv', //
+  'dlpuseragent', 'mpextms', 'sechealthui', 'csfalconuihost', 'msddsk',
   'mssense', 'sensendr', 'csfalconservice', 'csfalconcontainer', 'fortiesnac', 'forticlient', 'fortitray', 'sentinelagent',
   'cybereason', 'ekrn', 'egui', 'avp', 'avgui', 'avastui', 'mbam', 'mbamservice',
   // La app (al compilar y ya instalada) y su lector de sensores.
@@ -85,8 +87,69 @@ const herramientasDeWindows = <String>{
 /// cuál es esa carpeta, se supone que sí.
 bool esParteDeWindows(String ruta, String? raiz) {
   if (raiz == null || raiz.isEmpty) return true;
-  final r = raiz.toLowerCase(), base = r.endsWith(r'\') ? r : '$r\\';
-  return ruta.toLowerCase().startsWith(base) && !herramientasDeWindows.contains(_sinExe(ruta.split(r'\').last));
+  final partes = _partesDeRuta(ruta);
+  return _empiezaCon(partes, _partesDeRuta(raiz)) && !herramientasDeWindows.contains(_sinExe(partes.last));
+}
+
+/// Carpetas de programas de seguridad, en minúsculas. Vale el nombre entero, solo o seguido de más palabras: «norton» es
+/// también «Norton Security», pero «eset» no es «ESETools».
+const carpetasDeSeguridad = <String>{
+  'windows defender', 'microsoft defender', 'windows security', 'microsoft.sechealthui', // de Windows
+  'crowdstrike', 'fortinet', 'mimecast', 'sentinelone', 'eset', 'avast', 'avg', 'bitdefender', 'kaspersky', 'mcafee', //
+  'trellix', 'norton', 'nortonlifelock', 'symantec', 'sophos', 'trend micro', 'malwarebytes', 'cylance', 'carbon black',
+  'palo alto networks', 'cybereason', 'webroot', 'f-secure', 'withsecure', 'panda security', 'check point', 'checkpoint',
+  'cisco anyconnect', 'cisco secure client', 'zscaler', 'netskope', 'tanium', 'qualys', 'secureworks',
+};
+
+/// El ejecutable [ruta] está en una de las [carpetasDeSeguridad], en el primer o segundo nivel de las carpetas donde se
+/// instalan los programas (la del fabricante o la del producto), o en la de WSL.
+bool esCarpetaProtegida(String ruta) {
+  final p = _partesDeRuta(ruta);
+  if (p.length < 4 || !p.first.endsWith(':')) return false; // unidad, carpeta de programas, la del programa y el archivo
+  final int desde;
+  if (p[1] == 'program files' || p[1] == 'program files (x86)' || p[1] == 'programdata') {
+    desde = 2;
+  } else if (p[1] == 'users' && p.length > 7 && p[3] == 'appdata' && p[4] == 'local' && p[5] == 'programs') {
+    desde = 6;
+  } else {
+    return false;
+  }
+  if (p[1] == 'program files' && p[2] == 'wsl') return true;
+  bool seguridad(String carpeta) =>
+      carpetasDeSeguridad.any((s) => carpeta.startsWith(s) && (carpeta.length == s.length || ' _'.contains(carpeta[s.length])));
+  return p.sublist(desde, p.length - 1).take(2).any(seguridad);
+}
+
+/// Por la carpeta en la que está, ese ejecutable no se toca.
+bool rutaIntocable(String ruta, String? raizWindows) => esParteDeWindows(ruta, raizWindows) || esCarpetaProtegida(ruta);
+
+/// Las partes de una ruta en minúsculas, con `.` y `..` resueltos y sin el prefijo `\\?\`. Una de red empieza con `\\`, para
+/// no confundirla con una de este equipo.
+List<String> _partesDeRuta(String ruta) {
+  var r = ruta.toLowerCase();
+  if (r.startsWith(r'\\?\unc\')) {
+    r = '\\\\${r.substring(8)}';
+  } else if (r.startsWith(r'\\?\')) {
+    r = r.substring(4);
+  }
+  final partes = [if (r.startsWith(r'\\')) r'\\'];
+  for (final x in r.split(r'\')) {
+    if (x.isEmpty || x == '.') continue;
+    if (x != '..') {
+      partes.add(x);
+    } else if (partes.length > 1) {
+      partes.removeLast();
+    }
+  }
+  return partes;
+}
+
+bool _empiezaCon(List<String> partes, List<String> base) {
+  if (partes.length <= base.length) return false;
+  for (var i = 0; i < base.length; i++) {
+    if (partes[i] != base[i]) return false;
+  }
+  return true;
 }
 
 String _sinExe(String imagen) {
@@ -112,13 +175,13 @@ Tocable tocablePorApertura(int estado) => switch (estado) {
     };
 
 /// La decisión de [ControlProcesos.evaluar], sin llamar a Windows. Lo que nunca se toca gana sobre lo que requiere
-/// administrador. [esElMismo] e [imagen] son null si no se pudieron averiguar. [parteDeWindows], por su ruta: ver
-/// [esParteDeWindows]. [permisos] abre el proceso con los
+/// administrador. [esElMismo] e [imagen] son null si no se pudieron averiguar. [carpetaIntocable], por su ruta: ver
+/// [rutaIntocable]. [permisos] abre el proceso con los
 /// permisos para actuar y sólo se llama si todo lo demás lo permite.
 Tocable decidirTocable({
   required bool? esElMismo,
   required String? imagen,
-  required bool parteDeWindows,
+  required bool carpetaIntocable,
   required bool criticoOProtegido,
   required bool otraSesion,
   required bool otroUsuarioOElevado,
@@ -126,7 +189,7 @@ Tocable decidirTocable({
 }) {
   if (esElMismo == false) return Tocable.terminado;
   if (esElMismo == null || imagen == null || imagenesIntocables.contains(_sinExe(imagen))) return Tocable.nunca;
-  if (parteDeWindows || criticoOProtegido || otraSesion) return Tocable.nunca;
+  if (carpetaIntocable || criticoOProtegido || otraSesion) return Tocable.nunca;
   return otroUsuarioOElevado ? Tocable.requiereAdmin : permisos();
 }
 
@@ -351,7 +414,7 @@ class ProcesosWindows implements ControlProcesos {
       return decidirTocable(
         esElMismo: _es(h, p.creado),
         imagen: ruta?.split(r'\').last,
-        parteDeWindows: ruta == null || esParteDeWindows(ruta, _raizWindows),
+        carpetaIntocable: ruta == null || rutaIntocable(ruta, _raizWindows),
         criticoOProtegido: _criticoOProtegido(h),
         otraSesion: _esOtraSesion(_sesion(p.pid)),
         otroUsuarioOElevado: _deOtroUsuarioOElevado(h),
@@ -376,7 +439,7 @@ class ProcesosWindows implements ControlProcesos {
       return decidirTocable(
         esElMismo: true,
         imagen: x.nombre,
-        parteDeWindows: false, // sin abrirlo no se conoce su ruta; igual no se toca
+        carpetaIntocable: false, // sin abrirlo no se conoce su ruta; igual no se toca
         criticoOProtegido: false, // no se puede saber; igual no se toca
         otraSesion: _esOtraSesion(x.sesion),
         otroUsuarioOElevado: false,
