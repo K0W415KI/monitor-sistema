@@ -31,7 +31,8 @@ const _tope = Duration(seconds: 60);
 /// Argumento con el que esta misma herramienta hace de app que se corta.
 const _intermedio = '--intermedio';
 
-/// El programa de prueba. Modos: `cpu` ocupa un hilo, `quieto` no hace nada, `ventana` se cierra al pedírselo y `terca` no.
+/// El programa de prueba. Modos: `cpu` ocupa un hilo, `quieto` no hace nada, `ventana` se cierra al pedírselo, `terca` no y
+/// `ventana-cpu` es una ventana que además ocupa un hilo.
 /// Avisa por la salida «listo» y cada pedido de cierre. Recibe el modo, el pid de quien lo abre (si termina, termina) y, si
 /// va a tener un hijo, el archivo que se lo pide: entonces abre otro igual y dice su pid. No se le habla por la entrada
 /// porque a un programa .NET sin consola no le llega lo que escribe Dart.
@@ -76,14 +77,16 @@ static class Programa {
     }
     Console.WriteLine("hijo " + hijo.Id);
   }
+  static void Ocupar() { double d = 1; while (d > 0) d = d * 0.999999 + 1e-6; }
   [STAThread]
   static void Main(string[] a) {
     new Thread(delegate() { Vigilar(a[1]); }) { IsBackground = true }.Start();
     if (a.Length > 2) new Thread(delegate() { TenerHijo(a[2]); }) { IsBackground = true }.Start();
     using (new System.Threading.Timer(delegate { Environment.Exit(4); }, null, 900000, -1)) {
-      if (a[0] == "ventana" || a[0] == "terca") { Application.Run(new Ventana(a[0] == "terca")); return; }
+      if (a[0] == "ventana-cpu") new Thread(Ocupar) { IsBackground = true }.Start();
+      if (a[0].StartsWith("ventana") || a[0] == "terca") { Application.Run(new Ventana(a[0] == "terca")); return; }
       Console.WriteLine("listo");
-      if (a[0] == "cpu") { double d = 1; while (d > 0) d = d * 0.999999 + 1e-6; }
+      if (a[0] == "cpu") Ocupar();
       Thread.Sleep(Timeout.Infinite);
     }
   }
@@ -235,13 +238,25 @@ class _Prueba {
     return (x, (pid: q.pid, creado: q.creado));
   }
 
-  /// Entre una comprobación y la otra: nada queda puesto ni abierto.
+  /// Entre una comprobación y la otra: nada queda puesto ni abierto. Hace todos los pasos aunque alguno falle, y al final
+  /// lanza la primera falla: un error al deshacer no deja programas abiertos, ni queda tapado por otro posterior.
   Future<void> limpiar() async {
-    for (final c in _canales) {
-      await c.revertirTodo().timeout(const Duration(seconds: 10), onTimeout: () => (sinDeshacer: const <String>{}, codigo: null));
-      await c.detener();
+    (Object, StackTrace)? falla;
+    for (final paso in <Future<void> Function()>[
+      for (final c in _canales) ...[() => c.revertirTodo().timeout(const Duration(seconds: 10)), c.detener],
+      _terminarProgramas,
+    ]) {
+      try {
+        await paso();
+      } catch (e, pila) {
+        falla ??= (e, pila);
+      }
     }
     _canales.clear();
+    if (falla case (final e, final pila)) Error.throwWithStackTrace(e, pila);
+  }
+
+  Future<void> _terminarProgramas() async {
     cerrarProgramas();
     for (final x in [..._otros, for (final p in _creados) ?p.proceso]) {
       await x.exitCode.timeout(const Duration(seconds: 30), onTimeout: () => -1);
@@ -313,9 +328,12 @@ class _Prueba {
     final r = await c.cerrar(p.clave);
     _exigir(r.resultado == Resultado.bien && r.ventanas == 1, 'el pedido llega a su ventana (dio $r)');
     await _hasta(() => p.lineas.contains('cierre'), 'que la ventana reciba el pedido');
+    int? salio; // lo dice Windows por el handle de Dart, no el canal
+    unawaited(p.proceso!.exitCode.then((c) => salio = c));
     while (reloj.elapsed < U.esperaCierre) {
       await Future<void>.delayed(U.sondeoCierre);
-      _exigir(await c.sigueAbierto(p.clave), 'sigue abierto a los ${reloj.elapsed.inMilliseconds} ms');
+      _exigir(await c.sigueAbierto(p.clave), 'el canal dice que sigue abierto a los ${reloj.elapsed.inMilliseconds} ms');
+      _exigir(salio == null, 'el proceso sigue vivo a los ${reloj.elapsed.inMilliseconds} ms (salió con $salio)');
     }
     _bien(await c.forzar(p.clave), 'forzar el cierre');
     await p.proceso!.exitCode.timeout(_tope, onTimeout: () => throw const _Falla('no terminó al forzarlo'));
@@ -346,7 +364,7 @@ class _Prueba {
   Future<void> otroPrograma() async {
     final p = await abrir('prueba_elegido', 'ventana');
     // El caso más parecido posible: el mismo nombre de archivo en otra carpeta.
-    final igual = await abrir('prueba_elegido', 'ventana', subcarpeta: 'otra'), distinto = await abrir('prueba_ajeno', 'cpu');
+    final igual = await abrir('prueba_elegido', 'ventana-cpu', subcarpeta: 'otra'), distinto = await abrir('prueba_ajeno', 'cpu');
     final otros = [igual, distinto], antes = [for (final o in otros) o.eco], c = await canal(datos('otro'));
     _exigir({p.clave, igual.clave, distinto.clave}.length == 3, 'son tres programas distintos');
     Future<void> intactos(String cuando) async {
@@ -354,7 +372,8 @@ class _Prueba {
         _exigir(o.vivo && o.eco == antes[i], 'los otros siguen igual $cuando');
       }
       _exigir(!igual.lineas.contains('cierre'), 'al otro no le llega el pedido de cierre');
-      await distinto.trabaja(cuando);
+      await igual.trabaja('$cuando, el del mismo nombre');
+      await distinto.trabaja('$cuando, el de otro nombre');
     }
 
     _bien(await c.aplicar(p.clave, TipoAccion.eficiencia), 'poner el modo eficiencia');
@@ -378,6 +397,7 @@ class _Prueba {
     final d = datos('corte');
     final pausado = await abrir('prueba_corte_pausa', 'cpu'), frenado = await abrir('prueba_corte_eficiencia', 'quieto');
     final testigo = await abrir('prueba_testigo', 'cpu'), antes = frenado.eco;
+    _exigir(antes != _eficiente, 'el programa empieza sin modo eficiencia');
     final (lanzado, app) = await appAparte(d, pausar: pausado, frenar: frenado);
     _exigir(frenado.eco == _eficiente, 'el proceso intermedio puso el modo eficiencia');
     await quieto(pausado, testigo);

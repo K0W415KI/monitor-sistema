@@ -434,6 +434,14 @@ void main() {
       await _vaciar();
     }
 
+    /// Espera lo que haga falta: los plazos reales se estiran con el equipo ocupado.
+    Future<void> hasta(bool Function() listo) async {
+      final r = Stopwatch()..start();
+      while (!listo() && r.elapsed < const Duration(seconds: 20)) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+    }
+
     /// No se tocó nada, se abrió la ventana en Rendimiento y ahí lo dice.
     void noCorresponde(String texto) {
       expect(ventana.mostradas, 1);
@@ -575,7 +583,7 @@ void main() {
         ahora = ahora.add(const Duration(minutes: 1));
         await recibir([_con(_a)]);
         await clic(boton);
-        await Future<void>.delayed(const Duration(milliseconds: 40));
+        await hasta(() => ventana.mostradas > 0);
         expect(canal.pedidos, isEmpty);
         noCorresponde(Tx.sinComprobar('HandBrake'));
         expect(estado.incidenteSeleccionado, 'cpu:');
@@ -588,9 +596,15 @@ void main() {
         canal.tocable = null;
         ahora = ahora.add(const Duration(minutes: 1));
         await recibir([_con(_a)]);
-        await clic(boton);
-        await recibir([]);
-        await Future<void>.delayed(const Duration(milliseconds: 40));
+        ventana.emitir(ClicNotificacion('cpu:', boton));
+        // Sólo microtareas: el clic llega a esperar, y el plazo no puede vencer antes de que termine el incidente.
+        for (var i = 0; i < 20; i++) {
+          await Future<void>.value();
+        }
+        expect(ventana.mostradas, 0);
+        proveedor.lista = [];
+        estado.recibir(muestra());
+        await hasta(() => ventana.mostradas > 0);
         expect(canal.pedidos, isEmpty);
         noCorresponde(Tx.avisoVencido);
       });
