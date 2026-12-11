@@ -282,9 +282,21 @@ class Avisos {
 
   Future<void> _ponerEficiencia(String id, String boton) async {
     final acciones = _acciones, antes = _objetivoDe(id, boton);
-    final puede = acciones != null && antes != null && await _tocable(acciones, antes.clave) == Tocable.si;
+    if (acciones == null || antes == null) return _noCorresponde(id, Tx.avisoVencido);
+    final t = await _tocable(acciones, antes.clave);
     final o = _objetivoDe(id, boton); // pudo cambiar mientras tanto
-    if (!puede || o == null) return _noCorresponde(id, Tx.avisoVencido);
+    if (o == null) return _noCorresponde(id, Tx.avisoVencido);
+    if (acciones.enCurso(o.clave) != null) {
+      // Cambiar una acción por otra se decide viendo cuál está puesta.
+      _anotar('el botón de $id no hace nada: ese programa ya tiene una acción');
+      return _abrir(id);
+    }
+    if (t == null) {
+      _anotar('el botón de $id no hace nada: no se supo a tiempo si se puede');
+      acciones.decir(Tx.sinComprobar(o.nombre));
+      return _abrir(id);
+    }
+    if (t != Tocable.si) return _noCorresponde(id, Tx.avisoVencido);
     _contar(id, o.clave, Tx.modoEficiencia, await acciones.aplicar(o, TipoAccion.eficiencia));
   }
 

@@ -195,6 +195,7 @@ abstract final class Tx {
   static String sePusoEnEficiencia(String n) => 'Se puso $n en modo eficiencia.';
   static String usaDeLaCpu(String n, String pct) => '$n usa el $pct de la CPU';
   static const avisoVencido = 'Ese aviso ya no corresponde a lo que pasa ahora. No se cambió ningún programa.';
+  static String sinComprobar(String n) => 'No se cambió nada: todavía no se pudo comprobar si se puede actuar sobre $n. Se puede intentar desde esta ventana.';
   static const deshacerVencido = 'Ese aviso ya no corresponde: el cambio que deshacía ya no está puesto.';
 
   // Datos de incidentes por regla

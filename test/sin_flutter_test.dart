@@ -30,4 +30,8 @@ void main() {
   test('el lector (y lo que importa) no arrastra Flutter: los scripts de tool/ corren con dart run', () {
     expect(_flutterAlcanzable('lib/lector.dart'), isEmpty);
   });
+
+  test('el isolate de acciones tampoco: tool/probar_acciones.dart usa el código real', () {
+    expect(_flutterAlcanzable('lib/acciones/isolate.dart'), isEmpty);
+  });
 }

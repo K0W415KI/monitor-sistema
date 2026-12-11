@@ -76,9 +76,10 @@ class _Canal extends CanalSimulado {
   Resultado alAplicar = Resultado.bien, alRevertir = Resultado.bien;
   Set<String> trabados = {};
   Completer<void>? demora;
+  Completer<Tocable>? respuesta;
 
   @override
-  Future<Tocable> evaluar(String clave) async => tocable ?? await Completer<Tocable>().future;
+  Future<Tocable> evaluar(String clave) async => await respuesta?.future ?? tocable ?? await Completer<Tocable>().future;
 
   @override
   Future<Hecho> aplicar(String clave, TipoAccion t) async {
@@ -532,6 +533,67 @@ void main() {
           noCorresponde(Tx.avisoVencido);
         });
       }
+
+      for (final (que, tipo) in [('la pausa', TipoAccion.pausa), ('el modo eficiencia', TipoAccion.eficiencia)]) {
+        test('si mientras tanto se puso $que en ese programa, no cambia nada y abre el incidente', () async {
+          await recibir([_con(_a)]);
+          final boton = botones().first;
+          await control.elegir(_a, tipo);
+          final curso = control.enCurso.single;
+          canal.pedidos.clear();
+          await clic(boton);
+          expect(canal.pedidos, isEmpty);
+          expect(control.enCurso.single, same(curso));
+          expect(ventana.mostradas, 1);
+          expect(estado.incidenteSeleccionado, 'cpu:');
+          expect(pedidos.avisoFuera(null), isNull);
+        });
+      }
+
+      test('también si se puso mientras se averiguaba si se lo puede tocar', () async {
+        await recibir([_con(_a)]);
+        final boton = botones().first;
+        await recibir([]); // se olvida lo averiguado
+        final respuesta = canal.respuesta = Completer<Tocable>();
+        ahora = ahora.add(const Duration(minutes: 1));
+        await recibir([_con(_a)]);
+        await clic(boton);
+        await control.elegir(_a, TipoAccion.pausa);
+        canal.pedidos.clear();
+        respuesta.complete(Tocable.si);
+        await _vaciar();
+        expect(canal.pedidos, isEmpty);
+        expect(control.enCurso.single.tipo, TipoAccion.pausa);
+        expect(estado.incidenteSeleccionado, 'cpu:');
+      });
+
+      test('si no se llega a saber si se lo puede tocar, no dice que venció: abre el incidente y lo explica', () async {
+        await recibir([_con(_a)]);
+        final boton = botones().first;
+        await recibir([]);
+        canal.tocable = null;
+        ahora = ahora.add(const Duration(minutes: 1));
+        await recibir([_con(_a)]);
+        await clic(boton);
+        await Future<void>.delayed(const Duration(milliseconds: 40));
+        expect(canal.pedidos, isEmpty);
+        noCorresponde(Tx.sinComprobar('HandBrake'));
+        expect(estado.incidenteSeleccionado, 'cpu:');
+      });
+
+      test('si en esa espera el incidente termina, sí venció', () async {
+        await recibir([_con(_a)]);
+        final boton = botones().first;
+        await recibir([]);
+        canal.tocable = null;
+        ahora = ahora.add(const Duration(minutes: 1));
+        await recibir([_con(_a)]);
+        await clic(boton);
+        await recibir([]);
+        await Future<void>.delayed(const Duration(milliseconds: 40));
+        expect(canal.pedidos, isEmpty);
+        noCorresponde(Tx.avisoVencido);
+      });
 
       for (final b in ['eficiencia@', 'eficiencia@x', 'eficiencia@1@2@3', 'eficiencia@@']) {
         test('argumentos raros ($b): no toca nada', () async {
