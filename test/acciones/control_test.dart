@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:monitor_sistema/acciones/canal.dart';
 import 'package:monitor_sistema/acciones/control.dart';
+import 'package:monitor_sistema/acciones/medidas.dart';
 import 'package:monitor_sistema/acciones/modelo.dart';
 import 'package:monitor_sistema/incidentes.dart';
 import 'package:monitor_sistema/inteligencia/umbrales.dart';
@@ -301,6 +302,53 @@ void main() {
       final antes = avisos;
       canal.avisar();
       expect(avisos, antes);
+    });
+  });
+
+  group('medidas para el reporte', () {
+    test('cada acción, con su resultado y cómo terminó', () async {
+      await c.elegir(_a, TipoAccion.eficiencia);
+      ahora = ahora.add(const Duration(minutes: 2));
+      await c.elegir(_a, TipoAccion.pausa);
+      ahora = ahora.add(const Duration(minutes: 1));
+      await c.deshacer(c.enCurso.single.id);
+      await c.elegir(_b, TipoAccion.eficiencia);
+      canal
+        ..estado = {}
+        ..avisar();
+      await c.elegir(_b, TipoAccion.eficiencia);
+      await c.deshacerTodo();
+      await c.elegir(_b, TipoAccion.pausa);
+      canal
+        ..alCerrar = (resultado: Resultado.bien, ventanas: 0, procesos: 1, reanudado: true)
+        ..demoraCerrar = Future(() => canal
+          ..estado = {}
+          ..avisar());
+      await c.cerrar(_b);
+      expect([for (final m in c.medidas) (m.programa, m.tipo, m.resultado, m.fin, m.minutos)], [
+        (1, TipoAccion.eficiencia, Resultado.bien, FinAccion.reemplazada, 2),
+        (1, TipoAccion.pausa, Resultado.bien, FinAccion.deshecha, 1),
+        (2, TipoAccion.eficiencia, Resultado.bien, FinAccion.cerrado, 0),
+        (2, TipoAccion.eficiencia, Resultado.bien, FinAccion.deshecha, 0),
+        (2, TipoAccion.pausa, Resultado.bien, FinAccion.paraCerrar, 0),
+      ]);
+      c.olvidar();
+      expect(c.medidas, isEmpty);
+    });
+
+    test('toma las muestras que recibe, y una que no se pudo aplicar también queda', () async {
+      c.alRecibir(muestra(hora: ahora, cpu: 40), const []);
+      canal
+        ..actua = false
+        ..alAplicar = Resultado.requiereAdmin;
+      await c.elegir(_a, TipoAccion.eficiencia);
+      canal
+        ..actua = true
+        ..alAplicar = Resultado.bien;
+      await c.elegir(_a, TipoAccion.eficiencia);
+      final [no, si] = c.medidas;
+      expect((no.aplicada, no.resultado), (false, Resultado.requiereAdmin));
+      expect((si.aplicada, si.antes.total.media), (true, 40));
     });
   });
 

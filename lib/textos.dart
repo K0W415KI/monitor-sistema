@@ -436,10 +436,11 @@ abstract final class Tx {
     'los errores que anotó la app;',
     'las versiones de la app y de Windows;',
     'los modelos del equipo y qué sensores respondieron;',
-    'los incidentes de esta sesión.',
+    'los incidentes de esta sesión;',
+    'las acciones hechas, con el uso de CPU, la potencia y la temperatura de antes y después.',
   ];
   static const reporteSinDatos = 'No lleva tu usuario, el nombre del equipo ni rutas personales. La app no lo envía a ningún lado.';
-  static const reporteNombres = 'Incluir nombres de programas (ayuda a entender los incidentes)';
+  static const reporteNombres = 'Incluir nombres de programas (ayuda a entender los incidentes y las acciones)';
   static const reporteFallo = 'No se pudo crear el reporte.';
   static const reporteListo = 'Reporte creado';
   static const reporteRevisar = 'Conviene mirar qué contiene antes de compartirlo.';

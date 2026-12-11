@@ -11,6 +11,7 @@ import '../inteligencia/umbrales.dart';
 import '../modelo.dart';
 import '../registro_local.dart';
 import 'canal.dart';
+import 'medidas.dart';
 import 'modelo.dart';
 
 /// Una acción puesta y sin deshacer. Conserva su [id] mientras siga siendo la misma acción sobre ese programa.
@@ -67,6 +68,7 @@ class ControlAcciones extends ChangeNotifier {
   final _cierres = <String, Future<CierrePedido>>{};
   Set<String> _alterados = const {};
   final _conteo = <(String, Origen), Map<String, int>>{};
+  final _medidas = MedidasAcciones();
   bool _puedePausar = false, _saliendo = false, _cerrado = false;
   int _n = 0;
 
@@ -78,6 +80,9 @@ class ControlAcciones extends ChangeNotifier {
   /// Cuántas hubo en esta sesión, para «Crear reporte». Sin programas.
   List<ConteoAccion> get conteo =>
       [for (final MapEntry(key: (que, origen), :value) in _conteo.entries) (que: que, origen: origen, resultados: {...value})];
+
+  /// El antes y el después de las últimas, para «Crear reporte».
+  List<MedidaAccion> get medidas => _medidas.lista;
 
   /// Si se puede actuar sobre el programa de un incidente abierto; null mientras se averigua.
   Tocable? tocable(String clave) => _tocables[clave]?.valor;
@@ -107,11 +112,16 @@ class ControlAcciones extends ChangeNotifier {
     final intento = _intentos[o.clave] = _Intento(o.nombre, origen);
     if (origen == Origen.elegida && a?.origen == Origen.automatica) {
       _curso[o.clave] = EnCurso(id: a!.id, clave: a.clave, nombre: a.nombre, tipo: a.tipo, origen: origen, desde: a.desde, accion: a.accion);
+      _medidas.cambiarOrigen(a.id, origen);
       _avisar();
     }
+    final pedido = _reloj();
     final r = await _canal.aplicar(o.clave, t);
     intento.enVuelo = false;
     _anotarHecho(t.name, origen, r);
+    if (a != null && a.tipo != t && r.resultado != Resultado.terminado) _medidas.quitar(a.id, FinAccion.reemplazada);
+    _medidas.resultado(
+        clave: o.clave, nombre: o.nombre, tipo: t, origen: origen, resultado: r.resultado, pedido: pedido, sinConfirmar: _canal.sinConfirmar(o.clave));
     return r.resultado;
   }
 
@@ -122,6 +132,7 @@ class ControlAcciones extends ChangeNotifier {
     if (a == null) return Resultado.terminado;
     final r = await _canal.revertir(a.clave, accion: a.accion);
     _anotarHecho('deshacer ${a.tipo.name}', a.origen, r);
+    _medidas.deshacer(a.id, r.resultado);
     return r.resultado;
   }
 
@@ -133,6 +144,7 @@ class ControlAcciones extends ChangeNotifier {
     for (final a in eran) {
       final falta = r.sinDeshacer.contains(a.clave);
       _anotarHecho('deshacer ${a.tipo.name}', a.origen, (resultado: falta ? Resultado.fallo : Resultado.bien, codigo: r.codigo));
+      _medidas.deshacer(a.id, falta ? Resultado.fallo : Resultado.bien);
     }
     return [for (final clave in r.sinDeshacer) Objetivo(clave, _nombre(clave))];
   }
@@ -150,7 +162,9 @@ class ControlAcciones extends ChangeNotifier {
 
   Future<CierrePedido> _cerrar(String clave) async {
     if (_saliendo) return (estado: EstadoCierre.error, error: Resultado.fallo, reanudado: false);
+    final a = _curso[clave];
     final r = await _canal.cerrar(clave);
+    if (r.reanudado && a != null) _medidas.quitar(a.id, FinAccion.paraCerrar);
     CierrePedido queda(EstadoCierre e) => (estado: e, error: e == EstadoCierre.error ? r.resultado : null, reanudado: r.reanudado);
     if (r.resultado == Resultado.terminado) return queda(EstadoCierre.cerrado);
     if (r.resultado != Resultado.bien) return queda(EstadoCierre.error);
@@ -223,6 +237,7 @@ class ControlAcciones extends ChangeNotifier {
   /// En cada muestra, con los incidentes abiertos de verdad (aunque la ventana esté en pausa).
   void alRecibir(Muestra m, List<Incidente> vivos) {
     if (_saliendo) return;
+    _medidas.alRecibir(m);
     _canal.extender();
     final claves = {for (final i in vivos) ?i.objetivo?.clave, ..._mirados};
     _tocables.removeWhere((clave, _) => !claves.contains(clave));
@@ -247,9 +262,10 @@ class ControlAcciones extends ChangeNotifier {
     }));
   }
 
-  /// «Borrar historial»: la memoria por programa del isolate y el conteo del reporte. Lo que está en curso sigue.
+  /// «Borrar historial»: la memoria por programa del isolate, y el conteo y las medidas del reporte. Lo que está en curso sigue.
   void olvidar() {
     _conteo.clear();
+    _medidas.olvidar();
     _canal.olvidar();
   }
 
@@ -278,12 +294,13 @@ class ControlAcciones extends ChangeNotifier {
     _puedePausar = _canal.puedePausar;
     _curso.removeWhere((clave, a) {
       if (estado[clave]?.accion == a.accion) return false;
+      _medidas.terminar(a.id, clave, _reloj());
       return cambio = true;
     });
     for (final MapEntry(key: clave, value: (:tipo, :accion, pausas: _)) in estado.entries) {
       if (_curso.containsKey(clave)) continue;
       final i = _intentos[clave], t = _reloj();
-      _curso[clave] = EnCurso(
+      final e = _curso[clave] = EnCurso(
         id: '${t.millisecondsSinceEpoch}-${++_n}', // único también entre sesiones: queda en avisos viejos
         clave: clave,
         nombre: _nombre(clave),
@@ -292,6 +309,7 @@ class ControlAcciones extends ChangeNotifier {
         desde: t,
         accion: accion,
       );
+      _medidas.empezar(id: e.id, clave: clave, nombre: e.nombre, tipo: tipo, origen: e.origen, desde: t);
       cambio = true;
     }
     final alterados = {..._curso.keys, ..._canal.pendientes};

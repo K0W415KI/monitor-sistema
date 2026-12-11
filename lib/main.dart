@@ -285,6 +285,7 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
               ),
         incidentes: _estado.bitacora.entradas,
         acciones: widget.acciones?.conteo ?? const [],
+        medidas: widget.acciones?.medidas ?? const [],
       ),
       nombres: nombres,
     );
