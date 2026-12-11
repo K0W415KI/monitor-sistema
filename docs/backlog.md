@@ -151,3 +151,5 @@ Encontrados en las revisiones de las acciones. Ninguno deja un programa cambiado
 | 6.13 | Con el texto de Windows al 150 %, los núcleos de Equipo no entran en su tarjeta. Viene de antes de la 2.1.0. | `lib/ui/equipo.dart` |
 | 6.14 | Al desinstalar la app con el modo eficiencia puesto, ese programa queda así hasta que se cierra. | `windows/runner/` |
 | 6.15 | Las acciones no se probaron en Windows 10. | `lib/acciones/` |
+| 6.16 | Al pausar un programa, el incidente puede dejar de señalarlo porque ya no consume: «Reanudar» sale de la tarjeta y queda sólo el «Deshacer» de la línea de arriba. | `lib/ui/acciones.dart` |
+| 6.17 | Un programa fuera de la tabla de nombres se muestra en minúsculas en las acciones y en la causa. | `lib/inteligencia/cargas_conocidas.dart` |
