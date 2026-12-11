@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
+import 'acciones/medidas.dart';
+import 'acciones/modelo.dart';
 import 'bitacora.dart';
 import 'registro_local.dart';
 import 'sensores/pawnio.dart';
@@ -24,6 +26,8 @@ class DatosReporte {
     this.muestra,
     this.pawnio,
     this.incidentes = const [],
+    this.acciones = const [],
+    this.medidas = const [],
   });
 
   final String version, windows, equipo;
@@ -39,6 +43,8 @@ class DatosReporte {
   final Map<String, Object?>? muestra;
   final ({bool instalado, String? version, bool instalador, bool modulos, bool habilitado, int? codigo})? pawnio;
   final List<EntradaBitacora> incidentes;
+  final List<ConteoAccion> acciones;
+  final List<MedidaAccion> medidas;
 }
 
 String textoReporte(DatosReporte d, {required bool nombres}) {
@@ -122,6 +128,61 @@ String textoReporte(DatosReporte d, {required bool nombres}) {
         l == null
             ? 'no publica'
             : 'estado ${l.estado}, versión ${l.version}, fabricante ${l.fabricante}, paquete ${num1(l.paqueteC, ' °C') ?? 'sin dato'}, ${l.nucleosC.whereType<double>().length} de ${l.nucleosC.length} núcleos con dato');
+  }
+
+  titulo('Acciones sobre programas en esta sesión');
+  if (d.acciones.isEmpty) b.write('Ninguna.\r\n');
+  for (final a in d.acciones) {
+    final total = a.resultados.values.fold(0, (x, y) => x + y);
+    fila('${a.que} (${a.origen.name})', '$total (${[for (final r in a.resultados.entries) '${r.key} ${r.value}'].join(', ')})');
+  }
+
+  titulo('Acciones, antes y después (las últimas ${MedidasAcciones.maximo})');
+  if (d.medidas.isEmpty) {
+    b.write('Ninguna.\r\n');
+  } else {
+    final v = MedidasAcciones.ventana.inSeconds, a = MedidasAcciones.acomodo.inSeconds;
+    b.write('Promedios de los $v s anteriores y de $v s con la acción, desde los $a s de empezada; si se deshizo, también de $v s\r\n'
+        'desde los $a s de deshecha. Una ventana completa tiene unas 30 muestras. Un programa que no está entre los de mayor\r\n'
+        'consumo queda sin dato en esa muestra: no es 0. En los de la Tienda, «Programa en uso» puede decir no aunque se usen.\r\n'
+        'Si «CPU del programa» tiene menos muestras que «CPU total», su promedio puede estar por encima del real: sólo cuenta\r\n'
+        'los momentos en que el programa estaba entre los de mayor consumo.\r\n');
+  }
+  for (final (i, x) in d.medidas.indexed) {
+    b.write('\r\nAcción ${i + 1}\r\n');
+    fila('Hora', x.desde.toIso8601String());
+    fila('Programa', 'programa ${x.programa}${nombres ? ' (${x.nombre})' : ''}');
+    fila('Tipo', x.tipo.name);
+    fila('Origen', x.origen.name);
+    fila('Resultado', x.resultado?.name);
+    if (!x.aplicada) {
+      fila('Duración', 'no se aplicó');
+      continue;
+    }
+    fila('Procesos', x.procesos);
+    fila('Duración', num1(x.minutos, ' min') ?? 'sigue');
+    if (x.fin case final f?) fila('Fin', f == FinAccion.deshecha ? '${f.name} (${x.alDeshacer?.name})' : f.name);
+    void comparar(String que, Promedio Function(Ventana) de, String? Function(double?) valor) {
+      String uno(String cuando, Ventana v) => '$cuando ${valor(de(v).media) ?? 'sin dato'} (${de(v).muestras} muestras)';
+      fila(que, [uno('antes', x.antes), uno('con la acción', x.durante), if (x.despues case final v?) uno('después de deshacer', v)].join('; '));
+    }
+
+    String? Function(double?) en(String unidad) => (v) => num1(v, unidad);
+    String? siNo(double? v) => switch (v) {
+          null => null,
+          0 => 'no',
+          1 => 'sí',
+          _ => 'a ratos, ${(v * 100).round()} %',
+        };
+    comparar('CPU total', (v) => v.total, en(' %'));
+    comparar('CPU del programa', (v) => v.propio, en(' %'));
+    comparar('CPU del resto', (v) => v.resto, en(' %'));
+    comparar('Potencia del procesador', (v) => v.potencia, en(' W'));
+    comparar('Temperatura del procesador', (v) => v.grados, en(' °C'));
+    comparar('Frecuencia efectiva', (v) => v.mhz, en(' MHz'));
+    comparar('Enchufado', (v) => v.enchufado, siNo);
+    comparar('Programa en uso', (v) => v.enUso, siNo);
+    fila('Otras acciones a la vez', si(x.otras));
   }
 
   titulo('Incidentes de esta sesión (los últimos ${BitacoraIncidentes.maximo})');

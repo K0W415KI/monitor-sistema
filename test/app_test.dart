@@ -5,6 +5,9 @@ import 'dart:isolate';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:monitor_sistema/acciones/canal.dart';
+import 'package:monitor_sistema/acciones/control.dart';
+import 'package:monitor_sistema/acciones/modelo.dart';
 import 'package:monitor_sistema/actualizador.dart';
 import 'package:monitor_sistema/estado.dart';
 import 'package:monitor_sistema/incidentes.dart';
@@ -43,7 +46,7 @@ class _Variable implements ProveedorIncidentes {
 }
 
 Future<(StreamController<Map<String, Object?>>, EstadoApp)> _armar(WidgetTester t, Size tam, TemaElegido tema,
-    {ProveedorIncidentes? proveedor, DateTime Function()? reloj, SendPort? control, bool minimizada = false}) async {
+    {ProveedorIncidentes? proveedor, DateTime Function()? reloj, SendPort? control, bool minimizada = false, ControlAcciones? acciones}) async {
   t.view.physicalSize = tam;
   t.view.devicePixelRatio = 1;
   addTearDown(t.view.reset);
@@ -61,6 +64,7 @@ Future<(StreamController<Map<String, Object?>>, EstadoApp)> _armar(WidgetTester 
     estado: estado,
     temaInicial: tema,
     minimizada: minimizada,
+    acciones: acciones,
   ));
   return (datos, estado);
 }
@@ -79,6 +83,28 @@ void main() {
     await t.pump(const Duration(seconds: 1));
     expect(find.text(Tx.leyendo), findsNothing);
     expect(find.text(Tx.miEquipo), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('las acciones llegan a Rendimiento, y lo que está en curso sigue a la vista al volver a la sección', (t) async {
+    final acciones = ControlAcciones(CanalSimulado());
+    final (datos, estado) = await _armar(t, const Size(800, 520), TemaElegido.oscuro, acciones: acciones);
+    datos.add(mapaMuestra());
+    await t.pump();
+    estado.ir(Seccion.rendimiento);
+    await t.pump(const Duration(seconds: 1));
+    await t.tap(find.widgetWithText(Boton, Tx.cerrarPrograma('Chrome')));
+    await t.pump(const Duration(seconds: 1));
+    expect(find.textContaining('Abarca 12 procesos'), findsOneWidget);
+    await t.tap(find.text(Tx.cancelar));
+    await t.pump(const Duration(seconds: 1));
+    await acciones.elegir(estado.incidentes.first.objetivo!, TipoAccion.eficiencia);
+    estado.ir(Seccion.disco);
+    await t.pump();
+    expect(find.text(Tx.deshacer), findsNothing);
+    estado.ir(Seccion.rendimiento);
+    await t.pump();
+    expect(find.text(Tx.deshacer), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
 
@@ -205,6 +231,7 @@ void main() {
     final aviso = incidente(TipoIncidente.memoria, Nivel.advertencia);
     final proveedor = _Variable([]);
     final estado = EstadoApp(proveedor: proveedor);
+    final acciones = ControlAcciones(CanalSimulado());
     await t.pumpWidget(MonitorApp(
       datos: datos.stream,
       control: ReceivePort().sendPort,
@@ -214,9 +241,10 @@ void main() {
       estado: estado,
       temaInicial: TemaElegido.oscuro,
       ventana: VentanaNativa(canal),
+      acciones: acciones,
     ));
     expect(llamadas.where((c) => c.method == 'textosBandeja').map((c) => c.arguments), [
-      {'abrir': Tx.abrir, 'pausar': Tx.pausarAvisos, 'salir': Tx.salir},
+      {'abrir': Tx.abrir, 'deshacer': Tx.deshacerTodo, 'pausar': Tx.pausarAvisos, 'salir': Tx.salir},
     ]);
     datos.add(mapaMuestra(cpu: 18, ramPct: 86, temp: 61));
     await t.pump();
@@ -228,9 +256,16 @@ void main() {
     await t.pump();
     expect(estado.incidentes, isEmpty); // la ventana sigue congelada
     expect(llamadas.where((c) => c.method == 'bandeja').map((c) => c.arguments), [
-      {'tooltip': 'CPU 18 % · RAM 86 % · 61 °C', 'nivel': ''},
-      {'tooltip': 'CPU 30 % · RAM 86 %', 'nivel': 'advertencia'},
+      {'tooltip': 'CPU 18 % · RAM 86 % · 61 °C', 'nivel': '', 'deshacer': false},
+      {'tooltip': 'CPU 30 % · RAM 86 %', 'nivel': 'advertencia', 'deshacer': false},
     ]);
+    // «Deshacer todo», sólo con algo en curso; el menú llama a lo mismo que la ventana.
+    await acciones.elegir(const Objetivo('handbrake|1', 'HandBrake'), TipoAccion.eficiencia);
+    expect((llamadas.last.method, (llamadas.last.arguments as Map)['deshacer']), ('bandeja', true));
+    await mensajero.handlePlatformMessage('monitor/ventana', const StandardMethodCodec().encodeMethodCall(const MethodCall('deshacerTodo')), (_) {});
+    await t.pump();
+    expect(acciones.enCurso, isEmpty);
+    expect((llamadas.last.method, (llamadas.last.arguments as Map)['deshacer']), ('bandeja', false));
     await t.pumpWidget(const SizedBox());
   });
 

@@ -7,6 +7,8 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'acciones/control.dart';
+import 'acciones/pedidos.dart';
 import 'actualizador.dart';
 import 'avisos.dart';
 import 'diagnostico.dart';
@@ -45,6 +47,8 @@ Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   final carpeta = carpetaDatos(Platform.environment);
   _registrarErrores(carpeta);
+  // Antes que el lector: lo que dejó cambiado una sesión cortada se revierte antes del primer dato.
+  final canalAcciones = await canalPorEntorno(Platform.environment, carpeta);
   final (datos, control, avisosLector) = await iniciarLector(datos: carpeta);
   final (actualizaciones, controlAct) = await iniciarActualizador();
   const bios = r'HARDWARE\DESCRIPTION\System\BIOS';
@@ -58,6 +62,7 @@ Future<void> main(List<String> args) async {
     await proveedor.cargar();
     Timer.periodic(U.guardarBaseCada, (_) => proveedor.guardar());
   }
+  final acciones = ControlAcciones(canalAcciones, alCambiarProgramas: proveedor is MotorInteligente ? proveedor.congelarApps : null);
   final ruta = carpeta.path;
   final estado = EstadoApp(
     proveedor: proveedor,
@@ -73,6 +78,7 @@ Future<void> main(List<String> args) async {
         enviar: control.send,
         alBorrar: () {
           estado.olvidarHistorial();
+          acciones.olvidar();
           if (proveedor is MotorInteligente) unawaited(proveedor.reiniciar());
         }),
     guardarAlSalir: (espera) {
@@ -83,6 +89,7 @@ Future<void> main(List<String> args) async {
     equipo: [fabricante, cpu].where((s) => s.isNotEmpty).join(' · '),
     datosEquipo: DatosEquipo(ficha: leerFicha(), procesador: cpu, windows: nombreWindows()),
     estado: estado,
+    acciones: acciones,
     ventana: VentanaNativa(),
     minimizada: args.contains('--minimizada'),
   ));
@@ -197,6 +204,7 @@ class MonitorApp extends StatefulWidget {
     this.minimizada = false,
     this.guardarAlSalir,
     this.privacidad,
+    this.acciones,
   });
 
   final Stream<Map<String, Object?>> datos;
@@ -204,6 +212,9 @@ class MonitorApp extends StatefulWidget {
   /// Carpeta, exportación y borrado del historial (Ajustes → Privacidad); el lector avisa por [datos] cuando borró.
   final ControlPrivacidad? privacidad;
   final SendPort control;
+
+  /// Acciones sobre programas: recibe cada muestra y revierte todo al salir.
+  final ControlAcciones? acciones;
   final Stream<EstadoAct> actualizaciones;
   final SendPort controlAct;
 
@@ -273,10 +284,16 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
                 codigo: _pawnio.ultimoCodigo
               ),
         incidentes: _estado.bitacora.entradas,
+        acciones: widget.acciones?.conteo ?? const [],
+        medidas: widget.acciones?.medidas ?? const [],
       ),
       nombres: nombres,
     );
   }
+
+  /// Los pedidos de la ventana viven lo que la app: cambiar de sección no pierde uno sin contestar.
+  late final PedidosAcciones? _pedidos =
+      widget.acciones == null ? null : PedidosAcciones(widget.acciones!, procesosDe: widget.estado.procesosDe);
 
   late final _bandeja = SincroBandeja(_ventana);
   late final Avisos _avisos;
@@ -285,18 +302,22 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
   /// Revisa cada segundo si la lectura se atrasó (sólo con la ventana visible).
   Timer? _vigia;
 
-  /// Guarda el historial y el motor, como mucho [espera]; nunca lanza.
+  /// Deshace las acciones en curso y, a la vez, guarda el historial y el motor, cada cosa como mucho [espera]; nunca lanza.
+  /// Toda salida pasa por acá: menú, actualización y fin de sesión.
   Future<void> _guardarPendiente(Duration espera) async {
+    // Se pide primero y no espera al guardado: ningún programa puede quedar cambiado porque el disco tarde.
+    final deshecho = widget.acciones?.alSalir(espera);
     final f = widget.guardarAlSalir;
     if (f == null) {
       widget.control.send('salir');
-      return;
+    } else {
+      try {
+        await f(espera).timeout(espera);
+      } catch (e) {
+        anotar('al salir no se pudo guardar: ${describir(e)}', name: 'salida');
+      }
     }
-    try {
-      await f(espera);
-    } catch (e) {
-      anotar('al salir no se pudo guardar: ${describir(e)}', name: 'salida');
-    }
+    await deshecho;
   }
 
   /// Sale por el runner (saca el ícono y guarda la posición) después de guardar lo pendiente (hasta 600 ms).
@@ -336,6 +357,7 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
   /// La lectura sigue cada 2 s siempre (spec §9); oculta sólo deja de animar y de revisar el atraso.
   void _visible(bool visible, String motivo) {
     _estado.oculto = !visible;
+    _pedidos?.aLaVista = visible;
     // Ocultar le saca el foco (EstadoApp). Al volver se toma el estado actual del ciclo de vida: si el motor no ve
     // cambio (seguía en resumed), onStateChange no llega.
     if (visible) _estado.enfocada = WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
@@ -344,6 +366,8 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
     widget.control.send(visible ? 'visible' : 'oculta');
     _anotar('${visible ? 'visible' : 'oculta'} ($motivo)');
   }
+
+  void _alCambiarAcciones() => _bandeja.deshacer(widget.acciones!.enCurso.isNotEmpty);
 
   void _vigilarAtraso(bool activo) {
     _vigia?.cancel();
@@ -356,7 +380,8 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
     final seccion = _seccionDeEntorno();
     if (seccion != null) _estado.ir(seccion);
     // Antes de la primera muestra, para no perder los incidentes que ya están abiertos al arrancar.
-    _avisos = Avisos(_estado, _ventana, leerAvisos, anotar: _anotarAviso);
+    _avisos = Avisos(_estado, _ventana, leerAvisos, anotar: _anotarAviso, acciones: _pedidos);
+    widget.acciones?.addListener(_alCambiarAcciones);
     _suscripciones.add(widget.datos.listen((mapa) {
       // El lector manda por el mismo stream los resultados del helper de PawnIO y lo que averiguó (instalado, módulos):
       // no son muestras.
@@ -368,6 +393,8 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
       _pawnio.recibirMuestra(mapa);
       final m = Muestra.desde(mapa);
       _estado.recibir(m);
+      widget.acciones?.alRecibir(m, _estado.incidentesVivos);
+      _avisos.alRecibir();
       // El ícono muestra siempre lo vivo, aunque la ventana esté en pausa u oculta.
       _bandeja.actualizar(m, _estado.nivelVivo);
       if (_estado.pausado || _estado.oculto) return; // se sigue registrando, pero no se anima
@@ -421,7 +448,7 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
     } else {
       _vigilarAtraso(true);
     }
-    _ventana.textosBandeja(abrir: Tx.abrir, pausar: Tx.pausarAvisos, salir: Tx.salir);
+    _ventana.textosBandeja(abrir: Tx.abrir, deshacer: Tx.deshacerTodo, pausar: Tx.pausarAvisos, salir: Tx.salir);
     _suscripciones.add(_ventana.eventos.listen((e) {
       switch (e) {
         case Cerrada():
@@ -431,6 +458,8 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
           _visible(true, 'mostrada');
         case PausarAvisos():
           _anotar('pausar avisos'); // la pausa la maneja Avisos
+        case DeshacerTodo():
+          _anotar('deshacer todo'); // también
         case ClicNotificacion():
           break; // lo maneja Avisos
         case Saliendo(:final espera):
@@ -447,6 +476,7 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
   void dispose() {
     _ciclo.dispose();
     _avisos.dispose();
+    widget.acciones?.removeListener(_alCambiarAcciones);
     _primeraBusqueda?.cancel();
     _buscarAct?.cancel();
     _salirDiag?.cancel();
@@ -456,6 +486,7 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
     }
     _desliz.dispose();
     _pawnio.dispose();
+    _pedidos?.dispose();
     widget.privacidad?.dispose();
     _reporte?.dispose();
     _tema.dispose();
@@ -471,7 +502,7 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
 
   Map<Seccion, WidgetBuilder> get _secciones => {
         Seccion.resumen: (_) => Resumen(estado: _estado, anim: _anim),
-        Seccion.rendimiento: (_) => Rendimiento(estado: _estado, anim: _anim, datosEquipo: widget.datosEquipo),
+        Seccion.rendimiento: (_) => Rendimiento(estado: _estado, anim: _anim, datosEquipo: widget.datosEquipo, acciones: _pedidos),
         Seccion.disco: (_) => DiscoPantalla(estado: _estado, onAbrirUri: (u) => widget.control.send(u)),
         Seccion.historial: (_) => HistorialPantalla(estado: _estado),
         Seccion.ajustes: (_) => AjustesPantalla(tema: _tema, controlAct: widget.controlAct, act: _act, pawnio: _pawnio, privacidad: widget.privacidad, reporte: _reporte),

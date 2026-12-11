@@ -38,7 +38,7 @@ Map<String, double> _cuantizados(Muestra m) {
 
 String _firma(List<TickReplay> ticks) => [
       for (final x in ticks)
-        for (final i in x.incidentes) '${x.t.millisecondsSinceEpoch} ${i.id} ${i.nivel} ${i.desde.millisecondsSinceEpoch} ${i.titulo} ${i.dato} ${i.confianza} ${i.causa?.app}'
+        for (final i in x.incidentes) '${x.t.millisecondsSinceEpoch} ${i.id} ${i.nivel} ${i.desde.millisecondsSinceEpoch} ${i.titulo} ${i.dato} ${i.confianza} ${i.causa?.app} ${i.objetivo?.clave} ${i.objetivo?.enAviso} ${i.objetivo?.automatico}'
     ].join('\n');
 
 void main() {

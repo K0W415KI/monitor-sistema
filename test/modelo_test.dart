@@ -53,7 +53,7 @@ void main() {
     mapa['logicos'] = <double>[10, 96, 99, 50];
     mapa['apps'] = [app.toList()];
     mapa['eventos'] = [ev.toList()];
-    mapa['ctx'] = {'activo': false, 'pantallaCompleta': true, 'app': 'chrome'};
+    mapa['ctx'] = {'activo': false, 'pantallaCompleta': true, 'app': 'chrome', 'clave': 'chrome|0011aabb'};
     mapa['memx'] = {'comprimida': 512 << 20};
     mapa['sen'] = {
       ...(mapa['sen'] as Map<String, Object?>),
@@ -73,6 +73,8 @@ void main() {
     expect(m.ctx.activo, isFalse);
     expect(m.ctx.pantallaCompleta, isTrue);
     expect(m.ctx.appPrimerPlano, 'chrome');
+    expect(m.ctx.claveAdelante, 'chrome|0011aabb');
+    expect(m.conApps(const []).ctx.claveAdelante, 'chrome|0011aabb');
     expect(m.comprimidaBytes, 512 << 20);
     expect(m.gpus, hasLength(2));
     expect(m.gpu!.nombre, 'NVIDIA RTX');

@@ -2,8 +2,11 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:monitor_sistema/acciones/medidas.dart';
+import 'package:monitor_sistema/acciones/modelo.dart';
 import 'package:monitor_sistema/bitacora.dart';
 import 'package:monitor_sistema/incidentes.dart';
+import 'package:monitor_sistema/modelo.dart';
 import 'package:monitor_sistema/registro_local.dart';
 import 'package:monitor_sistema/reporte.dart';
 import 'package:monitor_sistema/reporte_control.dart';
@@ -73,6 +76,86 @@ void main() {
 
     test('con la casilla, los de los incidentes', () {
       expect(textoReporte(_datos(muestra: m, incidentes: b.entradas), nombres: true), contains('Programa Secreto (causa): 80 %'));
+    });
+
+    test('acciones: una línea por tipo y origen, con la cantidad y los resultados', () {
+      final s = textoReporte(
+          DatosReporte(version: '2', windows: 'W', equipo: 'E', ahora: _t, inicio: _t, acciones: const [
+            (que: 'eficiencia', origen: Origen.automatica, resultados: {'bien': 2, 'fallo': 1}),
+            (que: 'cerrar', origen: Origen.elegida, resultados: {'cerrado': 1}),
+          ]),
+          nombres: false);
+      expect(s, contains('eficiencia (automatica): 3 (bien 2, fallo 1)\r\n'));
+      expect(s, contains('cerrar (elegida): 1 (cerrado 1)\r\n'));
+      expect(textoReporte(_datos(), nombres: false), contains('Acciones sobre programas en esta sesión'));
+    });
+
+    test('antes y después de cada acción: un bloque por acción, sin nombres salvo con la casilla', () {
+      final x = MedidasAcciones();
+      void recibir(int desde, int hasta, double cpu, double? propio) {
+        for (var s = desde; s <= hasta; s += 2) {
+          x.alRecibir(Muestra.desde({
+            ...mapaMuestra(hora: _t.add(Duration(seconds: s)), cpu: cpu),
+            'ctx': {'clave': s < 10 ? 'secreto|1' : 'otro|2'},
+            'apps': [
+              if (propio != null) ['secreto|1', 'secreto', null, 3, 0, 0, propio, 0.0, 0.0, 0.0, 0.0, false]
+            ],
+          }));
+        }
+      }
+
+      recibir(0, 18, 80, 50);
+      x.empezar(id: '1', clave: 'secreto|1', nombre: 'Programa Secreto', tipo: TipoAccion.eficiencia, origen: Origen.elegida, desde: _t.add(const Duration(seconds: 19)));
+      x.resultado(
+          clave: 'secreto|1', nombre: 'Programa Secreto', tipo: TipoAccion.eficiencia, origen: Origen.elegida, resultado: Resultado.bien, pedido: _t, sinConfirmar: false);
+      recibir(20, 60, 60, null);
+      final sigue = textoReporte(DatosReporte(version: '2', windows: 'W', equipo: 'E', ahora: _t, inicio: _t, medidas: x.lista), nombres: false);
+      expect(sigue, contains('Duración: sigue\r\n'));
+      expect(sigue, contains('puede estar por encima del real'));
+      x.terminar('1', 'secreto|1', _t.add(const Duration(seconds: 79)));
+      x.deshacer('1', Resultado.bien);
+      recibir(90, 100, 70, 45);
+      x.resultado(
+          clave: 'otro|2', nombre: 'Otro', tipo: TipoAccion.pausa, origen: Origen.elegida, resultado: Resultado.requiereAdmin, pedido: _t, sinConfirmar: false);
+
+      String texto(bool nombres) => textoReporte(
+          DatosReporte(version: '2', windows: 'W', equipo: 'E', ahora: _t, inicio: _t, medidas: x.lista), nombres: nombres);
+      final s = texto(false);
+      expect(
+          s,
+          contains([
+            'Acción 1',
+            'Hora: 2026-12-10T09:30:19.000',
+            'Programa: programa 1',
+            'Tipo: eficiencia',
+            'Origen: elegida',
+            'Resultado: bien',
+            'Procesos: 3',
+            'Duración: 1.0 min',
+            'Fin: deshecha (bien)',
+            'CPU total: antes 80.0 % (10 muestras); con la acción 60.0 % (16 muestras); después de deshacer 70.0 % (6 muestras)',
+            'CPU del programa: antes 50.0 % (10 muestras); con la acción sin dato (0 muestras); después de deshacer 45.0 % (6 muestras)',
+            'CPU del resto: antes 30.0 % (10 muestras); con la acción sin dato (0 muestras); después de deshacer 25.0 % (6 muestras)',
+            'Potencia del procesador: antes 9.4 W (10 muestras); con la acción 9.4 W (16 muestras); después de deshacer 9.4 W (6 muestras)',
+            'Temperatura del procesador: antes 61.0 °C (10 muestras); con la acción 61.0 °C (16 muestras); después de deshacer 61.0 °C (6 muestras)',
+            'Frecuencia efectiva: antes sin dato (0 muestras); con la acción sin dato (0 muestras); después de deshacer sin dato (0 muestras)',
+            'Enchufado: antes sí (10 muestras); con la acción sí (16 muestras); después de deshacer sí (6 muestras)',
+            'Programa en uso: antes a ratos, 50 % (10 muestras); con la acción no (16 muestras); después de deshacer no (6 muestras)',
+            'Otras acciones a la vez: no',
+            '',
+            'Acción 2',
+            'Hora: 2026-12-10T09:30:00.000',
+            'Programa: programa 2',
+            'Tipo: pausa',
+            'Origen: elegida',
+            'Resultado: requiereAdmin',
+            'Duración: no se aplicó',
+            '',
+          ].join('\r\n')));
+      for (final n in ['ecreto', 'Otro', 'otro|']) {
+        expect(s, isNot(contains(n)));
+      }
+      expect(texto(true), allOf(contains('Programa: programa 1 (Programa Secreto)\r\n'), isNot(contains('secreto|1'))));
     });
 
     test('sin muestra o con una vacía no lanza', () {

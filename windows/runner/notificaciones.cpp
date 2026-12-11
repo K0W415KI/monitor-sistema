@@ -31,19 +31,31 @@ using winrt::Windows::UI::Notifications::ToastFailedEventArgs;
 using winrt::Windows::UI::Notifications::ToastNotification;
 using winrt::Windows::UI::Notifications::ToastNotificationManager;
 
-// Toasts mostrados (id, toast), del más viejo al más nuevo. Si el objeto se
-// libera, el evento Activated no llega: se guardan hasta que se usan, se
-// descartan o se reemplazan. Sólo se tocan desde el hilo de la ventana.
-std::vector<std::pair<std::wstring, ToastNotification>>& Guardados() {
-  static std::vector<std::pair<std::wstring, ToastNotification>> guardados;
+struct Guardado {
+  WPARAM numero;
+  std::wstring id;
+  ToastNotification toast;
+};
+
+// Toasts mostrados, del más viejo al más nuevo. Si el objeto se libera, el
+// evento Activated no llega: se guardan hasta que se usan, se descartan o se
+// reemplazan. Sólo se tocan desde el hilo de la ventana.
+std::vector<Guardado>& Guardados() {
+  static std::vector<Guardado> guardados;
   return guardados;
 }
 
-void Quitar(const std::wstring& id) {
-  auto& guardados = Guardados();
-  guardados.erase(std::remove_if(guardados.begin(), guardados.end(),
-                                 [&](const auto& g) { return g.first == id; }),
-                  guardados.end());
+// Tag de un aviso: como mucho 64 caracteres. Un id más largo (las fugas llevan
+// el del programa) va con una huella FNV-1a, siempre la misma.
+std::wstring Etiqueta(const std::wstring& id) {
+  if (id.size() <= 64) return id;
+  uint64_t h = 0xcbf29ce484222325ull;
+  for (const unsigned char c : Utf8FromUtf16(id.c_str())) {
+    h = (h ^ c) * 0x100000001b3ull;
+  }
+  wchar_t texto[17];
+  swprintf_s(texto, L"%016llx", h);
+  return texto;
 }
 // Tope por si Windows nunca avisa (el toast quedó en el centro de actividades).
 constexpr size_t kMaxGuardados = 32;
@@ -244,10 +256,11 @@ std::wstring Hex(int32_t hr) {
   return texto;
 }
 
-// Manda |texto| al hilo de la ventana; si no se pudo, lo libera acá.
-void Enviar(HWND ventana, UINT mensaje, const std::wstring& texto) {
-  auto* copia = new std::wstring(texto);
-  if (!::PostMessageW(ventana, mensaje, 0, reinterpret_cast<LPARAM>(copia))) {
+// Manda el clic al hilo de la ventana; si no se pudo, libera el texto acá.
+void EnviarClic(HWND ventana, WPARAM numero, const std::wstring& argumentos) {
+  auto* copia = new std::wstring(argumentos);
+  if (!::PostMessageW(ventana, kMsgToast, numero,
+                      reinterpret_cast<LPARAM>(copia))) {
     delete copia;
   }
 }
@@ -355,25 +368,27 @@ Resultado Notificar(HWND ventana, const std::wstring& id, const std::wstring& ti
     XmlDocument documento;
     documento.LoadXml(Xml(id, titulo, cuerpo, botones));
     ToastNotification toast(documento);
-    // Tag (hasta 64 caracteres): un aviso nuevo del mismo incidente reemplaza
-    // al anterior en el centro de actividades.
-    if (!id.empty() && id.size() <= 64) toast.Tag(id);
+    // Un aviso nuevo del mismo incidente reemplaza al anterior en el centro de
+    // actividades. El id entero va en los argumentos.
+    if (!id.empty()) toast.Tag(Etiqueta(id));
+    static WPARAM ultimo = 0;
+    const WPARAM numero = ++ultimo;
 
-    toast.Activated([ventana](const ToastNotification&,
-                              const IInspectable& argumentos) {
+    toast.Activated([ventana, numero](const ToastNotification&,
+                                      const IInspectable& argumentos) {
       try {
         std::wstring texto;
         if (const auto a = argumentos.try_as<ToastActivatedEventArgs>()) {
           texto = a.Arguments().c_str();
         }
         Anotar(L"activado " + texto);
-        Enviar(ventana, kMsgToast, texto);
+        EnviarClic(ventana, numero, texto);
       } catch (...) {
         Anotar(L"activado: error al leer los argumentos");
       }
     });
-    toast.Dismissed([ventana, id](const ToastNotification&,
-                                  const ToastDismissedEventArgs& a) {
+    toast.Dismissed([ventana, id, numero](const ToastNotification&,
+                                          const ToastDismissedEventArgs& a) {
       try {
         const ToastDismissalReason motivo = a.Reason();
         Anotar(L"descartado " + id + L" motivo=" +
@@ -381,27 +396,29 @@ Resultado Notificar(HWND ventana, const std::wstring& id, const std::wstring& ti
         // Si se venció queda en el centro de actividades y todavía se puede
         // tocar: se sigue guardando.
         if (motivo != ToastDismissalReason::TimedOut) {
-          Enviar(ventana, kMsgToastFin, id);
+          ::PostMessageW(ventana, kMsgToastFin, numero, 0);
         }
       } catch (...) {
       }
     });
-    toast.Failed([ventana, id](const ToastNotification&,
-                               const ToastFailedEventArgs& a) {
+    toast.Failed([ventana, id, numero](const ToastNotification&,
+                                       const ToastFailedEventArgs& a) {
       try {
         Anotar(L"falló " + id + L" " + Hex(a.ErrorCode().value));
       } catch (...) {
       }
-      Enviar(ventana, kMsgToastFin, id);
+      ::PostMessageW(ventana, kMsgToastFin, numero, 0);
     });
 
     notificador.Show(toast);
 
     // El reemplazado sale; si se pasa del tope, sale el más viejo.
-    Quitar(id);
     auto& guardados = Guardados();
+    guardados.erase(std::remove_if(guardados.begin(), guardados.end(),
+                                   [&](const auto& g) { return g.id == id; }),
+                    guardados.end());
     if (guardados.size() >= kMaxGuardados) guardados.erase(guardados.begin());
-    guardados.emplace_back(id, toast);
+    guardados.push_back({numero, id, toast});
     Anotar(L"notificar " + id + L" ok");
     return Resultado::kMostrado;
   } catch (const winrt::hresult_error& e) {
@@ -420,7 +437,13 @@ bool PantallaCompleta() {
          estado == QUNS_PRESENTATION_MODE;
 }
 
-void Olvidar(const std::wstring& id) { Quitar(id); }
+void Olvidar(WPARAM numero) {
+  auto& guardados = Guardados();
+  guardados.erase(
+      std::remove_if(guardados.begin(), guardados.end(),
+                     [&](const auto& g) { return g.numero == numero; }),
+      guardados.end());
+}
 
 void OlvidarTodos() { Guardados().clear(); }
 
@@ -440,7 +463,7 @@ void SimularClicSiCorresponde(HWND ventana, DWORD ms) {
   std::thread([ventana, ms, argumentos]() {
     ::Sleep(ms);
     Anotar(L"activado (simulado) " + argumentos);
-    Enviar(ventana, kMsgToast, argumentos);
+    EnviarClic(ventana, 0, argumentos);
   }).detach();
 #endif
 }

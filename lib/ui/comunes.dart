@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../formato.dart';
@@ -153,19 +156,59 @@ class Recortado extends StatelessWidget {
 enum TipoBoton { principal, secundario, peligro }
 
 class Boton extends StatefulWidget {
-  const Boton(this.texto, {super.key, this.icono, this.tipo = TipoBoton.secundario, this.onTap});
+  const Boton(this.texto, {super.key, this.icono, this.tipo = TipoBoton.secundario, this.onTap, this.ayuda, this.foco = false, this.recorta = false, this.identidad, this.nodo});
 
   final String texto;
   final IconData? icono;
   final TipoBoton tipo;
   final VoidCallback? onTap;
 
+  /// Qué hace, al pasar el mouse por encima.
+  final String? ayuda;
+
+  /// Toma el foco del teclado al aparecer.
+  final bool foco;
+
+  /// El texto lleva un nombre que puede no entrar: se corta con «…» (o es tan largo que podría no entrar con el texto agrandado). Los demás botones se leen siempre enteros.
+  final bool recorta;
+
+  /// Sobre qué actúa, si el texto no alcanza para distinguirlo: si cambia con el botón apretado, soltarlo no hace nada.
+  final Object? identidad;
+
+  /// Para darle el foco desde afuera.
+  final FocusNode? nodo;
+
   @override
   State<Boton> createState() => _BotonEstado();
 }
 
 class _BotonEstado extends State<Boton> {
-  bool _encima = false;
+  bool _encima = false, _enfocado = false;
+  FocusNode? _propio;
+  FocusNode get _nodo => widget.nodo ?? (_propio ??= FocusNode());
+
+  /// Qué decía el botón al apretarlo; null si se activó de otra forma.
+  (String, Object?)? _apretado;
+
+  static final _activan = {
+    LogicalKeyboardKey.enter,
+    LogicalKeyboardKey.numpadEnter,
+    LogicalKeyboardKey.space,
+    LogicalKeyboardKey.select,
+    LogicalKeyboardKey.gameButtonA,
+  };
+
+  @override
+  void dispose() {
+    _propio?.dispose();
+    super.dispose();
+  }
+
+  void _tocado() {
+    final antes = _apretado;
+    _apretado = null;
+    if (antes == null || antes == (widget.texto, widget.identidad)) widget.onTap?.call();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -185,40 +228,66 @@ class _BotonEstado extends State<Boton> {
       TipoBoton.secundario => Border.all(color: p.ln),
       TipoBoton.peligro => Border.all(color: Color.lerp(p.ln, p.crit, 0.5)!),
     };
-    return MouseRegion(
-      cursor: activo ? SystemMouseCursors.click : SystemMouseCursors.basic,
-      onEnter: (_) => setState(() => _encima = true),
-      onExit: (_) => setState(() => _encima = false),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onTap,
-        child: Opacity(
-          opacity: activo ? 1 : 0.5,
-          child: Container(
-            padding: EdgeInsets.symmetric(horizontal: principal ? 12 : 10, vertical: 5),
-            decoration: BoxDecoration(
-              color: fondo,
-              border: borde,
-              borderRadius: BorderRadius.circular(7),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (widget.icono != null) ...[
-                  Icono(widget.icono!, tam: 15, color: colorTexto),
-                  const SizedBox(width: 6),
+    final ayuda = widget.ayuda;
+    final texto = Text(widget.texto,
+        maxLines: widget.recorta ? 1 : null,
+        overflow: widget.recorta ? TextOverflow.ellipsis : null,
+        style: TextStyle(fontSize: 11, fontWeight: principal ? FontWeight.w600 : FontWeight.w500, color: colorTexto));
+    final boton = FocusableActionDetector(
+      focusNode: _nodo,
+      // Si se deshabilita con el foco puesto (un pedido en vuelo, una confirmación abierta) lo conserva.
+      enabled: activo || _nodo.enclosingScope?.focusedChild == _nodo,
+      onFocusChange: (_) => setState(() {}),
+      autofocus: widget.foco,
+      mouseCursor: activo ? SystemMouseCursors.click : SystemMouseCursors.basic,
+      onShowHoverHighlight: (v) => setState(() => _encima = v),
+      onShowFocusHighlight: (v) => setState(() => _enfocado = v),
+      actions: {ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) => widget.onTap?.call())},
+      child: Listener(
+        onPointerDown: (_) => _apretado = (widget.texto, widget.identidad),
+        // Después del toque, que se resuelve en este mismo evento: un clic derecho o sobre un botón deshabilitado no llega a
+        // serlo, y lo apretado no puede quedar para la próxima activación.
+        onPointerUp: (_) => scheduleMicrotask(() => _apretado = null),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: activo ? _tocado : null,
+          onTapCancel: () => _apretado = null,
+          child: Opacity(
+            opacity: activo ? 1 : 0.5,
+            child: Container(
+              padding: EdgeInsets.symmetric(horizontal: principal ? 12 : 10, vertical: 5),
+              decoration: BoxDecoration(
+                color: fondo,
+                border: borde,
+                borderRadius: BorderRadius.circular(7),
+              ),
+              foregroundDecoration: _enfocado && _nodo.hasFocus
+                  ? BoxDecoration(border: Border.all(color: principal ? p.acTx : p.tx, width: 1.5), borderRadius: BorderRadius.circular(7))
+                  : null,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (widget.icono != null) ...[
+                    Icono(widget.icono!, tam: 15, color: colorTexto),
+                    const SizedBox(width: 6),
+                  ],
+                  widget.recorta ? Flexible(child: texto) : texto,
                 ],
-                Text(widget.texto,
-                    style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: principal ? FontWeight.w600 : FontWeight.w500,
-                        color: colorTexto)),
-              ],
+              ),
             ),
           ),
         ),
       ),
     );
+    // Con la tecla sostenida actúa una sola vez: si no, pondría y sacaría lo mismo sin parar.
+    final sinRepetir = Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      includeSemantics: false,
+      onKeyEvent: (_, e) => e is KeyRepeatEvent && _activan.contains(e.logicalKey) ? KeyEventResult.handled : KeyEventResult.ignored,
+      child: boton,
+    );
+    return Semantics(container: true, button: true, enabled: activo, child: ayuda == null ? sinRepetir : Tooltip(message: ayuda, child: sinRepetir));
   }
 }
 

@@ -1,3 +1,5 @@
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:monitor_sistema/incidentes.dart';
@@ -63,6 +65,40 @@ void main() {
     expect(n, 1);
     expect(t.widget<Text>(find.text('Ok')).style!.color, Paleta.oscura.acTx);
   });
+
+  testWidgets('Boton: con Enter sostenido actúa una sola vez', (t) async {
+    var n = 0;
+    await t.pumpWidget(envolver(StatefulBuilder(builder: (_, cambiar) => Boton('Vez $n', foco: true, onTap: () => cambiar(() => n++)))));
+    await t.pump();
+    for (final k in [LogicalKeyboardKey.enter, LogicalKeyboardKey.space]) {
+      final antes = n;
+      await t.sendKeyDownEvent(k);
+      for (var i = 0; i < 5; i++) {
+        await t.sendKeyRepeatEvent(k);
+        await t.pump();
+      }
+      await t.sendKeyUpEvent(k);
+      expect(n, antes + 1, reason: k.debugName);
+      await t.sendKeyEvent(k); // soltar y volver a apretar sí cuenta
+      expect(n, antes + 2, reason: k.debugName);
+    }
+  });
+
+  for (final (que, boton) in [('un clic mientras estaba deshabilitado', kPrimaryButton), ('un clic derecho', kSecondaryButton)]) {
+    testWidgets('Boton: $que no hace perder la activación siguiente del lector de pantalla', (t) async {
+      final semantica = t.ensureSemantics();
+      var n = 0;
+      Widget con(String s, VoidCallback? f) => envolver(Boton(s, onTap: f));
+      await t.pumpWidget(con('Antes', boton == kPrimaryButton ? null : () => n++));
+      await t.tap(find.byType(Boton), buttons: boton, kind: PointerDeviceKind.mouse);
+      await t.pump();
+      await t.pumpWidget(con('Después', () => n++));
+      t.semantics.tap(find.semantics.byLabel('Después'));
+      await t.pump();
+      expect(n, 1);
+      semantica.dispose();
+    });
+  }
 
   testWidgets('Pildora con nivel usa el color del nivel; sin nivel t2', (t) async {
     await t.pumpWidget(envolver(const Column(children: [

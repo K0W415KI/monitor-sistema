@@ -2,6 +2,54 @@
 
 Cada entrada: fecha, decisión, motivo. Las más nuevas arriba.
 
+## 2026-12-10 — Versión 2.1.0
+
+Diseño completo: [acciones sobre programas](superpowers/specs/2026-12-10-acciones-design.md).
+
+1. **La app actúa ella misma y anota cada cambio en un archivo** (`acciones.json`), antes de hacerlo. Al salir deshace todo; si
+   falla, Windows reanuda lo pausado y el modo eficiencia se quita al volver a abrirla.
+   *Motivo:* un proceso vigilante lo desharía al instante, pero estaría siempre abierto para un caso raro y leve. Con un tope de
+   CPU por Job object, Windows no deja sacar al programa del job.
+2. **El programa sobre el que se actúa es un dato aparte de la causa que se muestra.** En una fuga es siempre el que la tiene, y
+   si la carga es repartida o de Windows no hay ninguno.
+   *Motivo:* la causa explica y puede ser dudosa; frenar o cerrar a un programa que no corresponde es peor que no ofrecer nada.
+3. **El modo automático no se incluye por ahora: la medición del modo eficiencia no fue concluyente y cuenta como «no
+   alcanza».** La 2.1.0 sólo actúa con un clic, y sus textos no prometen menos calor, consumo ni más velocidad.
+   Se midió el 2026-12-10 con `tool/medir_eficiencia.ps1` en un portátil Intel híbrido de 12 hilos, enchufado.
+   Ninguna de las 12 repeticiones vale: los demás programas usaron entre 22 % y 55 % de la CPU, y el límite es 15 %.
+   *Motivo:* el criterio pide 3 repeticiones válidas que coincidan. Hay que repetirla con el equipo desocupado.
+
+   Normal → eficiencia, 60 s cada una (sólo orientativo, ninguna vale):
+
+   | Carga | Rep. | Potencia (W) | Grados (°C) | Trabajo propio/s | Trabajo del otro/s | CPU de los demás (%) |
+   |---|---|---|---|---|---|---|
+   | media | 1 | 16,90 → 16,88 | 63,3 → 62,5 | 85.204 → 50.461 | — | 28 → 48 |
+   | media | 2 | 16,74 → 16,79 | 60,7 → 61,5 | 65.801 → 46.736 | — | 53 → 54 |
+   | media | 3 | 16,58 → 16,55 | 61,3 → 63,5 | 65.751 → 48.742 | — | 51 → 49 |
+   | media | 4 | 16,29 → 16,43 | 59,9 → 61,8 | 67.504 → 47.671 | — | 51 → 52 |
+   | media | 5 | 16,26 → 16,42 | 60,3 → 60,0 | 68.948 → 48.917 | — | 48 → 44 |
+   | media | 6 | 16,20 → 16,27 | 58,9 → 59,9 | 69.476 → 44.996 | — | 46 → 55 |
+   | llena | 1 | 16,24 → 15,97 | 59,3 → 58,5 | 94.569 → 49.277 | 8.420 → 9.666 | 27 → 53 |
+   | llena | 2 | 16,12 → 16,14 | 59,2 → 58,3 | 94.625 → 54.780 | 8.403 → 10.637 | 28 → 49 |
+   | llena | 3 | 16,13 → 16,05 | 58,7 → 58,5 | 103.803 → 75.245 | 9.162 → 12.359 | 23 → 32 |
+   | llena | 4 | 16,58 → 16,37 | 59,5 → 59,3 | 106.508 → 73.186 | 9.427 → 12.362 | 22 → 34 |
+   | llena | 5 | 16,90 → 16,85 | 60,6 → 59,6 | 109.852 → 74.842 | 9.638 → 12.718 | 22 → 35 |
+   | llena | 6 | 16,97 → 16,80 | 60,5 → 59,8 | 103.213 → 71.683 | 9.123 → 12.213 | 26 → 38 |
+
+   Lo que se vio, sin valor de prueba: la potencia y los grados casi no cambiaron (entre −1,7 % y +1,0 %; entre −1,0 y
+   +2,2 °C), el programa frenado hizo entre 26 % y 48 % menos de trabajo y, con la CPU llena, el otro programa hizo entre
+   15 % y 35 % más. La carga ajena no fue igual en los dos modos, así que la diferencia no se puede atribuir al modo.
+   Los textos de la acción dejaron de decir «con menos energía», que esta medición no comprueba.
+4. **No se toca nada de la carpeta de Windows, salvo unas pocas herramientas, ni los programas de seguridad conocidos.**
+   *Motivo:* sólo con una lista de nombres, partes de Windows abiertas por la propia persona (SmartScreen, el ícono de
+   seguridad, el inicio de sesión de cuentas) se podían pausar o cerrar.
+5. **«Crear reporte» lleva el antes y el después de cada modo eficiencia y cada pausa.** Son promedios de los 60 s anteriores, de
+   60 s con la acción y, si se deshizo, de 60 s después, dejando 10 s para que el equipo se acomode: CPU total, del programa y del
+   resto, potencia, temperatura, frecuencia, si estaba enchufado y si el programa estaba en uso. Cada promedio dice cuántas
+   muestras tiene, y lo que falta es «sin dato». Viven en memoria (las últimas 50) y los programas van numerados, sin nombre.
+   *Motivo:* sirve para juntar casos de varios equipos y decidir si el modo automático vale la pena. Son casos de uso real y sin
+   control, no una medición: lo que hagan los demás programas también mueve las cifras.
+
 ## 2026-12-10 — Versión 2.0.4
 
 1. **El historial de cada 2 s se conserva 7 días** (antes 48 h). Son unos 40 MB como máximo.

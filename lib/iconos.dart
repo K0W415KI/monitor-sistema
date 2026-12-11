@@ -15,6 +15,9 @@ abstract final class Ic {
   static const IconData ignorar = IconData(0xe7f8, fontFamily: _f); // notifications_paused
   static const IconData cerrar = IconData(0xe5cd, fontFamily: _f); // close
   static const IconData administrador = IconData(0xf650, fontFamily: _f); // shield_person
+  static const IconData reanudar = IconData(0xe037, fontFamily: _f); // play_arrow
+  static const IconData deshacer = IconData(0xe166, fontFamily: _f); // undo
+  static const IconData problema = IconData(0xf083, fontFamily: _f); // warning
   static const IconData vistaPrevia = IconData(0xe8f4, fontFamily: _f); // visibility
 }
 

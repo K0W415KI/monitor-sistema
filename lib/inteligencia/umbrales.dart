@@ -209,6 +209,18 @@ abstract final class U {
   static const cuotaPrimerPlano = 0.5;
   static const zPrimerPlano = zEntrar;
 
+  /// La app en primer plano que no es causa sólo es el objetivo de las acciones desde esta parte del consumo [propuesta].
+  static const cuotaObjetivo = 0.5;
+
+  /// En CPU, temperatura y potencia, un programa sólo es el objetivo si ahora mismo usa al menos este % de la CPU total (y
+  /// el equipo, al menos [cpuCalorAtribuible]): al terminar la causa, el incidente sigue abierto un rato y la cuota señala
+  /// a otro que no hizo nada [propuesta].
+  static const cpuObjetivo = 15.0;
+
+  /// En memoria, la causa sólo es el objetivo si ella misma creció al menos estos MB en la ventana del incidente: al
+  /// cerrarse la que lo provocó, con la memoria todavía alta, otra que creció poco se lleva todo el aumento [propuesta].
+  static const aumentoObjetivoMB = 256;
+
   /// Un incidente de temperatura sólo se atribuye a una app con la CPU total desde este % y, si su base está madura,
   /// con z ≥ [zAdelanto] sobre ella; si no, es del sistema [propuesta].
   static const cpuCalorAtribuible = 50.0;
@@ -372,4 +384,27 @@ abstract final class U {
 
   /// Errores propios mínimos para la banda del pronosticador de la evaluación; con menos, intervalo de Sen [propuesta].
   static const erroresMinBandaEvaluacion = 5;
+
+  // Acciones sobre programas (diseño del 2026-12-10).
+
+  /// «Ignorar»: cuánto calla ese tipo de incidente en ese programa.
+  static const ignorarDurante = Duration(hours: 1);
+
+  /// Cuánto se espera a que un programa se cierre solo antes de ofrecer forzarlo, y cada cuánto se mira.
+  static const esperaCierre = Duration(seconds: 5);
+  static const sondeoCierre = Duration(milliseconds: 250);
+
+  /// Cada cuánto se vuelve a averiguar si se puede actuar sobre el programa de un incidente abierto: un «nunca» puede venir
+  /// de un error pasajero [propuesta].
+  static const reevaluarTocable = Duration(seconds: 15);
+
+  /// Cuánto se espera la respuesta del isolate de acciones antes de dar el pedido por fallido [propuesta].
+  static const esperaAccion = Duration(seconds: 5);
+
+  /// Cuánto puede demorar el arranque de la app la recuperación de una sesión cortada [propuesta].
+  static const esperaArranqueAcciones = Duration(seconds: 2);
+
+  /// Espera antes de relanzar el isolate de acciones; menor que [esperaAccion], así lo pedido en el medio llega a
+  /// hacerse [propuesta].
+  static const relanzarAcciones = Duration(seconds: 1);
 }

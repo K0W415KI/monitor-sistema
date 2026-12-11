@@ -7,7 +7,12 @@ equipo deja de responder. La app tiene que detectarlo (también minimizada) y of
 
 Bajar la prioridad **no enfría**: la CPU sigue al 100 % y sólo cambia a quién atiende primero. Lo que baja temperatura
 y consumo es **EcoQoS** (modo eficiencia), un **tope de CPU** con Job objects, **menos núcleos** o **pausar** el proceso.
-La interfaz tiene que decir qué logra cada acción: «responde mejor» o «menos calor y batería».
+
+> **Sin confirmar (2026-12-10).** Que EcoQoS baje la temperatura y el consumo sale de lo que publica Microsoft. La medición propia
+> no lo comprobó: ninguna repetición fue válida y, a título orientativo, la potencia y los grados casi no cambiaron
+> ([decisiones](../decisiones.md), versión 2.1.0). El tope de CPU y la reducción de núcleos no se midieron. De la pausa se
+> comprobó que el programa deja de usar CPU, no cuánto baja la temperatura. Por eso la interfaz dice qué hace cada acción y no
+> promete un resultado.
 
 ## Detección (cada 2 s, también en segundo plano) [propuesta]
 
@@ -37,7 +42,7 @@ Sus valores por defecto no están publicados [NV].
 
 | Acción | API / permiso | Reversible | Efecto |
 |---|---|---|---|
-| EcoQoS | `SetProcessInformation(ProcessPowerThrottling, EXECUTION_SPEED)` · `PROCESS_SET_INFORMATION` | Sí (`ControlMask = 0`) | Baja frecuencia / núcleos eficientes. Lo que más reduce calor y batería. Eco en Win 11; LowQoS en Win 10 |
+| EcoQoS | `SetProcessInformation(ProcessPowerThrottling, EXECUTION_SPEED)` · `PROCESS_SET_INFORMATION` | Sí (`ControlMask = 0`) | Baja frecuencia / núcleos eficientes. Según Microsoft, menos energía; sin confirmar acá. Eco en Win 11; LowQoS en Win 10 |
 | Modo eficiencia (como el Administrador de tareas) | EcoQoS + `SetPriorityClass(IDLE)` | Sí, guardando la clase previa | Windows lo bloquea en procesos del núcleo |
 | Prioridad baja | `SetPriorityClass(BELOW_NORMAL / IDLE)` | Sí | Mejora respuesta, **no calor** |
 | Tope de CPU | Job object con `JOBOBJECT_CPU_RATE_CONTROL_INFORMATION` (HARD_CAP) · `PROCESS_SET_QUOTA \| PROCESS_TERMINATE` | No se puede sacar del job; se «deshace» quitando el tope | Reduce calor de verdad. Jobs anidados desde Win 8; puede fallar con sandboxes [NV] |
@@ -56,7 +61,8 @@ Sus valores por defecto no están publicados [NV].
 ## Efecto en temperatura y batería
 
 Microsoft reporta con EcoQoS hasta 90 % menos de consumo de CPU y menos de la mitad de energía para el mismo trabajo
-(prueba propia, «up to»), y mejoras de respuesta de 14–76 % con el modo eficiencia bajo carga sintética.
+(prueba propia, «up to»), y mejoras de respuesta de 14–76 % con el modo eficiencia bajo carga sintética. En la
+medición propia no se pudo confirmar (ver la nota del principio).
 
 ## Trampas
 

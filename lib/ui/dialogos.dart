@@ -1,6 +1,9 @@
-// Diálogos de Ajustes: instalar PawnIO y crear el reporte. Siempre dentro de la ventana.
+// Diálogos: instalar PawnIO, crear el reporte y confirmar una acción sobre un programa. Siempre dentro de la ventana.
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
+import '../iconos.dart';
 import '../paleta.dart';
 import '../reporte_control.dart';
 import '../textos.dart';
@@ -63,6 +66,73 @@ class ConfirmarPawnio extends StatelessWidget {
           Boton(Tx.instalar, tipo: TipoBoton.principal, onTap: () => Navigator.of(context).pop(true)),
         ],
       );
+}
+
+/// Antes de pausar. Devuelve true sólo si la persona acepta. El nombre es el del programa para el que se abrió.
+class ConfirmarPausa extends StatelessWidget {
+  const ConfirmarPausa({super.key, required this.nombre, required this.procesos});
+  final String nombre;
+
+  /// null: no se sabe cuántos.
+  final int? procesos;
+
+  @override
+  Widget build(BuildContext context) => MarcoDialogo(
+        titulo: Tx.confirmarPausa(nombre),
+        hijos: [_Parrafo(Tx.pausaNoResponde, color: context.p.tx), _Parrafo(Tx.abarca(procesos)), const _Parrafo(Tx.pausaSeReanuda)],
+        botones: [
+          Boton(Tx.cancelar, foco: true, onTap: () => Navigator.of(context).pop(false)),
+          Boton(Tx.pausar, icono: Ic.pausar, tipo: TipoBoton.principal, onTap: () => Navigator.of(context).pop(true)),
+        ],
+      );
+}
+
+/// Antes de cerrar y, aparte, antes de forzar el cierre. Devuelve true sólo si la persona acepta.
+class ConfirmarCierre extends StatefulWidget {
+  const ConfirmarCierre({super.key, required this.nombre, required this.procesos, required this.forzar});
+  final String nombre;
+  final int? procesos;
+  final bool forzar;
+
+  /// Forzar puede abrirse apenas se acepta cerrar, con el botón en el mismo lugar: un doble clic no lo tiene que aceptar.
+  static const espera = Duration(milliseconds: 700);
+
+  @override
+  State<ConfirmarCierre> createState() => _ConfirmarCierreEstado();
+}
+
+class _ConfirmarCierreEstado extends State<ConfirmarCierre> {
+  late bool _listo = !widget.forzar;
+  Timer? _habilita;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!_listo) _habilita = Timer(ConfirmarCierre.espera, () => setState(() => _listo = true));
+  }
+
+  @override
+  void dispose() {
+    _habilita?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p, n = widget.nombre;
+    return MarcoDialogo(
+      titulo: widget.forzar ? Tx.confirmarForzado(n) : Tx.confirmarCierre(n),
+      hijos: [
+        _Parrafo(widget.forzar ? Tx.forzadoSinGuardar : Tx.cierreSinGuardar, color: widget.forzar ? p.crit : p.tx),
+        _Parrafo(Tx.abarca(widget.procesos)),
+      ],
+      botones: [
+        Boton(Tx.cancelar, foco: true, onTap: () => Navigator.of(context).pop(false)),
+        Boton(widget.forzar ? Tx.forzarCierre : Tx.cerrarPrograma(n),
+            icono: Ic.cerrar, tipo: TipoBoton.peligro, recorta: true, onTap: _listo ? () => Navigator.of(context).pop(true) : null),
+      ],
+    );
+  }
 }
 
 class DialogoReporte extends StatefulWidget {

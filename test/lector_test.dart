@@ -127,6 +127,7 @@ void main() {
         expect(mapa.containsKey(k), isTrue, reason: k);
       }
       expect(mapa['gpus'], isEmpty);
+      expect(mapa['ctx'], contains('clave')); // clave de la app en primer plano (null si no hay)
       final m = Muestra.desde(mapa);
       expect(m.discos.any((d) => d.letras.contains('C')), isTrue, reason: 'las unidades sueltas siguen apareciendo');
       expect(m.potencia, 7);

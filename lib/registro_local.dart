@@ -6,7 +6,7 @@ import 'dart:developer' as dev;
 import 'dart:io';
 
 /// Archivos del registro en la carpeta de datos: uno por isolate (así dos isolates nunca escriben el mismo).
-const archivoRegistroApp = 'registro-app.log', archivoRegistroLector = 'registro-lector.log';
+const archivoRegistroApp = 'registro-app.log', archivoRegistroLector = 'registro-lector.log', archivoRegistroAcciones = 'registro-acciones.log';
 
 /// La copia anterior de [archivo] (`registro-app.1.log`).
 String anteriorDe(String archivo) => archivo.replaceFirst(RegExp(r'\.log$'), '.1.log');
@@ -14,7 +14,7 @@ String anteriorDe(String archivo) => archivo.replaceFirst(RegExp(r'\.log$'), '.1
 /// Todos los archivos que puede haber. El vigente va antes que su copia: así, si se borran en este orden y justo se
 /// renombra uno, la copia nueva también se borra.
 final archivosRegistro = [
-  for (final a in const [archivoRegistroApp, archivoRegistroLector]) ...[a, anteriorDe(a)]
+  for (final a in const [archivoRegistroApp, archivoRegistroLector, archivoRegistroAcciones]) ...[a, anteriorDe(a)]
 ];
 
 /// Estado de la última sesión: si quedó «abierta», la app no llegó a cerrar bien.
@@ -29,10 +29,10 @@ void iniciarRegistro(Directory datos, String archivo) => _vigente = RegistroLoca
 /// Deja de escribir en el archivo (pruebas).
 void cerrarRegistro() => _vigente = null;
 
-/// Anota en el depurador y en el registro local. Nunca lanza.
-void anotar(String texto, {required String name, Object? error, StackTrace? stackTrace}) {
+/// Anota en el depurador y en el registro local. Nunca lanza. [cadaVez]: ver [RegistroLocal.escribir].
+void anotar(String texto, {required String name, Object? error, StackTrace? stackTrace, bool cadaVez = false}) {
   dev.log(texto, name: name, error: error, stackTrace: stackTrace);
-  _vigente?.escribir(name, texto, pila: stackTrace);
+  _vigente?.escribir(name, texto, pila: stackTrace, cadaVez: cadaVez);
 }
 
 /// Un error para el registro. `FormatException` agrega a su texto un pedazo de lo que se estaba leyendo (que puede traer
@@ -87,13 +87,15 @@ class RegistroLocal {
   DateTime? _minuto;
   int _enMinuto = 0;
 
-  void escribir(String origen, String texto, {StackTrace? pila}) {
+  /// [cadaVez]: es un hecho y no una falla que se repite, así que se escribe aunque el texto sea igual al anterior. El tope
+  /// por minuto vale igual.
+  void escribir(String origen, String texto, {StackTrace? pila, bool cadaVez = false}) {
     try {
       final ahora = _reloj();
       // Con la pila: dos fallas distintas pueden dar el mismo texto.
       final clave = '$origen|$texto|${pila == null ? '' : pila.toString().hashCode}';
       var repetidas = 0;
-      if (_vistos[clave] case (final desde, final n)) {
+      if (_vistos[clave] case (final desde, final n) when !cadaVez) {
         final paso = ahora.difference(desde);
         if (!paso.isNegative && paso < _silencio) {
           _vistos[clave] = (desde, n + 1);
@@ -107,7 +109,7 @@ class RegistroLocal {
       }
       if (++_enMinuto > maxPorMinuto) return;
       if (_vistos.length >= 200) _vistos.clear();
-      _vistos[clave] = (ahora, 0);
+      if (!cadaVez) _vistos[clave] = (ahora, 0);
 
       String corto(String s, int max) => s.length <= max ? s : '${s.substring(0, max)}…';
       final b = StringBuffer('${ahora.toIso8601String()} [$origen] ${_unaLinea(corto(texto, _maxTexto))}');

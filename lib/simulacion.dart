@@ -1,5 +1,8 @@
+import 'dart:io';
 import 'dart:math' as math;
 
+import 'acciones/canal.dart';
+import 'acciones/isolate.dart';
 import 'formato.dart';
 import 'historial/almacen.dart' show carpetaDatos;
 import 'incidentes.dart';
@@ -15,6 +18,10 @@ ProveedorIncidentes proveedorPorEntorno(Map<String, String> env) {
   if (env['MONITOR_SOLO_PISO'] == '1') return ReglasDePiso();
   return MotorInteligente(datos: carpetaDatos(env));
 }
+
+/// El isolate de acciones; con MONITOR_SIMULAR=1, uno simulado que nunca actúa sobre un programa.
+Future<CanalAcciones> canalPorEntorno(Map<String, String> env, Directory datos) async =>
+    env['MONITOR_SIMULAR'] == '1' ? CanalSimulado() : await iniciarAcciones(datos);
 
 /// Inversa de la normal estándar (Abramowitz-Stegun 26.2.23), para los cuantiles de la maqueta.
 double _z(double p) {
@@ -52,6 +59,8 @@ class ProveedorSimulado implements ProveedorIncidentes {
     ],
     serie: _serieMemoria(),
     limite: 90,
+    // Una huella que ninguna ruta puede dar: en la simulación no hay programa real sobre el que actuar.
+    objetivo: const Objetivo('chrome|simulado', 'Chrome', enAviso: true, automatico: true),
   );
 
   /// 1800 valores (20 min a 1 s): sube de ~66 a ~86 con un temblor determinista.

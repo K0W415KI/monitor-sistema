@@ -212,6 +212,89 @@ void main() {
     expect(c.media('app:x:priv'), closeTo(200, 1e-9));
   });
 
+  group('programas con una acción en curso', () {
+    var t = _lunes;
+    void minutos(LineasBase b, int n, {double cpu = 20, int priv = 100, bool conX = true}) {
+      for (var i = 0; i < n; i++) {
+        t = t.add(const Duration(minutes: 1));
+        b.agregar(_m(t, cpu: cpu, apps: [if (conX) _app('x|1', cpu: cpu, privMb: priv), _app('y|1', cpu: cpu, privMb: priv)]), _s());
+      }
+    }
+
+    LineasBase aprendida() {
+      t = _lunes;
+      final b = LineasBase(reloj: () => t);
+      minutos(b, 40);
+      return b;
+    }
+
+    (double?, double?, double?) de(LineasBase b, String c) => (b.media('app:$c:cpu'), b.media('app:$c:priv'), b.fraccionActiva(c));
+
+    test('no aprenden, los demás sí, y al soltarlos vuelven', () {
+      final b = aprendida()..congelarApps({'x|1'});
+      final x = de(b, 'x|1'), y = de(b, 'y|1');
+      minutos(b, 60, cpu: 2, priv: 900);
+      expect(de(b, 'x|1'), x);
+      expect(de(b, 'y|1'), isNot(y));
+      b.congelarApps(const {});
+      minutos(b, 60, cpu: 2, priv: 900);
+      expect(de(b, 'x|1').$1, lessThan(x.$1!));
+      expect(de(b, 'x|1').$2, greaterThan(x.$2!));
+    });
+
+    test('siguen así al recargar la base, pero no quedan guardados', () {
+      final b = aprendida()..congelarApps({'x|1'});
+      final bytes = b.guardar();
+      b.cargar(bytes);
+      final x = de(b, 'x|1');
+      minutos(b, 30, cpu: 2);
+      expect(de(b, 'x|1'), x);
+      final otra = LineasBase(reloj: () => t)..cargar(bytes);
+      minutos(otra, 30, cpu: 2);
+      expect(de(otra, 'x|1'), isNot(x));
+    });
+
+    test('no sueltan lo congelado por un incidente, ni al revés', () {
+      final b = aprendida()
+        ..congelar('cpu', true)
+        ..congelar('app:x|1:cpu', true)
+        ..congelarApps({'x|1'})
+        ..congelarApps(const {});
+      final cpu = b.media('cpu'), x = de(b, 'x|1');
+      minutos(b, 30, cpu: 2, priv: 900);
+      expect(b.media('cpu'), cpu);
+      expect(de(b, 'x|1').$1, x.$1);
+      expect(de(b, 'x|1').$2, greaterThan(x.$2!));
+      b
+        ..congelarApps({'x|1'})
+        ..congelar('app:x|1:cpu', false);
+      final y = de(b, 'x|1');
+      minutos(b, 30, cpu: 50);
+      expect(de(b, 'x|1'), y);
+    });
+
+    test('su base no se pierde por consumir menos mientras dura', () {
+      t = _lunes;
+      final b = LineasBase(reloj: () => t);
+      List<List<Object?>> apps(double cpuX, {bool nueva = false}) => [
+            _app('x|1', cpu: cpuX, privMb: cpuX > 1 ? 900 : 1),
+            for (var i = 0; i < U.appsConBase - 1; i++) _app('a$i', cpu: 5, privMb: 100),
+            if (nueva) _app('nueva', cpu: 50, privMb: 900),
+          ];
+      void ticks(int n, List<List<Object?>> a) {
+        for (var i = 0; i < n; i++) {
+          t = t.add(const Duration(seconds: 2));
+          b.agregar(_m(t, apps: a), _s());
+        }
+      }
+
+      ticks(30, apps(60));
+      b.congelarApps({'x|1'});
+      ticks(1500, apps(0, nueva: true));
+      expect(b.apps, contains('x|1'));
+    });
+  });
+
   test('sketch por hora: guarda las últimas 168 h; una hora futura no poda', () {
     final b = LineasBase(reloj: () => _lunes.add(const Duration(hours: 199)));
     for (var h = 0; h < 200; h++) {

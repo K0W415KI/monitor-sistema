@@ -26,6 +26,11 @@ final class PausarAvisos extends EventoVentana {
   const PausarAvisos();
 }
 
+/// Se eligió «Deshacer todo» en el menú del ícono.
+final class DeshacerTodo extends EventoVentana {
+  const DeshacerTodo();
+}
+
 /// Se tocó una notificación: [boton] es el id del botón, o '' si fue el cuerpo.
 final class ClicNotificacion extends EventoVentana {
   const ClicNotificacion(this.id, this.boton);
@@ -70,6 +75,7 @@ class VentanaNativa {
     final evento = switch (c.method) {
       'cerrada' => const Cerrada(),
       'pausarAvisos' => const PausarAvisos(),
+      'deshacerTodo' => const DeshacerTodo(),
       'notificacion' => ClicNotificacion('${a['id'] ?? ''}', '${a['boton'] ?? ''}'),
       'mostrada' => const Mostrada(),
       'saliendo' => Saliendo(Duration(milliseconds: a['espera'] is int ? a['espera'] as int : 800)),
@@ -98,11 +104,12 @@ class VentanaNativa {
   /// Respuesta a [Saliendo]: lo pendiente ya se guardó (o se acabó el tiempo) y el runner puede terminar.
   Future<void> listoParaSalir() => _llamar('listoParaSalir');
 
-  /// [nivel]: '', 'advertencia' o 'critico'.
-  Future<void> bandeja({required String tooltip, String nivel = ''}) => _llamar('bandeja', {'tooltip': tooltip, 'nivel': nivel});
+  /// [nivel]: '', 'advertencia' o 'critico'. [deshacer]: el menú ofrece «Deshacer todo».
+  Future<void> bandeja({required String tooltip, String nivel = '', bool deshacer = false}) =>
+      _llamar('bandeja', {'tooltip': tooltip, 'nivel': nivel, 'deshacer': deshacer});
 
-  Future<void> textosBandeja({required String abrir, required String pausar, required String salir}) =>
-      _llamar('textosBandeja', {'abrir': abrir, 'pausar': pausar, 'salir': salir});
+  Future<void> textosBandeja({required String abrir, required String deshacer, required String pausar, required String salir}) =>
+      _llamar('textosBandeja', {'abrir': abrir, 'deshacer': deshacer, 'pausar': pausar, 'salir': salir});
 
   /// Notificación de Windows (toast). [botones]: mapas `{id, texto}`.
   Future<ResultadoToast> notificar({required String id, required String titulo, required String cuerpo, List<Map<String, String>> botones = const []}) async =>
@@ -150,18 +157,29 @@ String nivelBandeja(Nivel? n) => switch (n) {
       Nivel.info || null => '',
     };
 
-/// Manda al runner el tooltip y el nivel del ícono sólo cuando cambian (el runner los guarda y los vuelve a
-/// poner si Explorer se reinicia).
+/// Manda al runner el tooltip, el nivel del ícono y si hay algo para deshacer, sólo cuando cambian (el runner los guarda y
+/// los vuelve a poner si Explorer se reinicia).
 class SincroBandeja {
   SincroBandeja(this._ventana);
   final VentanaNativa _ventana;
-  String? _tooltip, _nivel;
+  (String, String)? _icono; // tooltip y nivel
+  bool _deshacer = false;
 
   Future<void> actualizar(Muestra m, Nivel? nivel) async {
-    final tooltip = tooltipBandeja(m), n = nivelBandeja(nivel);
-    if (tooltip == _tooltip && n == _nivel) return;
-    _tooltip = tooltip;
-    _nivel = n;
-    await _ventana.bandeja(tooltip: tooltip, nivel: n);
+    final icono = (tooltipBandeja(m), nivelBandeja(nivel));
+    if (icono == _icono) return;
+    _icono = icono;
+    await _mandar();
+  }
+
+  /// No espera a la próxima muestra; antes de la primera sólo lo recuerda.
+  Future<void> deshacer(bool hay) async {
+    if (hay == _deshacer) return;
+    _deshacer = hay;
+    await _mandar();
+  }
+
+  Future<void> _mandar() async {
+    if (_icono case (final tooltip, final nivel)) await _ventana.bandeja(tooltip: tooltip, nivel: nivel, deshacer: _deshacer);
   }
 }

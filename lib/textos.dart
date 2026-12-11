@@ -117,6 +117,87 @@ abstract final class Tx {
   static String desde(String h, String d) => 'desde $h · $d';
   static String yMas(int n) => 'y $n más';
 
+  // Acciones sobre un programa. Ningún texto promete un resultado: no está medido.
+  static const modoEficiencia = 'Modo eficiencia';
+  static const quitarEficiencia = 'Quitar modo eficiencia';
+  static const pausar = 'Pausar';
+  static const reanudar = 'Reanudar';
+  static const ignorar1h = 'Ignorar 1 h';
+  static String ignoradoHasta(String h) => 'Ignorado hasta $h';
+  static String cerrarPrograma(String n) => 'Cerrar $n';
+  static const cerrandoPrograma = 'Cerrando…';
+  static const forzarCierre = 'Forzar cierre';
+  static const deshacer = 'Deshacer';
+  static const deshacerTodo = 'Deshacer todo';
+  static const automatico = 'automático';
+
+  static const eficienciaQueHace = 'Windows puede hacerlo ir más lento para dejar lugar a otros programas. Sigue funcionando.';
+  static const eficienciaNota = 'En modo eficiencia, Windows puede hacer ir más lento al programa para dejar lugar a otros. Sigue funcionando.';
+  static const pausarQueHace = 'Detiene el programa. Su ventana no va a responder hasta reanudar.';
+  static const quitarQueHace = 'Deja el programa como estaba.';
+  static const forzarQueHace = 'Lo cierra de golpe. Antes pide otra confirmación.';
+  static const ignorarQueHace = 'Durante una hora no avisa por este incidente. Se sigue viendo en esta ventana.';
+  static const cerrarQueHace = 'Le pide al programa que se cierre. Antes pide confirmación.';
+  static const queSeDeshace = 'Modo eficiencia y Pausar se pueden deshacer. Cerrar pide confirmación.';
+  static const queSeDeshaceSinPausa = 'Modo eficiencia se puede deshacer. Cerrar pide confirmación.';
+  static const liberarMemoria = 'Lo que libera memoria es cerrar el programa, o documentos y pestañas dentro de él.';
+  static const sinProgramaClaro = 'No hay un programa claro sobre el que actuar.';
+  static const parteDeWindows = 'Es parte de Windows o de la protección del equipo';
+  static const requiereAdministrador = 'Requiere administrador';
+  static const requiereAdministradorDesc = 'Esta app no tiene permiso para cambiarlo. Si tiene una ventana, se puede cerrar desde ahí.';
+
+  // Acciones en curso
+  static String enEficienciaDesde(String h) => 'En modo eficiencia desde $h';
+  static String enPausaDesde(String h) => 'En pausa desde $h';
+  static String programaEnEficiencia(String n, String h) => '$n en modo eficiencia desde $h';
+  static String programaEnPausa(String n, String h) => '$n en pausa desde $h';
+  static String programasConCambios(int n) => '$n programas con cambios';
+  static const eficiencia = 'Eficiencia';
+
+  // Confirmaciones
+  static String confirmarPausa(String n) => '¿Pausar $n?';
+  static const pausaNoResponde = 'Su ventana no va a responder hasta reanudar.';
+  static const pausaSeReanuda = 'Se puede reanudar en cualquier momento. Al salir de esta app, se reanuda solo.';
+  static String confirmarCierre(String n) => '¿Cerrar $n?';
+  static const cierreSinGuardar = 'Se puede perder lo que no esté guardado.';
+  static String confirmarForzado(String n) => '¿Forzar el cierre de $n?';
+  static const forzadoSinGuardar = 'Se cierra de golpe, sin preguntar: lo que no esté guardado se pierde. No se puede deshacer.';
+
+  /// [n] null: no se sabe cuántos.
+  static String abarca(int? n) => switch (n) {
+        null => 'Abarca todo lo que esté abierto con este programa.',
+        1 => 'Abarca 1 proceso.',
+        _ => 'Abarca $n procesos: todo lo que esté abierto con este programa.',
+      };
+
+  // Cómo terminó una acción
+  static String accionParcial(String n) => 'El cambio alcanzó sólo a una parte de $n. Se puede deshacer.';
+  static String accionAdmin(String n) => 'No se hizo: $n requiere administrador. Si tiene una ventana, se puede cerrar desde ahí.';
+  static String accionNunca(String n) => 'No se hizo: $n es parte de Windows o de la protección del equipo.';
+  static String accionSinAnotar(String n) =>
+      'No se hizo: no se pudo guardar cómo estaba $n para deshacerlo después. Conviene revisar si queda espacio en el disco.';
+  static String accionFallo(String n) => 'No se pudo hacer el cambio en $n. Se puede volver a intentar.';
+  static String yaNoAbierto(String n) => '$n ya no está abierto.';
+  static const yaNoEnPausa = 'Ya no está en pausa.';
+  static const yaNoEnEficiencia = 'Ya no está en modo eficiencia.';
+  static String seCerro(String n) => '$n se cerró.';
+  static String sigueAbierto(String n) => '$n sigue abierto. Puede estar preguntando si guardar los cambios: conviene mirar su ventana.';
+  static String sinVentanas(String n) => '$n no tiene una ventana que se pueda cerrar.';
+  static String cierreParcial(String n) => 'Se cerró sólo una parte de $n. Se puede volver a intentar.';
+  static String cierreFallo(String n) => 'No se pudo cerrar $n. Se puede volver a intentar, o cerrarlo desde su ventana.';
+
+  /// [n]: un nombre o varios, separados por comas.
+  static String siguePuesto(String n) => 'No se pudo deshacer el cambio en $n. Se puede volver a intentar.';
+  static String deshacerFallo(String n) => 'No se pudo deshacer todo en $n. La app lo vuelve a intentar sola.';
+  static String yaNoPuesto(String n) => 'El cambio en $n ya no estaba puesto.';
+
+  // Acciones desde un aviso
+  static String sePusoEnEficiencia(String n) => 'Se puso $n en modo eficiencia.';
+  static String usaDeLaCpu(String n, String pct) => '$n usa el $pct de la CPU';
+  static const avisoVencido = 'Ese aviso ya no corresponde a lo que pasa ahora. No se cambió ningún programa.';
+  static String sinComprobar(String n) => 'No se cambió nada: todavía no se pudo comprobar si se puede actuar sobre $n. Se puede intentar desde esta ventana.';
+  static const deshacerVencido = 'Ese aviso ya no corresponde: el cambio que deshacía ya no está puesto.';
+
   // Datos de incidentes por regla
   static String enUso(String pct) => '$pct en uso';
   static String sostenido(String pct) => '$pct sostenido';
@@ -355,10 +436,11 @@ abstract final class Tx {
     'los errores que anotó la app;',
     'las versiones de la app y de Windows;',
     'los modelos del equipo y qué sensores respondieron;',
-    'los incidentes de esta sesión.',
+    'los incidentes de esta sesión;',
+    'las acciones hechas, con el uso de CPU, la potencia y la temperatura de antes y después.',
   ];
   static const reporteSinDatos = 'No lleva tu usuario, el nombre del equipo ni rutas personales. La app no lo envía a ningún lado.';
-  static const reporteNombres = 'Incluir nombres de programas (ayuda a entender los incidentes)';
+  static const reporteNombres = 'Incluir nombres de programas (ayuda a entender los incidentes y las acciones)';
   static const reporteFallo = 'No se pudo crear el reporte.';
   static const reporteListo = 'Reporte creado';
   static const reporteRevisar = 'Conviene mirar qué contiene antes de compartirlo.';
