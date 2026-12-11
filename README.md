@@ -149,7 +149,8 @@ lector de sensores están en C++.
 
 Para diagnosticar: `MONITOR_PERF=1` escribe el costo de cada cuadro y de la detección en `%TEMP%\monitor-cuadros.txt`,
 y `MONITOR_CAPTURA=ruta.png` guarda una imagen de la ventana a los 12 s. `tool/replay.dart` reproduce un historial
-grabado (o días sintéticos) con el mismo código de detección.
+grabado (o días sintéticos) con el mismo código de detección. `tool/medir_eficiencia.ps1` mide si el modo
+eficiencia de Windows baja el consumo o libera CPU en el equipo (unos 16 minutos, sin usarlo mientras tanto).
 
 ## Licencia
 

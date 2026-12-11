@@ -2,6 +2,35 @@
 
 Cada entrada: fecha, decisión, motivo. Las más nuevas arriba.
 
+## Versión 2.1.0 (en preparación)
+
+1. **El modo automático no se construye por ahora: la medición del modo eficiencia no fue concluyente y cuenta como «no
+   alcanza».** Se midió el 2026-12-10 con `tool/medir_eficiencia.ps1` en un portátil Intel híbrido de 12 hilos, enchufado.
+   Ninguna de las 12 repeticiones vale: los demás programas usaron entre 22 % y 55 % de la CPU, y el límite es 15 %.
+   *Motivo:* el criterio pide 3 repeticiones válidas que coincidan. Hay que repetirla con el equipo desocupado.
+
+   Normal → eficiencia, 60 s cada una (sólo orientativo, ninguna vale):
+
+   | Carga | Rep. | Potencia (W) | Grados (°C) | Trabajo propio/s | Trabajo del otro/s | CPU de los demás (%) |
+   |---|---|---|---|---|---|---|
+   | media | 1 | 16,90 → 16,88 | 63,3 → 62,5 | 85.204 → 50.461 | — | 28 → 48 |
+   | media | 2 | 16,74 → 16,79 | 60,7 → 61,5 | 65.801 → 46.736 | — | 53 → 54 |
+   | media | 3 | 16,58 → 16,55 | 61,3 → 63,5 | 65.751 → 48.742 | — | 51 → 49 |
+   | media | 4 | 16,29 → 16,43 | 59,9 → 61,8 | 67.504 → 47.671 | — | 51 → 52 |
+   | media | 5 | 16,26 → 16,42 | 60,3 → 60,0 | 68.948 → 48.917 | — | 48 → 44 |
+   | media | 6 | 16,20 → 16,27 | 58,9 → 59,9 | 69.476 → 44.996 | — | 46 → 55 |
+   | llena | 1 | 16,24 → 15,97 | 59,3 → 58,5 | 94.569 → 49.277 | 8.420 → 9.666 | 27 → 53 |
+   | llena | 2 | 16,12 → 16,14 | 59,2 → 58,3 | 94.625 → 54.780 | 8.403 → 10.637 | 28 → 49 |
+   | llena | 3 | 16,13 → 16,05 | 58,7 → 58,5 | 103.803 → 75.245 | 9.162 → 12.359 | 23 → 32 |
+   | llena | 4 | 16,58 → 16,37 | 59,5 → 59,3 | 106.508 → 73.186 | 9.427 → 12.362 | 22 → 34 |
+   | llena | 5 | 16,90 → 16,85 | 60,6 → 59,6 | 109.852 → 74.842 | 9.638 → 12.718 | 22 → 35 |
+   | llena | 6 | 16,97 → 16,80 | 60,5 → 59,8 | 103.213 → 71.683 | 9.123 → 12.213 | 26 → 38 |
+
+   Lo que se vio, sin valor de prueba: la potencia y los grados casi no cambiaron (entre −1,7 % y +1,0 %; entre −1,0 y
+   +2,2 °C), el programa frenado hizo entre 26 % y 48 % menos de trabajo y, con la CPU llena, el otro programa hizo entre
+   15 % y 35 % más. La carga ajena no fue igual en los dos modos, así que la diferencia no se puede atribuir al modo.
+   Queda por revisar el texto de la acción, que dice «con menos energía»: esta medición no lo comprueba.
+
 ## 2026-12-10 — Versión 2.0.4
 
 1. **El historial de cada 2 s se conserva 7 días** (antes 48 h). Son unos 40 MB como máximo.
