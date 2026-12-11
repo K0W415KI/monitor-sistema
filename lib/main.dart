@@ -356,6 +356,7 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
   /// La lectura sigue cada 2 s siempre (spec §9); oculta sólo deja de animar y de revisar el atraso.
   void _visible(bool visible, String motivo) {
     _estado.oculto = !visible;
+    _pedidos?.aLaVista = visible;
     // Ocultar le saca el foco (EstadoApp). Al volver se toma el estado actual del ciclo de vida: si el motor no ve
     // cambio (seguía en resumed), onStateChange no llega.
     if (visible) _estado.enfocada = WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
@@ -364,6 +365,8 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
     widget.control.send(visible ? 'visible' : 'oculta');
     _anotar('${visible ? 'visible' : 'oculta'} ($motivo)');
   }
+
+  void _alCambiarAcciones() => _bandeja.deshacer(widget.acciones!.enCurso.isNotEmpty);
 
   void _vigilarAtraso(bool activo) {
     _vigia?.cancel();
@@ -376,7 +379,8 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
     final seccion = _seccionDeEntorno();
     if (seccion != null) _estado.ir(seccion);
     // Antes de la primera muestra, para no perder los incidentes que ya están abiertos al arrancar.
-    _avisos = Avisos(_estado, _ventana, leerAvisos, anotar: _anotarAviso);
+    _avisos = Avisos(_estado, _ventana, leerAvisos, anotar: _anotarAviso, acciones: _pedidos);
+    widget.acciones?.addListener(_alCambiarAcciones);
     _suscripciones.add(widget.datos.listen((mapa) {
       // El lector manda por el mismo stream los resultados del helper de PawnIO y lo que averiguó (instalado, módulos):
       // no son muestras.
@@ -389,6 +393,7 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
       final m = Muestra.desde(mapa);
       _estado.recibir(m);
       widget.acciones?.alRecibir(m, _estado.incidentesVivos);
+      _avisos.alRecibir();
       // El ícono muestra siempre lo vivo, aunque la ventana esté en pausa u oculta.
       _bandeja.actualizar(m, _estado.nivelVivo);
       if (_estado.pausado || _estado.oculto) return; // se sigue registrando, pero no se anima
@@ -442,7 +447,7 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
     } else {
       _vigilarAtraso(true);
     }
-    _ventana.textosBandeja(abrir: Tx.abrir, pausar: Tx.pausarAvisos, salir: Tx.salir);
+    _ventana.textosBandeja(abrir: Tx.abrir, deshacer: Tx.deshacerTodo, pausar: Tx.pausarAvisos, salir: Tx.salir);
     _suscripciones.add(_ventana.eventos.listen((e) {
       switch (e) {
         case Cerrada():
@@ -452,6 +457,8 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
           _visible(true, 'mostrada');
         case PausarAvisos():
           _anotar('pausar avisos'); // la pausa la maneja Avisos
+        case DeshacerTodo():
+          _anotar('deshacer todo'); // también
         case ClicNotificacion():
           break; // lo maneja Avisos
         case Saliendo(:final espera):
@@ -468,6 +475,7 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
   void dispose() {
     _ciclo.dispose();
     _avisos.dispose();
+    widget.acciones?.removeListener(_alCambiarAcciones);
     _primeraBusqueda?.cancel();
     _buscarAct?.cancel();
     _salirDiag?.cancel();

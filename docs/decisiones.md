@@ -29,7 +29,7 @@ Cada entrada: fecha, decisión, motivo. Las más nuevas arriba.
    Lo que se vio, sin valor de prueba: la potencia y los grados casi no cambiaron (entre −1,7 % y +1,0 %; entre −1,0 y
    +2,2 °C), el programa frenado hizo entre 26 % y 48 % menos de trabajo y, con la CPU llena, el otro programa hizo entre
    15 % y 35 % más. La carga ajena no fue igual en los dos modos, así que la diferencia no se puede atribuir al modo.
-   Queda por revisar el texto de la acción, que dice «con menos energía»: esta medición no lo comprueba.
+   Los textos de la acción dejaron de decir «con menos energía», que esta medición no comprueba.
 
 ## 2026-12-10 — Versión 2.0.4
 

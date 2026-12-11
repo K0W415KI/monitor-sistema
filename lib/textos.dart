@@ -131,8 +131,8 @@ abstract final class Tx {
   static const deshacerTodo = 'Deshacer todo';
   static const automatico = 'automático';
 
-  static const eficienciaQueHace = 'Windows lo hace trabajar con menos energía. Sigue funcionando, pero puede ir más lento.';
-  static const eficienciaNota = 'En modo eficiencia, Windows lo hace trabajar con menos energía: sigue funcionando, pero puede ir más lento.';
+  static const eficienciaQueHace = 'Windows lo hace ir más lento para dejar lugar a otros programas. Sigue funcionando.';
+  static const eficienciaNota = 'En modo eficiencia, Windows hace ir más lento al programa para dejar lugar a otros. Sigue funcionando.';
   static const pausarQueHace = 'Detiene el programa. Su ventana no va a responder hasta reanudar.';
   static const quitarQueHace = 'Deja el programa como estaba.';
   static const forzarQueHace = 'Lo cierra de golpe. Antes pide otra confirmación.';
@@ -190,6 +190,12 @@ abstract final class Tx {
   static String siguePuesto(String n) => 'No se pudo deshacer el cambio en $n. Se puede volver a intentar.';
   static String deshacerFallo(String n) => 'No se pudo deshacer todo en $n. La app lo vuelve a intentar sola.';
   static String yaNoPuesto(String n) => 'El cambio en $n ya no estaba puesto.';
+
+  // Acciones desde un aviso
+  static String sePusoEnEficiencia(String n) => 'Se puso $n en modo eficiencia.';
+  static String usaDeLaCpu(String n, String pct) => '$n usa el $pct de la CPU';
+  static const avisoVencido = 'Ese aviso ya no corresponde a lo que pasa ahora. No se cambió ningún programa.';
+  static const deshacerVencido = 'Ese aviso ya no corresponde: el cambio que deshacía ya no está puesto.';
 
   // Datos de incidentes por regla
   static String enUso(String pct) => '$pct en uso';

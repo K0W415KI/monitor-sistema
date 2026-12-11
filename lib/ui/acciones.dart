@@ -57,12 +57,9 @@ String _conOrigen(String texto, EnCurso e) => e.origen == Origen.automatica ? '$
 /// Qué se puede hacer con el programa de un incidente, de menor a mayor riesgo. Ocupa el alto que le den. Quien la usa le
 /// pone una clave por incidente y programa ([claveDe]): si cambian con un botón apretado, soltarlo no hace nada.
 class TarjetaAcciones extends StatefulWidget {
-  const TarjetaAcciones({super.key, required this.inc, required this.pedidos, this.mirando = true, this.foco});
+  const TarjetaAcciones({super.key, required this.inc, required this.pedidos, this.foco});
   final Incidente inc;
   final PedidosAcciones pedidos;
-
-  /// La ventana está a la vista.
-  final bool mirando;
 
   /// Para darle el foco al botón principal.
   final FocusNode? foco;
@@ -178,7 +175,7 @@ class _TarjetaAccionesEstado extends State<TarjetaAcciones> {
         padding: EdgeInsets.only(top: arriba),
         child: Text(s, style: TextStyle(fontSize: 11, fontWeight: fuerte ? FontWeight.w600 : null, color: fuerte ? p.tx : p.t2)));
     final texto = aviso != null
-        ? Padding(padding: const EdgeInsets.only(top: 8), child: TextoAviso(aviso, pedidos: pedidos, mirando: widget.mirando))
+        ? Padding(padding: const EdgeInsets.only(top: 8), child: TextoAviso(aviso, pedidos: pedidos))
         : switch (tocable) {
             _ when o == null => nota(Tx.sinProgramaClaro),
             Tocable.nunca => nota(Tx.parteDeWindows),
@@ -212,10 +209,9 @@ class _TarjetaAccionesEstado extends State<TarjetaAcciones> {
 /// El resultado de un pedido: con un ícono si algo no salió, para que no dependa del color. Su tiempo corre desde que se
 /// lo ve.
 class TextoAviso extends StatefulWidget {
-  const TextoAviso(this.aviso, {super.key, required this.pedidos, required this.mirando, this.lineas});
+  const TextoAviso(this.aviso, {super.key, required this.pedidos, this.lineas});
   final AvisoAccion aviso;
   final PedidosAcciones pedidos;
-  final bool mirando;
   final int? lineas;
 
   @override
@@ -226,17 +222,13 @@ class _TextoAvisoEstado extends State<TextoAviso> {
   @override
   void initState() {
     super.initState();
-    _ver();
+    widget.pedidos.visto(widget.aviso);
   }
 
   @override
   void didUpdateWidget(TextoAviso anterior) {
     super.didUpdateWidget(anterior);
-    _ver();
-  }
-
-  void _ver() {
-    if (widget.mirando) widget.pedidos.visto(widget.aviso);
+    widget.pedidos.visto(widget.aviso);
   }
 
   @override
@@ -256,11 +248,8 @@ class _TextoAvisoEstado extends State<TextoAviso> {
 
 /// Lo que está puesto ahora, aunque su incidente haya terminado, con su «Deshacer». Sin nada que decir no ocupa lugar.
 class LineaEnCurso extends StatefulWidget {
-  const LineaEnCurso({super.key, required this.pedidos, this.enTarjeta, this.mirando = true, this.focoTarjeta, this.abajo = 10});
+  const LineaEnCurso({super.key, required this.pedidos, this.enTarjeta, this.focoTarjeta, this.abajo = 10});
   final PedidosAcciones pedidos;
-
-  /// La ventana está a la vista.
-  final bool mirando;
 
   /// El botón principal de la tarjeta de [enTarjeta]: recibe el foco cuando «Deshacer» se va con él puesto.
   final FocusNode? focoTarjeta;
@@ -343,7 +332,7 @@ class _LineaEnCursoEstado extends State<LineaEnCurso> {
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 3),
                   child: Row(children: [
-                    Expanded(child: Tooltip(message: aviso.texto, child: TextoAviso(aviso, pedidos: pedidos, mirando: widget.mirando, lineas: 2))),
+                    Expanded(child: Tooltip(message: aviso.texto, child: TextoAviso(aviso, pedidos: pedidos, lineas: 2))),
                     if (forzar != null) ...[
                       const SizedBox(width: 8),
                       Boton(Tx.forzarCierre, icono: Ic.cerrar, tipo: TipoBoton.peligro, identidad: forzar.objetivo.clave, onTap: () => pedirForzado(context, pedidos, forzar)),

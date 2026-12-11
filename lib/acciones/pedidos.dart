@@ -23,8 +23,10 @@ class _Resultado {
   /// Lo saca aunque nadie lo haya visto.
   final Timer tope;
 
-  /// Corre desde que se lo vio.
-  Timer? vence;
+  /// Ya se lo vio: desde ahí, le quedan [resta] segundos con la ventana a la vista.
+  bool visto = false;
+  late int resta = (aviso.forzar == null ? PedidosAcciones.duraAviso : PedidosAcciones.duraForzar).inSeconds;
+  Timer? reloj;
 }
 
 /// Todo pedido que la ventana tenga que reflejar (botón sin repetir, resultado a la vista) pasa por acá y no directo por
@@ -44,7 +46,7 @@ class PedidosAcciones extends ChangeNotifier {
   static const esperaMaxima = Duration(minutes: 10);
 
   final _enVuelo = <String>{}, _cerrando = <String>{};
-  bool _todo = false, _cerrado = false;
+  bool _todo = false, _cerrado = false, _aLaVista = true;
 
   /// El último resultado de cada programa, del más viejo al más nuevo; con null, el de «Deshacer todo».
   final _resultados = <String?, _Resultado>{};
@@ -65,11 +67,34 @@ class PedidosAcciones extends ChangeNotifier {
     return otros.where((a) => a.forzar == null).lastOrNull ?? otros.lastOrNull;
   }
 
-  /// Se está viendo: recién ahora empieza a correr su tiempo.
+  /// La pantalla lo muestra: su tiempo empieza a correr, si la ventana está a la vista.
   void visto(AvisoAccion a) {
     final r = _resultados[a.clave];
-    if (r == null || r.aviso != a) return;
-    r.vence ??= Timer(a.forzar == null ? duraAviso : duraForzar, () => _vencio(r));
+    if (r == null || r.aviso != a || r.visto) return;
+    r.visto = true;
+    _correr(r);
+  }
+
+  /// La ventana está a la vista. Oculta o minimizada, el tiempo de los resultados no corre.
+  set aLaVista(bool v) {
+    if (_aLaVista == v) return;
+    _aLaVista = v;
+    _resultados.values.forEach(_correr);
+  }
+
+  void _correr(_Resultado r) {
+    r.reloj?.cancel();
+    r.reloj = r.visto && _aLaVista
+        ? Timer.periodic(const Duration(seconds: 1), (_) {
+            if (--r.resta <= 0) _vencio(r);
+          })
+        : null;
+  }
+
+  /// Algo para contar que no es de un programa.
+  void decir(String texto) {
+    _mostrar(null, texto);
+    _avisar();
   }
 
   bool get deshaciendoTodo => _todo;
@@ -85,16 +110,18 @@ class PedidosAcciones extends ChangeNotifier {
 
   EnCurso? enCurso(String clave) => control.enCurso.where((e) => e.clave == clave).firstOrNull;
 
-  Future<void> aplicar(Objetivo o, TipoAccion t) => _pedir(o.clave, () async {
+  /// Cómo salió; null si no se hizo porque ya había un pedido sobre ese programa. Si no es `bien`, queda en [avisoDe].
+  Future<Resultado?> aplicar(Objetivo o, TipoAccion t) => _pedir(o.clave, () async {
         final antes = enCurso(o.clave)?.tipo;
         final r = await control.elegir(o, t);
-        if (r == Resultado.bien) return;
+        if (r == Resultado.bien) return r;
         // Al cambiar una acción por otra, la anterior ya se deshizo aunque la nueva no salga.
         final perdida = antes != null && antes != t && enCurso(o.clave) == null;
         _mostrar(o.clave, [
           _textoAplicar(r, o.nombre),
           if (perdida && r != Resultado.terminado) antes == TipoAccion.pausa ? Tx.yaNoEnPausa : Tx.yaNoEnEficiencia,
         ].join(' '));
+        return r;
       });
 
   static String _textoAplicar(Resultado r, String n) => switch (r) {
@@ -106,9 +133,10 @@ class PedidosAcciones extends ChangeNotifier {
         Resultado.fallo || Resultado.bien => Tx.accionFallo(n),
       };
 
-  Future<void> deshacer(EnCurso e) => _pedir(e.clave, () async {
+  /// Como [aplicar].
+  Future<Resultado?> deshacer(EnCurso e) => _pedir(e.clave, () async {
         final r = await control.deshacer(e.id);
-        if (r == Resultado.bien) return;
+        if (r == Resultado.bien) return r;
         final sigue = enCurso(e.clave)?.id == e.id;
         _mostrar(
             e.clave,
@@ -117,10 +145,12 @@ class PedidosAcciones extends ChangeNotifier {
                 : r == Resultado.terminado
                     ? Tx.yaNoPuesto(e.nombre)
                     : Tx.deshacerFallo(e.nombre));
+        return r;
       });
 
-  Future<void> deshacerTodo() async {
-    if (_todo) return;
+  /// false si quedó algo sin deshacer: cuál, en [avisoFuera].
+  Future<bool> deshacerTodo() async {
+    if (_todo) return true; // lo cuenta el que ya estaba
     _todo = true;
     for (final clave in [null, for (final e in control.enCurso) e.clave]) {
       if (_resultados[clave]?.aviso.forzar == null) _quitarAviso(clave);
@@ -138,28 +168,26 @@ class PedidosAcciones extends ChangeNotifier {
       ].join(' '));
     }
     _avisar();
+    return faltan.isEmpty;
   }
 
   /// null si ya había un pedido sobre ese programa. Si sigue abierto o no tiene ventanas, queda ofrecido forzarlo.
-  Future<CierrePedido?> cerrar(Objetivo o, {int? procesos}) async {
-    CierrePedido? r;
-    await _pedir(o.clave, () async {
-      _cerrando.add(o.clave);
-      _avisar();
-      final c = r = await control.cerrar(o);
-      _cerrando.remove(o.clave);
-      final (texto, forzar) = switch (c.estado) {
-        EstadoCierre.cerrado => (Tx.seCerro(o.nombre), false),
-        EstadoCierre.sigueAbierto => (Tx.sigueAbierto(o.nombre), true),
-        EstadoCierre.sinVentanas => (Tx.sinVentanas(o.nombre), true),
-        EstadoCierre.error => (_textoCierre(c.error, o.nombre), false),
-      };
-      final abierto = c.estado != EstadoCierre.cerrado;
-      _mostrar(o.clave, c.reanudado && abierto ? '$texto ${Tx.yaNoEnPausa}' : texto,
-          problema: abierto, forzar: forzar ? (objetivo: o, procesos: procesos) : null);
-    });
-    return r;
-  }
+  Future<CierrePedido?> cerrar(Objetivo o, {int? procesos}) => _pedir(o.clave, () async {
+        _cerrando.add(o.clave);
+        _avisar();
+        final c = await control.cerrar(o);
+        _cerrando.remove(o.clave);
+        final (texto, forzar) = switch (c.estado) {
+          EstadoCierre.cerrado => (Tx.seCerro(o.nombre), false),
+          EstadoCierre.sigueAbierto => (Tx.sigueAbierto(o.nombre), true),
+          EstadoCierre.sinVentanas => (Tx.sinVentanas(o.nombre), true),
+          EstadoCierre.error => (_textoCierre(c.error, o.nombre), false),
+        };
+        final abierto = c.estado != EstadoCierre.cerrado;
+        _mostrar(o.clave, c.reanudado && abierto ? '$texto ${Tx.yaNoEnPausa}' : texto,
+            problema: abierto, forzar: forzar ? (objetivo: o, procesos: procesos) : null);
+        return c;
+      });
 
   Future<void> forzar(Objetivo o) => _pedir(o.clave, () async {
         final r = await control.forzarCierre(o);
@@ -181,13 +209,13 @@ class PedidosAcciones extends ChangeNotifier {
   }
 
   /// Un pedido por programa a la vez; su resultado anterior deja de verse.
-  Future<void> _pedir(String clave, Future<void> Function() pedido) async {
-    if (ocupado(clave)) return;
+  Future<T?> _pedir<T>(String clave, Future<T> Function() pedido) async {
+    if (ocupado(clave)) return null;
     _enVuelo.add(clave);
     _quitarAviso(clave);
     _avisar();
     try {
-      await pedido();
+      return await pedido();
     } finally {
       _enVuelo.remove(clave);
       _avisar();
@@ -213,7 +241,7 @@ class PedidosAcciones extends ChangeNotifier {
     final r = _resultados.remove(clave);
     if (r == null) return;
     r.tope.cancel();
-    r.vence?.cancel();
+    r.reloj?.cancel();
     final forzar = r.aviso.forzar;
     if (forzar != null) control.dejarDeMirar(forzar.objetivo.clave);
   }

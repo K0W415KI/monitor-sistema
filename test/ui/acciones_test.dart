@@ -188,6 +188,7 @@ Future<_Banco> _montar(WidgetTester t, List<Incidente> lista,
   addTearDown(t.view.reset);
   addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
   final b = _Banco();
+  b.estado.addListener(() => b.pedidos.aLaVista = !b.estado.oculto); // como la app
   antes?.call(b);
   b.recibir(lista);
   Widget w = Rendimiento(estado: b.estado, acciones: b.pedidos, anim: const AlwaysStoppedAnimation(1.0));
@@ -704,6 +705,21 @@ void main() {
       expect(_boton(Tx.forzarCierre), findsNothing);
     });
 
+    testWidgets('el tiempo de un resultado ya visto no corre con la ventana oculta', (t) async {
+      final b = await _montar(t, [_inc(TipoIncidente.cpu, _a)], antes: (b) => b.canal.alAplicar = Resultado.fallo);
+      await _tocar(t, Tx.modoEficiencia);
+      await t.pump(const Duration(seconds: 5));
+      b.estado.oculto = true;
+      await t.pump();
+      await t.pump(const Duration(minutes: 2));
+      b.estado.oculto = false;
+      await t.pump();
+      await t.pump(const Duration(seconds: 5));
+      expect(find.text(Tx.accionFallo('HandBrake')), findsOneWidget);
+      await t.pump(const Duration(seconds: 4));
+      expect(find.text(Tx.accionFallo('HandBrake')), findsNothing);
+    });
+
     testWidgets('el resultado espera a que se lo vea, hasta un máximo', (t) async {
       final b = await _montar(t, [_inc(TipoIncidente.cpu, _a)], antes: (b) => b.canal.alAplicar = Resultado.fallo);
       b.estado.oculto = true;
@@ -898,8 +914,10 @@ void main() {
     final s = File('lib/textos.dart').readAsStringSync();
     final desde = s.indexOf('// Acciones sobre un programa'), hasta = s.indexOf('// Datos de incidentes por regla');
     expect(desde, greaterThan(0));
-    final promesas = RegExp(r'enfr|temperatura|batería|consum|más rápido|mejora', caseSensitive: false);
+    final promesas = RegExp(r'enfr|calor|calent|temperatura|batería|energ|consum|rápid|aceler|mejora', caseSensitive: false);
     expect(promesas.allMatches(s.substring(desde, hasta)).map((m) => m[0]), isEmpty);
+    expect(Tx.eficienciaQueHace, 'Windows lo hace ir más lento para dejar lugar a otros programas. Sigue funcionando.');
+    expect(Tx.eficienciaNota, 'En modo eficiencia, Windows hace ir más lento al programa para dejar lugar a otros. Sigue funcionando.');
   });
 
   group('sin desbordes', () {

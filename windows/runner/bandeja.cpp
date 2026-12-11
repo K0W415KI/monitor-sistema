@@ -244,10 +244,12 @@ bool Bandeja::Agregar(const wchar_t* motivo) {
   return true;
 }
 
-void Bandeja::Actualizar(const std::wstring& tooltip, int nivel) {
+void Bandeja::Actualizar(const std::wstring& tooltip, int nivel,
+                         bool deshacer) {
   const bool cambia_nivel = nivel != nivel_;
   tooltip_ = tooltip;
   nivel_ = std::clamp(nivel, 0, 2);
+  hay_deshacer_ = deshacer;
   if (!agregado_) {
     // No se pudo agregar al arrancar (Explorer todavía no estaba): reintentar,
     // como mucho cada 10 s; si no, lo agrega TaskbarCreated.
@@ -269,9 +271,11 @@ void Bandeja::Actualizar(const std::wstring& tooltip, int nivel) {
 }
 
 void Bandeja::Textos(const std::wstring& abrir, const std::wstring& pausar,
+                     const std::wstring& deshacer,
                      const std::wstring& salir) {
   if (!abrir.empty()) abrir_ = abrir;
   if (!pausar.empty()) pausar_ = pausar;
+  if (!deshacer.empty()) deshacer_ = deshacer;
   if (!salir.empty()) salir_ = salir;
 }
 
@@ -355,7 +359,7 @@ bool Bandeja::Manejar(UINT mensaje, WPARAM wparam, LPARAM lparam) {
     case WM_COMMAND:
       if (HIWORD(wparam) == 0 &&
           (LOWORD(wparam) == kCmdAbrir || LOWORD(wparam) == kCmdPausar ||
-           LOWORD(wparam) == kCmdSalir)) {
+           LOWORD(wparam) == kCmdDeshacer || LOWORD(wparam) == kCmdSalir)) {
         Ejecutar(LOWORD(wparam));
         return true;
       }
@@ -382,6 +386,9 @@ void Bandeja::MostrarMenu(int x, int y) {
   if (menu == nullptr) return;
   ::AppendMenuW(menu, MF_STRING, kCmdAbrir, abrir_.c_str());
   ::AppendMenuW(menu, MF_STRING, kCmdPausar, pausar_.c_str());
+  if (hay_deshacer_) {
+    ::AppendMenuW(menu, MF_STRING, kCmdDeshacer, deshacer_.c_str());
+  }
   ::AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
   ::AppendMenuW(menu, MF_STRING, kCmdSalir, salir_.c_str());
   ::SetMenuDefaultItem(menu, kCmdAbrir, FALSE);
@@ -407,6 +414,9 @@ void Bandeja::Ejecutar(UINT comando) {
       break;
     case kCmdPausar:
       if (acciones_.pausar) acciones_.pausar();
+      break;
+    case kCmdDeshacer:
+      if (acciones_.deshacer) acciones_.deshacer();
       break;
     case kCmdSalir:
       if (acciones_.salir) acciones_.salir();

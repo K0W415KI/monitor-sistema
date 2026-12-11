@@ -39,15 +39,17 @@ void main() {
     await _desdeNativo('notificacion', {'id': 'mem-1', 'boton': 'ignorar'});
     await _desdeNativo('notificacion', {'id': 'mem-2', 'boton': ''});
     await _desdeNativo('mostrada');
+    await _desdeNativo('deshacerTodo');
     await _desdeNativo('desconocido');
     await Future<void>.delayed(Duration.zero);
     await sub.cancel();
-    expect(eventos, hasLength(5));
+    expect(eventos, hasLength(6));
     expect(eventos[0], isA<Cerrada>());
     expect(eventos[1], isA<PausarAvisos>());
     expect(eventos[2], isA<ClicNotificacion>().having((e) => e.id, 'id', 'mem-1').having((e) => e.boton, 'boton', 'ignorar'));
     expect(eventos[3], isA<ClicNotificacion>().having((e) => e.id, 'id', 'mem-2').having((e) => e.boton, 'boton', ''));
     expect(eventos[4], isA<Mostrada>());
+    expect(eventos[5], isA<DeshacerTodo>());
   });
 
   test('envía notificar con el mapa exacto', () async {
@@ -84,12 +86,12 @@ void main() {
     final v = VentanaNativa();
     await v.mostrar();
     await v.salir();
-    await v.bandeja(tooltip: 'Monitor', nivel: 'critico');
-    await v.textosBandeja(abrir: 'Abrir', pausar: 'Pausar', salir: 'Salir');
+    await v.bandeja(tooltip: 'Monitor', nivel: 'critico', deshacer: true);
+    await v.textosBandeja(abrir: 'Abrir', deshacer: 'Deshacer', pausar: 'Pausar', salir: 'Salir');
     await v.globo(titulo: 'Hola', cuerpo: 'Chau');
     expect(llamadas.map((c) => c.method), ['mostrar', 'salir', 'bandeja', 'textosBandeja', 'globo']);
-    expect(llamadas[2].arguments, {'tooltip': 'Monitor', 'nivel': 'critico'});
-    expect(llamadas[3].arguments, {'abrir': 'Abrir', 'pausar': 'Pausar', 'salir': 'Salir'});
+    expect(llamadas[2].arguments, {'tooltip': 'Monitor', 'nivel': 'critico', 'deshacer': true});
+    expect(llamadas[3].arguments, {'abrir': 'Abrir', 'deshacer': 'Deshacer', 'pausar': 'Pausar', 'salir': 'Salir'});
     expect(llamadas[4].arguments, {'titulo': 'Hola', 'cuerpo': 'Chau'});
   });
 
@@ -182,9 +184,20 @@ void main() {
     await s.actualizar(muestra(cpu: 18, ramPct: 86, temp: 61), Nivel.advertencia);
     await s.actualizar(muestra(cpu: 19, ramPct: 86, temp: 61), Nivel.advertencia);
     expect(llamadas.map((c) => c.arguments), [
-      {'tooltip': 'CPU 18 % · RAM 86 % · 61 °C', 'nivel': ''},
-      {'tooltip': 'CPU 18 % · RAM 86 % · 61 °C', 'nivel': 'advertencia'},
-      {'tooltip': 'CPU 19 % · RAM 86 % · 61 °C', 'nivel': 'advertencia'},
+      {'tooltip': 'CPU 18 % · RAM 86 % · 61 °C', 'nivel': '', 'deshacer': false},
+      {'tooltip': 'CPU 18 % · RAM 86 % · 61 °C', 'nivel': 'advertencia', 'deshacer': false},
+      {'tooltip': 'CPU 19 % · RAM 86 % · 61 °C', 'nivel': 'advertencia', 'deshacer': false},
     ]);
+  });
+
+  test('«Deshacer todo» del menú aparece y se va enseguida, sin esperar la próxima muestra', () async {
+    final s = SincroBandeja(VentanaNativa());
+    await s.deshacer(true); // antes de la primera muestra no hay qué mandar
+    expect(llamadas, isEmpty);
+    await s.actualizar(muestra(cpu: 18, ramPct: 86, temp: 61), null);
+    await s.deshacer(true);
+    await s.deshacer(false);
+    expect(llamadas.map((c) => (c.arguments as Map)['deshacer']), [true, false]);
+    expect((llamadas.last.arguments as Map)['tooltip'], 'CPU 18 % · RAM 86 % · 61 °C');
   });
 }

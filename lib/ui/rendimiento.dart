@@ -137,7 +137,6 @@ class _RendimientoEstado extends State<Rendimiento> {
               if (acciones != null)
                 LineaEnCurso(
                   pedidos: acciones,
-                  mirando: !e.oculto,
                   focoTarjeta: foco,
                   enTarjeta: _vista == VistaRendimiento.incidentes ? elegido?.objetivo?.clave : null,
                   abajo: ModoMarco.de(context) == ModoMarco.compacto ? 8 : 10,
@@ -230,7 +229,6 @@ class _Incidentes extends StatelessWidget {
                         key: TarjetaAcciones.claveDe(inc),
                         inc: inc,
                         pedidos: a,
-                        mirando: !estado.oculto,
                         foco: focoAccion,
                       ),
                     ),

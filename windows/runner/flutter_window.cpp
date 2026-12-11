@@ -61,6 +61,16 @@ std::wstring Texto(const flutter::EncodableValue* argumentos,
   return texto != nullptr ? Utf16(*texto) : std::wstring();
 }
 
+// Argumento verdadero o falso de una llamada del canal (false si falta).
+bool Booleano(const flutter::EncodableValue* argumentos, const char* nombre) {
+  const auto* mapa = std::get_if<flutter::EncodableMap>(argumentos);
+  if (mapa == nullptr) return false;
+  const auto it = mapa->find(flutter::EncodableValue(nombre));
+  if (it == mapa->end()) return false;
+  const auto* valor = std::get_if<bool>(&it->second);
+  return valor != nullptr && *valor;
+}
+
 // Botones de «notificar»: lista de mapas {id, texto}.
 std::vector<std::pair<std::wstring, std::wstring>> Botones(
     const flutter::EncodableValue* argumentos) {
@@ -219,11 +229,13 @@ bool FlutterWindow::OnCreate() {
           bandeja_.Actualizar(Texto(llamada.arguments(), "tooltip"),
                               nivel == L"critico"       ? Bandeja::kCritico
                               : nivel == L"advertencia" ? Bandeja::kAdvertencia
-                                                        : Bandeja::kSinPunto);
+                                                        : Bandeja::kSinPunto,
+                              Booleano(llamada.arguments(), "deshacer"));
           resultado->Success();
         } else if (metodo == "textosBandeja") {
           bandeja_.Textos(Texto(llamada.arguments(), "abrir"),
                           Texto(llamada.arguments(), "pausar"),
+                          Texto(llamada.arguments(), "deshacer"),
                           Texto(llamada.arguments(), "salir"));
           resultado->Success();
         } else if (metodo == "globo") {
@@ -268,6 +280,9 @@ bool FlutterWindow::OnCreate() {
                   [this]() {
                     ::PostMessageW(GetHandle(), kMsgSalir, kSalirAvisando, 0);
                   },
+                  [this]() {
+                    if (canal_) canal_->InvokeMethod("deshacerTodo", nullptr);
+                  },
                   [this](const std::wstring& id) { ClicNotificacion(id, L""); }});
 
   // Diagnóstico (sólo depuración): MONITOR_CLIC_NOTIFICACION=id.
@@ -296,12 +311,12 @@ void FlutterWindow::OnDestroy() {
   // Red de seguridad: toda salida ya pasó por Salir(), que lo saca antes.
   bandeja_.Eliminar();
   notificaciones::OlvidarTodos();
-  // Clics o descartes de toasts que quedaron en la cola: liberar sus textos.
+  // Clics en toasts que quedaron en la cola: liberar sus textos.
   // GetHandle() ya es nullptr acá (WM_DESTROY): se usa el guardado en OnCreate.
   MSG pendiente;
   while (ventana_ != nullptr &&
          ::PeekMessageW(&pendiente, ventana_, notificaciones::kMsgToast,
-                        notificaciones::kMsgToastFin, PM_REMOVE)) {
+                        notificaciones::kMsgToast, PM_REMOVE)) {
     delete reinterpret_cast<std::wstring*>(pendiente.lParam);
   }
   ventana_ = nullptr;
@@ -460,16 +475,14 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
           reinterpret_cast<std::wstring*>(lparam));
       if (argumentos) {
         const auto a = notificaciones::LeerArgumentos(*argumentos);
-        notificaciones::Olvidar(a.id);
+        notificaciones::Olvidar(wparam);
         ClicNotificacion(a.id, a.boton);
       }
       return 0;
     }
-    case notificaciones::kMsgToastFin: {
-      std::unique_ptr<std::wstring> id(reinterpret_cast<std::wstring*>(lparam));
-      if (id) notificaciones::Olvidar(*id);
+    case notificaciones::kMsgToastFin:
+      notificaciones::Olvidar(wparam);
       return 0;
-    }
     case WM_GETMINMAXINFO: {
       auto info = reinterpret_cast<MINMAXINFO*>(lparam);
       const SIZE minimo =

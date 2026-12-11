@@ -27,11 +27,11 @@ namespace notificaciones {
 // AUMID de la app instalada por Velopack.
 constexpr wchar_t kAumid[] = L"velopack.MonitorDelSistema";
 
-// lparam: std::wstring* con los argumentos del toast ("id=…&boton=…"). Lo
-// libera quien lo recibe.
+// wparam: número del toast (ver Olvidar). lparam: std::wstring* con sus
+// argumentos ("id=…&boton=…"). Lo libera quien lo recibe.
 constexpr UINT kMsgToast = WM_APP + 11;
-// lparam: std::wstring* con el id de un toast que ya no hace falta guardar
-// (el usuario lo descartó o falló). Lo libera quien lo recibe.
+// wparam: número de un toast que ya no hace falta guardar (el usuario lo
+// descartó, lo reemplazó otro o falló).
 constexpr UINT kMsgToastFin = WM_APP + 12;
 
 enum class Resultado {
@@ -62,8 +62,10 @@ struct Activacion {
 Activacion LeerArgumentos(const std::wstring& argumentos);
 std::wstring ArmarArgumentos(const std::wstring& id, const std::wstring& boton);
 
-// Suelta el toast guardado con |id| (ya se usó o se descartó).
-void Olvidar(const std::wstring& id);
+// Suelta el toast guardado número |numero| (ya se usó o se descartó). Por número
+// y no por id: el descarte de un aviso reemplazado llega cuando el nuevo, con el
+// mismo id, ya está guardado.
+void Olvidar(WPARAM numero);
 
 // Suelta todos los toasts guardados (al destruir la ventana).
 void OlvidarTodos();

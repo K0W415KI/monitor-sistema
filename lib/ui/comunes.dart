@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../formato.dart';
@@ -187,6 +190,14 @@ class _BotonEstado extends State<Boton> {
   /// Qué decía el botón al apretarlo; null si se activó de otra forma.
   (String, Object?)? _apretado;
 
+  static final _activan = {
+    LogicalKeyboardKey.enter,
+    LogicalKeyboardKey.numpadEnter,
+    LogicalKeyboardKey.space,
+    LogicalKeyboardKey.select,
+    LogicalKeyboardKey.gameButtonA,
+  };
+
   @override
   void dispose() {
     _propio?.dispose();
@@ -234,6 +245,9 @@ class _BotonEstado extends State<Boton> {
       actions: {ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) => widget.onTap?.call())},
       child: Listener(
         onPointerDown: (_) => _apretado = (widget.texto, widget.identidad),
+        // Después del toque, que se resuelve en este mismo evento: un clic derecho o sobre un botón deshabilitado no llega a
+        // serlo, y lo apretado no puede quedar para la próxima activación.
+        onPointerUp: (_) => scheduleMicrotask(() => _apretado = null),
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: activo ? _tocado : null,
@@ -265,7 +279,15 @@ class _BotonEstado extends State<Boton> {
         ),
       ),
     );
-    return Semantics(container: true, button: true, enabled: activo, child: ayuda == null ? boton : Tooltip(message: ayuda, child: boton));
+    // Con la tecla sostenida actúa una sola vez: si no, pondría y sacaría lo mismo sin parar.
+    final sinRepetir = Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      includeSemantics: false,
+      onKeyEvent: (_, e) => e is KeyRepeatEvent && _activan.contains(e.logicalKey) ? KeyEventResult.handled : KeyEventResult.ignored,
+      child: boton,
+    );
+    return Semantics(container: true, button: true, enabled: activo, child: ayuda == null ? sinRepetir : Tooltip(message: ayuda, child: sinRepetir));
   }
 }
 
