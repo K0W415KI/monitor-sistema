@@ -6,6 +6,13 @@ causando y proyecta cuándo se va a llenar un disco o agotar la memoria.
 
 ![Diseño de la ventana (maqueta)](docs/diseno/v2/paleta-resumen.png)
 
+## Novedades de la 2.1.0
+
+- **Acciones sobre el programa que satura el equipo**, desde el incidente: modo eficiencia, pausar, cerrar e ignorar por una
+  hora. El aviso puede traer el botón **Modo eficiencia**. La app nunca actúa sola. Ver
+  [Acciones sobre programas](#acciones-sobre-programas).
+- **Crear reporte** suma el antes y el después de cada acción, para ver qué cambió en cada equipo.
+
 ## Novedades de la 2.0.0
 
 - **Ventana nueva y bandeja.** Una sola ventana redimensionable, sin scroll, con menú lateral (Resumen, Rendimiento,
@@ -69,6 +76,35 @@ lee los grados por una memoria compartida. Desde el mismo lugar se quita (otra v
 Si HWiNFO está abierto con memoria compartida, la app usa sus grados del procesador. Nunca lo abre ni pide permiso de
 administrador por su cuenta.
 
+### Acciones sobre programas
+
+Un incidente de CPU, temperatura o memoria en **Rendimiento** tiene la tarjeta **Acciones**. Cada acción abarca todos los
+procesos abiertos de ese programa, también los que abra después.
+
+| Acción | Qué hace | Se deshace |
+|---|---|---|
+| **Modo eficiencia** | Le pide a Windows que trate al programa como de bajo consumo (EcoQoS). Puede ir más lento; sigue funcionando. | Sí |
+| **Pausar** | Detiene el programa. Su ventana no responde hasta **Reanudar**. Pide confirmación. | Sí |
+| **Cerrar** | Le pide que se cierre, como con la X de su ventana. Si a los 5 s sigue abierto, ofrece **Forzar cierre**, que lo termina de golpe. Las dos piden confirmación y pueden perder lo que no esté guardado. | No |
+| **Ignorar 1 h** | No avisa por ese tipo de incidente en ese programa. El incidente se sigue viendo. | Vence solo |
+
+Cuánto cambia la temperatura, el consumo o la velocidad del equipo no está comprobado: una primera medición no fue
+concluyente ([decisiones](docs/decisiones.md)). Por eso el reporte lleva los datos de antes y después.
+
+- **Deshacer.** Cada programa tiene una sola acción a la vez. Lo que está en curso se ve en Rendimiento, con **Deshacer**; en el
+  menú del ícono está **Deshacer todo**. Una acción dura hasta que se deshace, el programa se cierra o se sale de la app.
+  Al salir se deshace todo.
+- **Dónde se guarda.** Antes de poner el modo eficiencia, la app anota en `acciones.json`, junto al historial, cómo estaba cada
+  proceso: su número, su hora de creación y una huella del programa, sin el nombre.
+- **Si la app falla.** Lo pausado sigue solo, porque Windows lo reanuda. El modo eficiencia queda puesto hasta que el programa se
+  cierra o se vuelve a abrir la app, que lo quita al arrancar. Si otro programa cambió ese ajuste mientras tanto, se respeta.
+- **Cuándo no se ofrece:**
+  - Partes de Windows, procesos protegidos, los de otra sesión y la propia app: nunca.
+  - Programas abiertos como administrador o por otro usuario: los botones quedan deshabilitados, con «Requiere administrador».
+  - Sin un programa claro (carga repartida, Windows Update, Defender, indexación): sólo **Ignorar 1 h**.
+  - En incidentes de memoria: sólo **Cerrar** e **Ignorar 1 h**, porque lo demás no la libera.
+  - Si Windows no tiene las funciones para pausar (Windows 10), **Pausar** no aparece.
+
 ### Historial y privacidad
 
 - Todo queda en el equipo, en `%LOCALAPPDATA%\MonitorDelSistema\historial`: cada 2 s durante 7 días, por minuto durante
@@ -78,8 +114,10 @@ administrador por su cuenta.
 - En *Ajustes → Privacidad*: **Abrir carpeta**, **Exportar historial** (un CSV en Descargas) y **Borrar historial**
   (pide confirmación; la app vuelve a aprender lo normal).
 - **Crear reporte** guarda un `.zip` en Descargas para entender una falla: el registro de errores de la app, las versiones,
-  los modelos del equipo, qué sensores respondieron y los incidentes de la sesión. No lleva el usuario, el nombre del
-  equipo ni rutas personales; los nombres de programas van sólo si se marca la casilla. La app no lo envía a ningún lado.
+  los modelos del equipo, qué sensores respondieron y los incidentes de la sesión. También las acciones de la sesión: cuándo,
+  cuál, cómo salió y los promedios de un minuto antes y uno después (CPU, potencia, temperatura y frecuencia). No lleva el
+  usuario, el nombre del equipo ni rutas personales; los nombres de programas van sólo si se marca la casilla, y si no dice
+  «programa 1», «programa 2». La app no lo envía a ningún lado.
 - El registro de errores (`registro-app.log`, `registro-lector.log` y `registro-acciones.log`, 256 KB cada uno más una copia anterior) está en la
   misma carpeta, no lleva nombres de programas y también lo borra **Borrar historial**.
 - Al desinstalar la app se borra el historial.
@@ -98,7 +136,7 @@ administrador por su cuenta.
 ## Uso
 
 - Al cerrar la ventana, la app sigue funcionando junto al reloj. Con clic derecho en su ícono se elige **Abrir**,
-  **Pausar avisos 1 h** o **Salir**.
+  **Pausar avisos 1 h** o **Salir**, y **Deshacer todo** si hay alguna acción en curso.
 - El tema (claro u oscuro) sigue al de Windows por defecto; se puede fijar en *Ajustes → Apariencia*.
 
 ## Instalar
@@ -132,6 +170,7 @@ lector de sensores están en C++.
 | `lib/sensores/` | Fuentes nativas: contadores de rendimiento (`pdh.dart`), placa de video (`gpu.dart`), batería, discos y NVMe, apps agrupadas por programa, presión térmica y la lectura de PawnIO. |
 | `lib/historial/` | Formato propio del historial (columnar, zlib y CRC), resúmenes por minuto y por hora, exportar y borrar. |
 | `lib/inteligencia/` | Señales derivadas, líneas base, detección, culpables, proyecciones, autoevaluación nocturna y el *replay* para calibrar. Todos los umbrales están en `umbrales.dart`. |
+| `lib/acciones/` | Las acciones sobre programas, en un *isolate* propio: qué se puede tocar (`procesos.dart`), aplicar y deshacer (`ejecutor.dart`), el archivo `acciones.json` (`diario.dart`) y el antes y después para el reporte (`medidas.dart`). |
 | `lib/reglas.dart` | Las reglas fijas que funcionan como piso de los avisos. |
 | `lib/registro_local.dart`, `lib/reporte.dart` | Registro local de errores y el `.zip` de **Crear reporte**. |
 | `lib/ui/` | Las pantallas: Resumen, Rendimiento, Disco, Historial, Ajustes y la barra inferior. |
@@ -151,6 +190,10 @@ Para diagnosticar: `MONITOR_PERF=1` escribe el costo de cada cuadro y de la dete
 y `MONITOR_CAPTURA=ruta.png` guarda una imagen de la ventana a los 12 s. `tool/replay.dart` reproduce un historial
 grabado (o días sintéticos) con el mismo código de detección. `tool/medir_eficiencia.ps1` mide si el modo
 eficiencia de Windows baja el consumo o libera CPU en el equipo (unos 16 minutos, sin usarlo mientras tanto).
+
+`dart run tool/probar_acciones.dart` prueba las acciones de punta a punta con el código real (unos 30 s): las pone, las deshace y
+simula un corte de la app. Sólo toca programas que crea en una carpeta temporal y no usa los datos de la app instalada. Tiene
+que terminar con `10 de 10 bien`.
 
 ## Licencia
 

@@ -2,10 +2,20 @@
 
 Cada entrada: fecha, decisión, motivo. Las más nuevas arriba.
 
-## Versión 2.1.0 (en preparación)
+## 2026-12-10 — Versión 2.1.0
 
-1. **El modo automático no se construye por ahora: la medición del modo eficiencia no fue concluyente y cuenta como «no
-   alcanza».** Se midió el 2026-12-10 con `tool/medir_eficiencia.ps1` en un portátil Intel híbrido de 12 hilos, enchufado.
+Diseño completo: [acciones sobre programas](superpowers/specs/2026-12-10-acciones-design.md).
+
+1. **La app actúa ella misma y anota cada cambio en un archivo** (`acciones.json`), antes de hacerlo. Al salir deshace todo; si
+   falla, Windows reanuda lo pausado y el modo eficiencia se quita al volver a abrirla.
+   *Motivo:* un proceso vigilante lo desharía al instante, pero estaría siempre abierto para un caso raro y leve. Con un tope de
+   CPU por Job object, Windows no deja sacar al programa del job.
+2. **El programa sobre el que se actúa es un dato aparte de la causa que se muestra.** En una fuga es siempre el que la tiene, y
+   si la carga es repartida o de Windows no hay ninguno.
+   *Motivo:* la causa explica y puede ser dudosa; frenar o cerrar a un programa que no corresponde es peor que no ofrecer nada.
+3. **El modo automático no se incluye por ahora: la medición del modo eficiencia no fue concluyente y cuenta como «no
+   alcanza».** La 2.1.0 sólo actúa con un clic, y sus textos no prometen menos calor, consumo ni más velocidad.
+   Se midió el 2026-12-10 con `tool/medir_eficiencia.ps1` en un portátil Intel híbrido de 12 hilos, enchufado.
    Ninguna de las 12 repeticiones vale: los demás programas usaron entre 22 % y 55 % de la CPU, y el límite es 15 %.
    *Motivo:* el criterio pide 3 repeticiones válidas que coincidan. Hay que repetirla con el equipo desocupado.
 
@@ -30,6 +40,12 @@ Cada entrada: fecha, decisión, motivo. Las más nuevas arriba.
    +2,2 °C), el programa frenado hizo entre 26 % y 48 % menos de trabajo y, con la CPU llena, el otro programa hizo entre
    15 % y 35 % más. La carga ajena no fue igual en los dos modos, así que la diferencia no se puede atribuir al modo.
    Los textos de la acción dejaron de decir «con menos energía», que esta medición no comprueba.
+4. **«Crear reporte» lleva el antes y el después de cada modo eficiencia y cada pausa.** Son promedios de los 60 s anteriores, de
+   60 s con la acción y, si se deshizo, de 60 s después, dejando 10 s para que el equipo se acomode: CPU total, del programa y del
+   resto, potencia, temperatura, frecuencia, si estaba enchufado y si el programa estaba en uso. Cada promedio dice cuántas
+   muestras tiene, y lo que falta es «sin dato». Viven en memoria (las últimas 50) y los programas van numerados, sin nombre.
+   *Motivo:* sirve para juntar casos de varios equipos y decidir si el modo automático vale la pena. Son casos de uso real y sin
+   control, no una medición: lo que hagan los demás programas también mueve las cifras.
 
 ## 2026-12-10 — Versión 2.0.4
 

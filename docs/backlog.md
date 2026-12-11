@@ -83,10 +83,11 @@ nombra culpables con explicación y confianza, y muestra proyecciones con rango;
 
 | # | Tarea | Investigación | Estado |
 |---|---|---|---|
-| 2.1 | Acciones: EcoQoS, modo eficiencia, prioridad de CPU y de memoria, tope de CPU (Job), pausar/reanudar, cerrar (WM_CLOSE → Terminate). Estado original guardado y restaurado; revalidar `pid + CreateTime`. | [01](investigacion/01-cpu.md), [02](investigacion/02-memoria.md) | ⬜ |
-| 2.2 | Lista de exclusión (críticos, PPL, sistema, la propia app, HWiNFO) y «requiere admin» cuando corresponde. | [01](investigacion/01-cpu.md) | ⬜ |
-| 2.3 | Botones de acción en notificaciones y en la pantalla de incidente. | [04](investigacion/04-bandeja-y-notificaciones.md) | ⬜ |
-| 2.4 | Reanudar todo lo pausado al salir de la app. | [01](investigacion/01-cpu.md) | ⬜ |
+| 2.1 | Acciones. Hecho en la 2.1.0: modo eficiencia (EcoQoS), pausar y reanudar, cerrar y forzar el cierre, ignorar 1 h; el estado original se guarda y se restaura, y se revalida `pid` + hora de creación. Quedan afuera la prioridad y el tope de CPU ([diseño](superpowers/specs/2026-12-10-acciones-design.md)). Falta el modo automático (2.1b). | [01](investigacion/01-cpu.md), [02](investigacion/02-memoria.md) | 🟨 |
+| 2.1b | **Modo automático**, sólo si las mediciones y los reportes de varios equipos muestran que el modo eficiencia sirve. Requisitos, además de los del §4 del diseño: comprobar el uso de CPU del programa en la lectura del momento, porque el valor guardado puede tener hasta 60 s; que el objetivo se sostenga varias lecturas seguidas y haya subido sobre su propio nivel anterior; reconocer qué programa está en primer plano en las apps de la Tienda, donde Windows informa `ApplicationFrameHost`; y saber si está usando audio. | [01](investigacion/01-cpu.md) | ⬜ |
+| 2.2 | Lista de exclusión (críticos, protegidos, sistema, la propia app, HWiNFO) y «Requiere administrador» cuando corresponde. Hecho en la 2.1.0. | [01](investigacion/01-cpu.md) | ✅ |
+| 2.3 | Botones de acción en las notificaciones (sólo modo eficiencia) y en la pantalla de incidente. Hecho en la 2.1.0. | [04](investigacion/04-bandeja-y-notificaciones.md) | ✅ |
+| 2.4 | Deshacer todo al salir de la app, y lo que haya quedado de una falla al volver a abrirla. Hecho en la 2.1.0. Falta probar a mano el cierre de sesión de Windows con una acción en curso. | [01](investigacion/01-cpu.md) | ✅ |
 | 2.5 | **Aprendizaje de decisiones (capa 8):** contadores Beta por app/recurso/contexto, silenciado, posponer, acción sugerida, «olvidar lo aprendido». | [09](investigacion/09-ranking-atribucion-aprendizaje.md) | ⬜ |
 | 2.6 | **Batería por proceso (capa 7):** RLS de potencia con intervalo, base del sistema separada, «te cuesta X min de batería». | [05](investigacion/05-ideas-de-papers.md), [09](investigacion/09-ranking-atribucion-aprendizaje.md) | ⬜ |
 
@@ -128,3 +129,23 @@ Encontrados en la revisión final de la 2.0. Ninguno pierde datos ni da un aviso
 | 5.5 | El instalador de PawnIO y el lector se esperan sin límite de tiempo: si uno se cuelga, sus botones quedan deshabilitados hasta reiniciar la app. | `windows/runner/sha256_sensores.cpp` |
 | 5.6 | Si Windows se apaga mientras la app arranca, el registro dice que la sesión anterior no cerró bien. | `lib/main.dart` |
 | 5.4 | `tarjeta_temperatura_test` depende de una fuente de `C:\Windows\Fonts`. | `test/ui/` |
+
+## Pendientes menores de la 2.1.0
+
+Encontrados en las revisiones de las acciones. Ninguno deja un programa cambiado sin que la app lo sepa.
+
+| # | Qué | Dónde |
+|---|---|---|
+| 6.1 | La prueba de fugas de handles no cubre el caso de acceso denegado. | `test/acciones/procesos_test.dart` |
+| 6.2 | Al pasar de pausa a modo eficiencia, si no se puede escribir el archivo, el programa queda reanudado y sin la acción nueva. La ventana lo dice. | `lib/acciones/ejecutor.dart` |
+| 6.3 | Si `acciones.json` se daña dos veces, la segunda copia reemplaza a la primera. | `lib/acciones/diario.dart` |
+| 6.4 | Al volver a poner una acción, un proceso que no se había podido deshacer conserva la espera del intento anterior. | `lib/acciones/ejecutor.dart` |
+| 6.5 | Si Windows niega el acceso a un proceso, se vuelve a leer la lista entera de procesos para evaluarlo. | `lib/acciones/procesos.dart` |
+| 6.6 | Las tres pruebas del objetivo en memoria miran 60 lecturas, no hasta el cierre del incidente. | `test/inteligencia/objetivo_test.dart` |
+| 6.7 | Si falla un cierre, el registro no aclara que Windows no dio un código. | `lib/acciones/control.dart` |
+| 6.8 | «Deshacer todo» anota el código de la primera falla en todos los programas. | `lib/acciones/control.dart` |
+| 6.9 | Lo que quedó sin deshacer de otra sesión no frena el aprendizaje de lo normal de ese programa. | `lib/acciones/control.dart` |
+| 6.10 | Un aviso que Windows no llegó a mostrar igual cuenta para el máximo de uno cada 5 minutos. | `lib/avisos.dart` |
+| 6.11 | «Ver detalles» de un aviso de disco puede abrir Rendimiento. | `lib/avisos.dart` |
+| 6.12 | La función que acorta el identificador de un aviso para que Windows lo reemplace no tiene prueba automática. | `windows/runner/notificaciones.cpp` |
+| 6.13 | Con el texto de Windows al 150 %, los núcleos de Equipo no entran en su tarjeta. Viene de antes de la 2.1.0. | `lib/ui/equipo.dart` |
