@@ -33,6 +33,8 @@ target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION_BUILD=${FLUTT
 
 # Disable Windows macros that collide with C++ standard library functions.
 target_compile_definitions(${BINARY_NAME} PRIVATE "NOMINMAX")
+# C++/WinRT (avisos) con C++17 usa <experimental/coroutine>: MSVC 14.5x lo rechaza salvo con esta definición.
+target_compile_definitions(${BINARY_NAME} PRIVATE "_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS")
 
 # Add dependency libraries and include directories. Add any application-specific
 # dependencies here.

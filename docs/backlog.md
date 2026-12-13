@@ -90,6 +90,7 @@ nombra culpables con explicación y confianza, y muestra proyecciones con rango;
 | 2.4 | Deshacer todo al salir de la app, y lo que haya quedado de una falla al volver a abrirla. Hecho en la 2.1.0. Falta probar a mano el cierre de sesión de Windows con una acción en curso. | [01](investigacion/01-cpu.md) | ✅ |
 | 2.5 | **Aprendizaje de decisiones (capa 8):** contadores Beta por app/recurso/contexto, silenciado, posponer, acción sugerida, «olvidar lo aprendido». | [09](investigacion/09-ranking-atribucion-aprendizaje.md) | ⬜ |
 | 2.6 | **Batería por proceso (capa 7):** RLS de potencia con intervalo, base del sistema separada, «te cuesta X min de batería». | [05](investigacion/05-ideas-de-papers.md), [09](investigacion/09-ranking-atribucion-aprendizaje.md) | ⬜ |
+| 2.7 | **Tarjeta gráfica a la vista:** quinta tarjeta en Resumen (carga con su gráfico, grados y memoria; lleva a Rendimiento › Equipo), «GPU» en la barra inferior, GPU como segunda línea de Últimos 15 minutos cuando supera a la CPU por 10 puntos (con leyenda) y GPU y Temp. GPU en Historial. Umbral propio de grados de la placa: 83 / 92 °C [propuesta], sin rojo porque no hay incidente de temperatura de GPU. Visto en la app real con una RTX 3060 en reposo (2026-12-13); falta verlo con la placa bajo carga. | — | 🟨 |
 
 ## Tanda 3 · Disco
 
