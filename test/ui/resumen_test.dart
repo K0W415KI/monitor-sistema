@@ -18,10 +18,12 @@ import '../ayudas.dart';
 
 const _gb = 1 << 30;
 
-EstadoApp _estado(ProveedorIncidentes prov, {Presion presion = Presion.normal, double? limiteRend, int n = 30, double ramPct = 40, double? temp = 61, double? potencia = 9.4, List<List<Object>>? topMem}) {
+const _gpu = <String, Object?>{'nombre': 'NVIDIA GeForce RTX 3060', 'carga': 37.0, 'temp': 64.0, 'memUsadaMB': 2048.0, 'memTotalMB': 12288.0};
+
+EstadoApp _estado(ProveedorIncidentes prov, {Presion presion = Presion.normal, double? limiteRend, int n = 30, double ramPct = 40, double? temp = 61, double? potencia = 9.4, List<List<Object>>? topMem, Map<String, Object?>? gpu}) {
   final e = EstadoApp(proveedor: prov);
   for (var i = 0; i < n; i++) {
-    e.recibir(muestra(ramPct: ramPct, temp: temp, potencia: potencia, hwOk: temp != null, presion: presion, limiteRend: limiteRend, topMem: topMem ?? const []));
+    e.recibir(muestra(ramPct: ramPct, temp: temp, potencia: potencia, hwOk: temp != null, presion: presion, limiteRend: limiteRend, topMem: topMem ?? const [], gpu: gpu));
   }
   return e;
 }
@@ -214,6 +216,9 @@ void main() {
         expect(t.takeException(), isNull);
         await _montar(t, _estado(ReglasDePiso(), temp: null, potencia: null, topMem: topMem), p: p, tam: tam, compacto: tam.width < 960);
         expect(t.takeException(), isNull);
+        await _montar(t, _estado(ReglasDePiso(), temp: null, topMem: topMem, gpu: _gpu), p: p, tam: tam, compacto: tam.width < 960);
+        expect(t.takeException(), isNull);
+        expect(find.text((tam.width < 960 ? Tx.gpu : Tx.tarjetaGrafica).toUpperCase()), findsWidgets);
       });
     }
   }
@@ -312,5 +317,55 @@ void main() {
     expect(find.textContaining('memoria'), findsOneWidget);
     await t.tap(find.text(Tx.verDetalles));
     expect(e.incidenteSeleccionado, 'memoria:');
+  });
+
+  testWidgets('con tarjeta gráfica: quinta tarjeta con carga, grados y memoria; sin ella, cuatro', (t) async {
+    await _montar(t, _estado(ReglasDePiso()));
+    expect(find.text(Tx.tarjetaGrafica.toUpperCase()), findsNothing);
+    await _montar(t, _estado(ReglasDePiso(), gpu: _gpu));
+    expect(find.text(Tx.tarjetaGrafica.toUpperCase()), findsOneWidget);
+    expect(_valor(t, '37').color, isNull);
+    expect(find.text('64 °C'), findsOneWidget);
+    expect(find.text('2,0 / 12 GB'), findsOneWidget);
+    expect(find.byType(Grafico), findsNWidgets(6));
+  });
+
+  testWidgets('tarjeta gráfica caliente: grados en warn, nunca en rojo sin incidente', (t) async {
+    for (final temp in [85.0, 97.0]) {
+      await _montar(t, _estado(ReglasDePiso(), gpu: {..._gpu, 'temp': temp}));
+      final txt = t.widget<Text>(find.text('${temp.round()} °C'));
+      expect(txt.style!.color, Paleta.oscura.warn);
+    }
+  });
+
+  testWidgets('sin carga informada la tarjeta gráfica lo explica; compacto sin minigráfico ni memoria', (t) async {
+    await _montar(t, _estado(ReglasDePiso(), gpu: {..._gpu, 'carga': null}));
+    expect(find.text(Tx.sinCargaGrafica), findsOneWidget);
+    await _montar(t, _estado(ReglasDePiso(), gpu: _gpu), tam: const Size(800, 520), compacto: true);
+    expect(find.text('2,0 / 12 GB'), findsNothing);
+    expect(find.byType(Grafico), findsOneWidget);
+  });
+
+  testWidgets('tocar la tarjeta gráfica lleva a Rendimiento › Equipo', (t) async {
+    final e = _estado(ReglasDePiso(), gpu: _gpu);
+    await _montar(t, e);
+    await t.tap(find.text(Tx.tarjetaGrafica.toUpperCase()));
+    expect(e.seccion, Seccion.rendimiento);
+    expect(e.tomarPedidoEquipo(), isTrue);
+    expect(e.tomarPedidoEquipo(), isFalse);
+  });
+
+  testWidgets('Últimos 15 minutos: la GPU reemplaza a la CPU sólo si estuvo claramente más cargada; con leyenda', (t) async {
+    final e = _estado(ReglasDePiso(), gpu: {..._gpu, 'carga': 80.0});
+    await _montar(t, e);
+    var g = t.widget<Grafico>(find.byType(Grafico).last);
+    expect(listEquals(g.datos2, e.historial.gpu.ventana(450).$1), isTrue);
+    expect(find.text(Tx.gpu), findsOneWidget);
+    expect(find.text(Tx.memoria), findsWidgets);
+    final e2 = _estado(ReglasDePiso(), gpu: {..._gpu, 'carga': 22.0});
+    await _montar(t, e2);
+    g = t.widget<Grafico>(find.byType(Grafico).last);
+    expect(listEquals(g.datos2, e2.historial.cpu.ventana(450).$1), isTrue, reason: '22 % no supera a la CPU (18 %) por 10 puntos');
+    expect(find.text(Tx.gpu), findsNothing);
   });
 }

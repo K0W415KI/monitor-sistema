@@ -119,4 +119,25 @@ void main() {
     final conC = muestra(discos: [discoMap(nombre: 'Datos', letras: const ['D']), discoMap(nombre: 'Sistema', letras: const ['C'])]);
     expect(BarraInferior.discoDeSistema(conC)!.nombre, 'Sistema');
   });
+
+  testWidgets('tarjeta gráfica: «GPU 37 % · 64 °C» en t2, en warn si se calienta, y lleva a Rendimiento', (t) async {
+    final e = estadoCon(muestra(gpu: const {'nombre': 'GPU', 'carga': 37.0, 'temp': 64.0}));
+    await t.pumpWidget(envolver(BarraInferior(estado: e)));
+    expect(find.text('${Tx.gpu} 37 %$sepPunto' '64 °C'), findsOneWidget);
+    expect(colorDe(t, '64 °C'), Paleta.oscura.t2);
+    await t.tap(find.textContaining(Tx.gpu));
+    expect(e.seccion, Seccion.rendimiento);
+    expect(e.tomarPedidoEquipo(), isTrue);
+    final caliente = estadoCon(muestra(gpu: const {'nombre': 'GPU', 'temp': 88.0}));
+    await t.pumpWidget(envolver(BarraInferior(estado: caliente)));
+    expect(find.text('${Tx.gpu} 88 °C'), findsOneWidget);
+    expect(colorDe(t, '88 °C'), Paleta.oscura.warn);
+  });
+
+  testWidgets('sin tarjeta gráfica, o sin carga ni grados, no hay GPU', (t) async {
+    await t.pumpWidget(envolver(BarraInferior(estado: estadoCon(muestra()))));
+    expect(find.textContaining(Tx.gpu), findsNothing);
+    await t.pumpWidget(envolver(BarraInferior(estado: estadoCon(muestra(gpu: const {'nombre': 'GPU'})))));
+    expect(find.textContaining(Tx.gpu), findsNothing);
+  });
 }

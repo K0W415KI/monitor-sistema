@@ -57,7 +57,8 @@ class _Barra extends StatelessWidget {
 /// Barras de uso: sin incidente que las respalde llegan a advertencia, nunca a rojo.
 Color _colorPorUso(Paleta p, double v) => nivelDe(Metrica.cpu, v) == null ? p.chart : p.warn;
 
-Color _colorPorTemp(Paleta p, double v, List<Incidente> abiertos) => switch (nivelBarra(Metrica.temperatura, v, abiertos)) {
+Color _colorPorTemp(Paleta p, double v, List<Incidente> abiertos, {Metrica metrica = Metrica.temperatura}) =>
+    switch (nivelBarra(metrica, v, abiertos)) {
       Nivel.critico => p.crit,
       Nivel.advertencia => p.warn,
       _ => p.tx,
@@ -185,7 +186,7 @@ class _Gpu extends StatelessWidget {
             Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
               Valor(g.carga == null ? sinDato : g.carga!.round().toString(), uPct, tam: 24),
               const Spacer(),
-              if (t != null) Valor(t.round().toString(), uGrados, tam: 18, color: _colorPorTemp(p, t, abiertos)),
+              if (t != null) Valor(t.round().toString(), uGrados, tam: 18, color: _colorPorTemp(p, t, abiertos, metrica: Metrica.temperaturaGpu)),
             ]),
             const SizedBox(height: 6),
             _Barra(carga, _colorPorUso(p, carga)),

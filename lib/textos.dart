@@ -106,6 +106,11 @@ abstract final class Tx {
   static String modulo(int n) => 'Módulo $n';
   static String nucleosHilos(int n, int hilos) => '$n físicos · $hilos lógicos';
   static const tarjetaGrafica = 'Tarjeta gráfica';
+  static const sinCargaGrafica = 'Windows no informa la carga de la tarjeta gráfica';
+  static const verTarjetaGrafica = 'Tarjeta gráfica: ver el detalle en Rendimiento';
+  static const gpu = 'GPU';
+  static const tempCpu = 'Temp. CPU';
+  static const tempGpu = 'Temp. GPU';
   static const causaProbable = 'Causa probable';
   static const acciones = 'Acciones';
   static const procesosInvolucrados = 'Procesos involucrados';

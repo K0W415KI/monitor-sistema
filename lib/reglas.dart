@@ -4,13 +4,15 @@ import 'inteligencia/umbrales.dart';
 import 'modelo.dart';
 import 'textos.dart';
 
-enum Metrica { cpu, memoria, temperatura, espacio }
+enum Metrica { cpu, memoria, temperatura, temperaturaGpu, espacio }
 
 /// (advertencia, crítico) por métrica; espacio en % usado.
 const _umbrales = {
   Metrica.cpu: (60.0, 85.0),
   Metrica.memoria: (75.0, 90.0),
   Metrica.temperatura: (75.0, 90.0),
+  // Una placa de video trabaja normal hasta ~83 °C y frena cerca de 90–93 °C [propuesta].
+  Metrica.temperaturaGpu: (83.0, 92.0),
   Metrica.espacio: (90.0, 95.0),
 };
 
@@ -29,9 +31,10 @@ Nivel? nivelBarra(Metrica m, double v, List<Incidente> abiertos, {String? unidad
     Metrica.memoria => TipoIncidente.memoria,
     Metrica.temperatura => TipoIncidente.temperatura,
     Metrica.espacio => TipoIncidente.espacio,
+    Metrica.temperaturaGpu => null, // sin incidente propio: nunca llega a rojo
   };
   final n = nivelDe(m, v);
-  final hay = abiertos.any((i) => i.tipo == tipo && i.nivel == Nivel.critico && (m != Metrica.espacio || i.unidad == unidad));
+  final hay = tipo != null && abiertos.any((i) => i.tipo == tipo && i.nivel == Nivel.critico && (m != Metrica.espacio || i.unidad == unidad));
   if (hay && n == Nivel.critico) return Nivel.critico;
   return n == null ? null : Nivel.advertencia;
 }

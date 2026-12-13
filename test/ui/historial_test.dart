@@ -26,10 +26,10 @@ class _Prov implements ProveedorIncidentes {
 }
 
 /// 30 muestras: lo mínimo para que el gráfico de 1 h deje de decir «Juntando datos…».
-EstadoApp _estado(ProveedorIncidentes prov, {int n = 30}) {
+EstadoApp _estado(ProveedorIncidentes prov, {int n = 30, Map<String, Object?>? gpu}) {
   final e = EstadoApp(proveedor: prov);
   for (var i = 0; i < n; i++) {
-    e.recibir(muestra());
+    e.recibir(muestra(gpu: gpu));
   }
   return e;
 }
@@ -176,6 +176,35 @@ void main() {
     expect(find.text(Tx.juntandoDatos), findsOneWidget);
     expect(find.byType(Grafico), findsNothing);
   });
+
+  testWidgets('con tarjeta gráfica el selector suma GPU y Temp. GPU, que muestran sus series', (t) async {
+    final e = _estado(ReglasDePiso(), gpu: const {'nombre': 'GPU', 'carga': 40.0, 'temp': 55.0});
+    await _montar(t, e);
+    expect(find.text(Tx.tempCpu), findsOneWidget);
+    await t.tap(find.text(Tx.gpu));
+    await t.pump();
+    expect(t.widget<Grafico>(find.byKey(const ValueKey('hist:gpu:false'))).version, e.historial.gpu.version);
+    await t.tap(find.text(Tx.tempGpu));
+    await t.pump();
+    final g = t.widget<Grafico>(find.byKey(const ValueKey('hist:temperaturaGpu:false')));
+    expect(g.lo, 30);
+    expect(g.datos.last, 55);
+  });
+
+  for (final (tam, modo) in [
+    (const Size(926, 648), ModoMarco.normal),
+    (const Size(880, 568), ModoMarco.iconos),
+    (const Size(720, 448), ModoMarco.compacto),
+  ]) {
+    testWidgets('con las cinco métricas y cuatro períodos no desborda en ${tam.width.toInt()}x${tam.height.toInt()}', (t) async {
+      final e = EstadoApp(proveedor: ReglasDePiso(), leerHistorico: (_, _) async => const []);
+      for (var i = 0; i < 30; i++) {
+        e.recibir(muestra(gpu: const {'nombre': 'GPU', 'carga': 40.0, 'temp': 55.0}));
+      }
+      await _montar(t, e, tam: tam, modo: modo);
+      expect(t.takeException(), isNull);
+    });
+  }
 
   testWidgets('en tamaño mínimo y compacto no desborda', (t) async {
     t.view.physicalSize = const Size(800, 400);

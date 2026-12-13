@@ -478,7 +478,7 @@ class Serie {
 }
 
 class Historial {
-  final cpu = Serie(), temp = Serie(), ram = Serie(), pot = Serie(), gpu = Serie();
+  final cpu = Serie(), temp = Serie(), ram = Serie(), pot = Serie(), gpu = Serie(), gpuTemp = Serie();
   double maxTemp = 0;
 
   void agregar(Muestra m) {
@@ -487,12 +487,13 @@ class Historial {
     temp.agregar(m.cpuTemp);
     pot.agregar(m.potencia);
     gpu.agregar(m.gpu?.carga);
+    gpuTemp.agregar(m.gpu?.temp);
     if (m.cpuTemp != null && m.cpuTemp! > maxTemp) maxTemp = m.cpuTemp!;
   }
 
   /// Vacía la última hora en memoria («Borrar historial»).
   void vaciar() {
-    for (final s in [cpu, temp, ram, pot, gpu]) {
+    for (final s in [cpu, temp, ram, pot, gpu, gpuTemp]) {
       s.vaciar();
     }
     maxTemp = 0;

@@ -197,6 +197,10 @@ void main() {
     expect(nivelBarra(Metrica.memoria, 95, const []), Nivel.advertencia);
     expect(nivelBarra(Metrica.memoria, 95, [incidente(TipoIncidente.memoria, Nivel.critico)]), Nivel.critico);
     expect(nivelBarra(Metrica.memoria, 50, const []), isNull);
+    // Placa de video: umbral propio (83 / 92 °C) y sin incidente que la respalde, nunca en rojo.
+    expect(nivelBarra(Metrica.temperaturaGpu, 80, const []), isNull);
+    expect(nivelBarra(Metrica.temperaturaGpu, 85, const []), Nivel.advertencia);
+    expect(nivelBarra(Metrica.temperaturaGpu, 99, [incidente(TipoIncidente.temperatura, Nivel.critico)]), Nivel.advertencia);
     expect(nivelBarra(Metrica.memoria, 80, const []), Nivel.advertencia);
     expect(nivelBarra(Metrica.cpu, 95, [incidente(TipoIncidente.memoria, Nivel.critico)]), Nivel.advertencia);
   });

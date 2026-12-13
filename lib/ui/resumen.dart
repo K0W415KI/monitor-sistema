@@ -126,13 +126,17 @@ class _Tarjetas extends StatelessWidget {
           anim: anim,
           compacto: compacto,
           sinDato: _SinPotencia(compacto: compacto)),
+      if (m.gpu != null) _KpiGpu(g: m.gpu!, serie: h.gpu, abiertos: estado.incidentes, anim: anim, compacto: compacto, alVer: estado.verEquipo),
     ];
+    // Con cinco tarjetas, la de Temperatura sin grados (texto y «Ver cómo») recibe 3/2 del ancho de las otras: así
+    // conserva el ancho que tenía con cuatro.
+    final anchaTemp = m.gpu != null && m.cpuTemp == null;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         for (var i = 0; i < tarjetas.length; i++) ...[
           if (i > 0) const SizedBox(width: 10),
-          Expanded(child: tarjetas[i]),
+          Expanded(flex: anchaTemp && i == 2 ? 3 : 2, child: tarjetas[i]),
         ],
       ],
     );
@@ -212,6 +216,107 @@ class _Kpi extends StatelessWidget {
   }
 }
 
+/// Tarjeta gráfica: carga con su gráfico del último minuto, grados en la línea de la etiqueta y memoria al lado de la
+/// carga. Se pulsa (o Enter con el foco) para ver el detalle en Rendimiento › Equipo.
+class _KpiGpu extends StatefulWidget {
+  const _KpiGpu({required this.g, required this.serie, required this.abiertos, required this.anim, required this.compacto, required this.alVer});
+  final Gpu g;
+  final Serie serie;
+  final List<Incidente> abiertos;
+  final ValueListenable<double> anim;
+  final bool compacto;
+  final VoidCallback alVer;
+
+  @override
+  State<_KpiGpu> createState() => _KpiGpuEstado();
+}
+
+class _KpiGpuEstado extends State<_KpiGpu> {
+  bool _resaltada = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    final g = widget.g, compacto = widget.compacto;
+    final carga = g.carga;
+    final t = g.temp;
+    final nivelT = t == null ? null : nivelBarra(Metrica.temperaturaGpu, t, widget.abiertos);
+    final nivelC = carga == null ? null : nivelDe(Metrica.cpu, carga);
+    final memTotal = g.memTotalMB;
+    final memoria = g.memUsadaMB == null || memTotal == null || compacto
+        ? null
+        : '${f1(g.memUsadaMB! / 1024)} / ${(memTotal / 1024).round()} $uGb';
+    final pad = compacto ? const EdgeInsets.fromLTRB(12, 5, 12, 3) : const EdgeInsets.fromLTRB(12, 10, 12, 10);
+    final tarjeta = Tarjeta(
+      etiqueta: compacto ? Tx.gpu : Tx.tarjetaGrafica,
+      borde: _resaltada ? p.t3 : null,
+      padding: pad,
+      accesorio: t == null
+          ? null
+          : Text(grados(t),
+              maxLines: 1,
+              style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: nivelT == null ? p.tx : colorDeNivel(p, nivelT),
+                  fontFeatures: tabulares)),
+      child: Expanded(
+        child: carga == null
+            ? Text(Tx.sinCargaGrafica, maxLines: compacto ? 1 : 3, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: p.t2))
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+                    Valor(carga.round().toString(), uPct, tam: compacto ? 16 : 20, color: nivelC == null ? null : p.warn),
+                    if (memoria != null) ...[
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(memoria,
+                            textAlign: TextAlign.right,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 11, color: p.t2, fontFeatures: tabulares)),
+                      ),
+                    ],
+                  ]),
+                  if (!compacto)
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: widget.serie.largo < 2
+                            ? const SizedBox.expand()
+                            : Grafico(
+                                datos: widget.serie.ventana(60).$1,
+                                total: 61,
+                                version: widget.serie.version,
+                                lo: 0,
+                                hi: 100,
+                                linea: nivelC == null ? p.chart : p.warn,
+                                grilla: p.ln,
+                                texto: p.t3,
+                                anim: widget.anim,
+                                ejes: false,
+                              ),
+                      ),
+                    ),
+                ],
+              ),
+      ),
+    );
+    return Semantics(
+      button: true,
+      label: Tx.verTarjetaGrafica,
+      child: FocusableActionDetector(
+        mouseCursor: SystemMouseCursors.click,
+        onShowHoverHighlight: (v) => setState(() => _resaltada = v),
+        onShowFocusHighlight: (v) => setState(() => _resaltada = v),
+        actions: {ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) => widget.alVer())},
+        child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: widget.alVer, child: tarjeta),
+      ),
+    );
+  }
+}
+
 /// Temperatura sin dato: la presión térmica deducida del límite de rendimiento, qué falta y un botón que lleva a Ajustes
 /// (PawnIO o HWiNFO abierto).
 class _SinTemperatura extends StatelessWidget {
@@ -274,18 +379,23 @@ class _Ultimos15 extends StatelessWidget {
     // Los incidentes de disco (espacio, saludDisco) no tienen serie propia: muestran el gráfico por defecto, CPU y memoria.
     // Un incidente de potencia resalta la potencia, en W (máximo de la ventana × 1,25, entre 20 y 400).
     final vatios = inc?.medida == MedidaSerie.vatios && !h.pot.vacia;
-    final (String id, Serie principal, Color c1, Serie? segunda, Color? c2, double lo) = switch (inc?.tipo) {
-      _ when vatios => ('pot', h.pot, p.warn, null, null, 0.0),
-      TipoIncidente.memoria || TipoIncidente.fuga => ('ram', h.ram, p.warn, h.cpu, p.chart, 0.0),
-      TipoIncidente.cpu => ('cpu', h.cpu, p.warn, h.ram, p.chart, 0.0),
-      TipoIncidente.temperatura when !h.temp.vacia => ('temp', h.temp, p.warn, null, null, 30.0),
-      _ => ('defecto', h.ram, p.chart, h.cpu, p.t3, 0.0),
+    // Sin incidente, la segunda línea es la GPU cuando estuvo claramente más cargada que la CPU en la ventana.
+    final maxGpu = h.gpu.maximo(_n), maxCpu = h.cpu.maximo(_n);
+    final conGpu = !maxGpu.isNaN && maxGpu >= 20 && (maxCpu.isNaN || maxGpu > maxCpu + 10);
+    final (String id, Serie principal, Color c1, String n1, Serie? segunda, Color? c2, String? n2, double lo) = switch (inc?.tipo) {
+      _ when vatios => ('pot', h.pot, p.warn, Tx.potencia, null, null, null, 0.0),
+      TipoIncidente.memoria || TipoIncidente.fuga => ('ram', h.ram, p.warn, Tx.memoria, h.cpu, p.chart, Tx.cpu, 0.0),
+      TipoIncidente.cpu => ('cpu', h.cpu, p.warn, Tx.cpu, h.ram, p.chart, Tx.memoria, 0.0),
+      TipoIncidente.temperatura when !h.temp.vacia => ('temp', h.temp, p.warn, Tx.tempCpu, null, null, null, 30.0),
+      _ when conGpu => ('defecto-gpu', h.ram, p.chart, Tx.memoria, h.gpu, p.t3, Tx.gpu, 0.0),
+      _ => ('defecto', h.ram, p.chart, Tx.memoria, h.cpu, p.t3, Tx.cpu, 0.0),
     };
     final v1 = principal.ventana(_n), v2 = segunda?.ventana(_n);
     final maxPot = vatios ? h.pot.maximo(_n) : double.nan;
     final hi = vatios ? (maxPot.isNaN ? 20.0 : (maxPot * 1.25).clamp(20.0, 400.0)) : 100.0;
     return Tarjeta(
       etiqueta: Tx.ultimos15,
+      accesorio: principal.largo < minimoGrafico ? null : _Leyenda([(n1, c1), if (n2 != null && c2 != null) (n2, c2)]),
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
       child: Expanded(
         child: principal.largo < minimoGrafico
@@ -310,6 +420,25 @@ class _Ultimos15 extends StatelessWidget {
               ),
       ),
     );
+  }
+}
+
+/// Nombre y color de cada línea del gráfico, en la línea de la etiqueta.
+class _Leyenda extends StatelessWidget {
+  const _Leyenda(this.items);
+  final List<(String, Color)> items;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.p;
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      for (final (i, (nombre, color)) in items.indexed) ...[
+        if (i > 0) const SizedBox(width: 10),
+        Container(width: 10, height: 2, decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(1))),
+        const SizedBox(width: 4),
+        Text(nombre, maxLines: 1, style: TextStyle(fontSize: 10.5, color: p.t2)),
+      ],
+    ]);
   }
 }
 

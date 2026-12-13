@@ -35,6 +35,7 @@ class EstadoApp extends ChangeNotifier {
   bool _pausado = false, _oculto = false;
   bool _atrasadaVista = false;
   int _pedidoVer = 0;
+  bool _pedidoEquipo = false;
   Muestra? _ultimaMuestra;
   List<Incidente> _ultimosIncidentes = const [];
 
@@ -101,10 +102,27 @@ class EstadoApp extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Lleva a Rendimiento › Equipo (tarjeta gráfica del Resumen y de la barra inferior). Rendimiento lo toma con
+  /// [tomarPedidoEquipo], esté abierta o no.
+  void verEquipo() {
+    _pedidoEquipo = true;
+    _pedidoVer++;
+    _seccion = Seccion.rendimiento;
+    notifyListeners();
+  }
+
+  /// true una sola vez por cada [verEquipo].
+  bool tomarPedidoEquipo() {
+    final r = _pedidoEquipo;
+    _pedidoEquipo = false;
+    return r;
+  }
+
   void verIncidente(String id) {
     final i = _incidentes.where((i) => i.id == id).firstOrNull;
     if (i == null) return;
     _incidenteSeleccionado = id;
+    _pedidoEquipo = false;
     _pedidoVer++;
     _seccion = seccionDe(i.tipo);
     notifyListeners();

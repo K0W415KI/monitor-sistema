@@ -15,7 +15,9 @@ import '../textos.dart';
 import 'comunes.dart';
 import 'marco.dart';
 
-enum _Metrica { cpu, memoria, temperatura }
+enum _Metrica { cpu, memoria, temperatura, gpu, temperaturaGpu }
+
+bool _esGrados(_Metrica m) => m == _Metrica.temperatura || m == _Metrica.temperaturaGpu;
 
 class HistorialPantalla extends StatefulWidget {
   const HistorialPantalla({super.key, required this.estado});
@@ -42,6 +44,8 @@ class _HistorialEstado extends State<HistorialPantalla> {
         _Metrica.cpu => 'cpu',
         _Metrica.memoria => 'ram',
         _Metrica.temperatura => 'temp',
+        _Metrica.gpu => 'gpu',
+        _Metrica.temperaturaGpu => 'gpuTemp',
       };
 
   static String _texto(Periodo p) => switch (p) {
@@ -75,6 +79,8 @@ class _HistorialEstado extends State<HistorialPantalla> {
       _Metrica.cpu => h.cpu,
       _Metrica.memoria => h.ram,
       _Metrica.temperatura => h.temp,
+      _Metrica.gpu => h.gpu,
+      _Metrica.temperaturaGpu => h.gpuTemp,
     };
   }
 
@@ -89,7 +95,9 @@ class _HistorialEstado extends State<HistorialPantalla> {
         final metricas = [
           (_Metrica.cpu, Tx.cpu),
           (_Metrica.memoria, Tx.memoria),
-          if (!e.historial.temp.vacia) (_Metrica.temperatura, Tx.temperatura),
+          if (!e.historial.temp.vacia) (_Metrica.temperatura, Tx.tempCpu),
+          if (!e.historial.gpu.vacia) (_Metrica.gpu, Tx.gpu),
+          if (!e.historial.gpuTemp.vacia) (_Metrica.temperaturaGpu, Tx.tempGpu),
         ];
         final metrica = metricas.any((o) => o.$1 == _metrica) ? _metrica : _Metrica.cpu;
         final periodos = [
@@ -104,21 +112,42 @@ class _HistorialEstado extends State<HistorialPantalla> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(children: [
-              Text(Tx.historial, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: p.tx)),
-              const SizedBox(width: 12),
-              Segmentado<Periodo>(opciones: periodos, valor: periodo, onCambio: (x) => setState(() => _periodo = x)),
-              const SizedBox(width: 8),
-              Segmentado<_Metrica>(opciones: metricas, valor: metrica, onCambio: (m) => setState(() => _metrica = m)),
-              const SizedBox(width: 12),
+            LayoutBuilder(builder: (context, caja) {
+              final titulo = Text(Tx.historial, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: p.tx));
+              final selPeriodo = Segmentado<Periodo>(opciones: periodos, valor: periodo, onCambio: (x) => setState(() => _periodo = x));
+              final selMetrica = Segmentado<_Metrica>(opciones: metricas, valor: metrica, onCambio: (m) => setState(() => _metrica = m));
               // Todo el espacio que sobra, con el texto pegado a la derecha (se corta con elipsis si no entra).
-              Expanded(
+              final aprende = Expanded(
                 child: aprendiendo == null
                     ? const SizedBox.shrink()
                     : Text(Tx.aprendiendo(aprendiendo.$1, aprendiendo.$2),
                         textAlign: TextAlign.right, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: p.t3)),
-              ),
-            ]),
+              );
+              // Con la tarjeta gráfica hay hasta cinco métricas: si los dos selectores no entran en una fila, las
+              // métricas bajan a una segunda.
+              final escala = MediaQuery.textScalerOf(context);
+              double ancho(String t, double tam, [FontWeight? peso]) {
+                final tp = TextPainter(
+                  text: TextSpan(text: t, style: DefaultTextStyle.of(context).style.copyWith(fontSize: tam, fontWeight: peso)),
+                  textDirection: TextDirection.ltr,
+                  textScaler: escala,
+                  maxLines: 1,
+                )..layout();
+                final w = tp.width;
+                tp.dispose();
+                return w;
+              }
+              double seg(List<String> t) => 6 + t.fold<double>(0, (a, x) => a + ancho(x, 11) + 20) + 2 * (t.length - 1);
+              final necesario = ancho(Tx.historial, 17, FontWeight.w600) + 12 + seg([for (final x in periodos) x.$2]) + 8 + seg([for (final x in metricas) x.$2]) + 12;
+              if (necesario <= caja.maxWidth) {
+                return Row(children: [titulo, const SizedBox(width: 12), selPeriodo, const SizedBox(width: 8), selMetrica, const SizedBox(width: 12), aprende]);
+              }
+              return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [titulo, const SizedBox(width: 12), selPeriodo, const SizedBox(width: 12), aprende]),
+                const SizedBox(height: 6),
+                selMetrica,
+              ]);
+            }),
             const SizedBox(height: 10),
             Expanded(
               child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -190,7 +219,7 @@ class _HistorialEstado extends State<HistorialPantalla> {
                 total: total,
                 version: serie.version,
                 izquierda: Tx.hace1h,
-                lo: m == _Metrica.temperatura ? 30 : 0,
+                lo: _esGrados(m) ? 30 : 0,
                 hi: 100,
                 linea: p.chart,
                 grilla: p.ln,
@@ -226,7 +255,7 @@ class _HistorialEstado extends State<HistorialPantalla> {
                   puntos: puntos,
                   fin: DateTime.now(),
                   dur: dur,
-                  lo: m == _Metrica.temperatura ? 30 : 0,
+                  lo: _esGrados(m) ? 30 : 0,
                   hi: 100,
                   linea: p.chart,
                   grilla: p.ln,

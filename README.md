@@ -6,6 +6,12 @@ causando y proyecta cuándo se va a llenar un disco o agotar la memoria.
 
 ![Diseño de la ventana (maqueta)](docs/diseno/v2/paleta-resumen.png)
 
+## Novedades de la 2.2.0
+
+- **La tarjeta gráfica a la vista.** El Resumen suma una tarjeta con su carga, sus grados y la memoria usada; al tocarla
+  abre el detalle en Rendimiento › Equipo. La barra de abajo muestra «GPU 15 % · 52 °C», el gráfico de los últimos 15
+  minutos la dibuja cuando trabaja más que la CPU, y el Historial suma GPU y Temp. GPU.
+
 ## Novedades de la 2.1.0
 
 - **Acciones sobre el programa que satura el equipo**, desde el incidente: modo eficiencia, pausar, cerrar e ignorar por una

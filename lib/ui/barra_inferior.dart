@@ -46,6 +46,16 @@ class BarraInferior extends StatelessWidget {
                   nivel: nivelBarra(Metrica.temperatura, m.cpuTemp!, ab),
                   destino: () => estado.ir(Seccion.rendimiento)));
             }
+            final g = m.gpu;
+            if (g != null && (g.carga != null || g.temp != null)) {
+              final nc = g.carga == null ? null : nivelBarra(Metrica.cpu, g.carga!, const []);
+              final nt = g.temp == null ? null : nivelBarra(Metrica.temperaturaGpu, g.temp!, ab);
+              items.add(_Dato(
+                  etiqueta: Tx.gpu,
+                  valor: [if (g.carga != null) pct(g.carga!), if (g.temp != null) grados(g.temp!)].join(sepPunto),
+                  nivel: nc ?? nt,
+                  destino: estado.verEquipo));
+            }
             final d = discoDeSistema(m);
             if (d != null && d.letras.isNotEmpty) {
               final letra = d.letras.contains('C') ? 'C' : d.letras.first;

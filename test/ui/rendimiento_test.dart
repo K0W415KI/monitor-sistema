@@ -370,4 +370,17 @@ void main() {
     await t.tap(find.text('Dos'));
     expect(v, 2);
   });
+
+  testWidgets('verEquipo abre la vista Equipo, recién montada o ya abierta', (t) async {
+    final e = _estado(_Fijo(const []), gpu: _gpu, nucleos: _nucleos)..verEquipo();
+    await _montar(t, e);
+    expect(find.text(Tx.tarjetaGrafica.toUpperCase()), findsOneWidget);
+    await t.pumpWidget(const SizedBox()); // otro State: el de antes ya quedó en Equipo
+    final e2 = _estado(_Fijo(const []), gpu: _gpu, nucleos: _nucleos);
+    await _montar(t, e2);
+    expect(find.text(Tx.tarjetaGrafica.toUpperCase()), findsNothing);
+    e2.verEquipo();
+    await t.pump();
+    expect(find.text(Tx.tarjetaGrafica.toUpperCase()), findsOneWidget);
+  });
 }

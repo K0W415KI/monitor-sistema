@@ -68,7 +68,9 @@ class _RendimientoEstado extends State<Rendimiento> {
     final propios = _propios;
     _ultimoPedido = widget.estado.pedidoVer;
     final sel = widget.estado.incidenteSeleccionado;
-    if (sel != null && propios.any((i) => i.id == sel)) {
+    if (widget.estado.tomarPedidoEquipo()) {
+      _vista = VistaRendimiento.equipo;
+    } else if (sel != null && propios.any((i) => i.id == sel)) {
       _idSel = sel;
       _vista = VistaRendimiento.incidentes;
     } else {
@@ -98,6 +100,10 @@ class _RendimientoEstado extends State<Rendimiento> {
     if (!mounted) return;
     if (widget.estado.pedidoVer == _ultimoPedido) return;
     _ultimoPedido = widget.estado.pedidoVer;
+    if (widget.estado.tomarPedidoEquipo()) {
+      setState(() => _vista = VistaRendimiento.equipo);
+      return;
+    }
     final pedido = widget.estado.incidenteSeleccionado;
     if (pedido != null && _propios.any((i) => i.id == pedido)) {
       setState(() {
