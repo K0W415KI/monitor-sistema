@@ -2,6 +2,16 @@
 
 Cada entrada: fecha, decisión, motivo. Las más nuevas arriba.
 
+## 2026-12-13 — Versión 2.2.0
+
+1. **La tarjeta gráfica tiene su propio umbral de grados: advertencia a 83 °C y crítico a 92 °C** [propuesta], en vez de los 75 /
+   90 °C del procesador. Nunca se pinta de rojo, porque no hay un incidente de temperatura de GPU que lo respalde (spec §8).
+   *Motivo:* una placa de video trabaja normal bastante más caliente que un procesador; con 75 °C cualquier juego la
+   pondría en amarillo.
+2. **En «Últimos 15 minutos» la GPU reemplaza a la CPU como segunda línea sólo si llegó al 20 % y superó a la CPU por 10
+   puntos en la ventana.** El gráfico admite dos líneas y suma una leyenda.
+   *Motivo:* tres líneas no se leen en ese tamaño, y el margen evita que la línea cambie de una lectura a otra.
+
 ## 2026-12-10 — Versión 2.1.0
 
 Diseño completo: [acciones sobre programas](superpowers/specs/2026-12-10-acciones-design.md).
