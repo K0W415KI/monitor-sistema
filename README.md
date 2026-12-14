@@ -143,7 +143,7 @@ concluyente ([decisiones](docs/decisiones.md)). Por eso el reporte lleva los dat
 - Viene apagado. Al activarlo, la app abre el puerto **47811** y muestra un código QR con el nombre del equipo, sus
   direcciones en la red, el puerto, una clave aleatoria de 32 caracteres y la MAC (para encenderlo con Wake on LAN).
 - Es **sólo lectura**: `GET /api/v1/estado` devuelve CPU, memoria, GPU, batería, discos, los 5 programas que más consumen,
-  los incidentes abiertos y la última media hora cada 30 s. Desde el celular no se puede cambiar nada del equipo.
+  los incidentes abiertos y la última hora en puntos de 30 s. Desde el celular no se puede cambiar nada del equipo.
 - Pide la clave en cada pedido (`Authorization: Bearer`), sólo atiende direcciones de la red local, de Tailscale
   (100.64.0.0/10) y locales de IPv6, y después de 10 claves equivocadas en un minuto deja de responder a esa dirección.
 - Nada pasa por internet ni por un servidor nuestro. Para verlo fuera de casa, usar una VPN como Tailscale.
