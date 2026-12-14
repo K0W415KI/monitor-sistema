@@ -76,10 +76,11 @@ class ServidorRemoto {
       if (q.method != 'GET') return await _responder(r, HttpStatus.methodNotAllowed, 'metodo');
       if (q.uri.path != '/api/v1/estado') return await _responder(r, HttpStatus.notFound, 'ruta');
       r.write(jsonEncode(estado()));
-      await r.close();
+      // Se anota antes de cerrar: cuando el celular tiene la respuesta, el acceso ya figura.
       final a = (ip: ip.address, hora: _reloj());
       _ultimo = a;
       alAcceder?.call(a);
+      await r.close();
     } catch (_) {
       await _responder(r, HttpStatus.internalServerError, 'interno').catchError((_) {});
     }
