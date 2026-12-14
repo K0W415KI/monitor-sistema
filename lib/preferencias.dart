@@ -151,3 +151,15 @@ bool guardarAvisos(PrefAvisos p, [AlmacenPref? a]) {
   final ok3 = r.escribir('AvisosPantallaCompleta', p.noMolestarPantallaCompleta ? '1' : '0');
   return ok1 && ok2 && ok3;
 }
+
+// ---------- Celular (API local) ----------
+
+/// El usuario activó el acceso del celular (valor `Celular`). Apagado si nunca se tocó.
+bool leerCelularActivo([AlmacenPref? a]) => (a ?? _almacenApp).leer('Celular') == '1';
+
+bool guardarCelularActivo(bool activo, [AlmacenPref? a]) => (a ?? _almacenApp).escribir('Celular', activo ? '1' : '0');
+
+/// Clave del vínculo (valor `CelularClave`); null si todavía no se creó.
+String? leerCelularClave([AlmacenPref? a]) => (a ?? _almacenApp).leer('CelularClave');
+
+bool guardarCelularClave(String clave, [AlmacenPref? a]) => (a ?? _almacenApp).escribir('CelularClave', clave);

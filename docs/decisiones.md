@@ -2,6 +2,21 @@
 
 Cada entrada: fecha, decisión, motivo. Las más nuevas arriba.
 
+## 2026-12-14 — Versión 2.3.0
+
+1. **El celular lee el estado desde una API local de sólo lectura, apagada de fábrica.** Un `HttpServer` de Dart en el
+   puerto 47811 con una clave aleatoria que viaja en el QR de vinculación.
+   *Motivo:* no hace falta cuenta, nube ni servidor propio; los datos no salen de la red de la casa. Afuera de casa se
+   llega con una VPN (Tailscale), que ya está permitida.
+2. **Sin acciones desde el celular en esta versión.** Modo eficiencia, cerrar, apagar y suspender quedan en el backlog (7.1).
+   *Motivo:* empezar con lo que no puede romper nada; las acciones necesitan confirmación y registro propios.
+3. **Sólo direcciones privadas, de Tailscale y locales de IPv6, y un límite de 10 claves equivocadas por minuto.**
+   *Motivo:* aunque alguien abra el puerto en el router por error, la app no responde a internet.
+4. **Sin HTTPS.** *Motivo:* un certificado propio no lo valida ningún celular sin pasos extra; la red es local y la API
+   no permite cambiar nada. Revisar si llegan las acciones (7.1).
+5. **Dependencia nueva: `qr`** (Dart puro, BSD-3) para dibujar el código. La regla de firewall la crea Windows al
+   preguntar; una regla automática queda en el backlog (7.3).
+
 ## 2026-12-13 — Versión 2.2.0
 
 1. **La tarjeta gráfica tiene su propio umbral de grados: advertencia a 83 °C y crítico a 92 °C** [propuesta], en vez de los 75 /

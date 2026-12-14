@@ -44,6 +44,9 @@ class EstadoApp extends ChangeNotifier {
   /// Último estado real del proveedor, aunque la ventana esté en pausa (bandeja y notificaciones).
   List<Incidente> get incidentesVivos => _ultimosIncidentes;
 
+  /// Última muestra real, aunque la ventana esté en pausa (la API del celular).
+  Muestra? get muestraViva => _ultimaMuestra;
+
   /// Cuántos procesos tiene ahora ese programa, aunque la ventana esté en pausa; null si no está en la última lectura.
   int? procesosDe(String clave) => _ultimaMuestra?.apps.where((a) => a.clave == clave).firstOrNull?.procesos;
 

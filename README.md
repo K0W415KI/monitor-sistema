@@ -6,6 +6,12 @@ causando y proyecta cuándo se va a llenar un disco o agotar la memoria.
 
 ![Diseño de la ventana (maqueta)](docs/diseno/v2/paleta-resumen.png)
 
+## Novedades de la 2.3.0
+
+- **Ver el equipo desde el celular.** En *Ajustes → Privacidad → Celular* la app comparte, sólo dentro de la red de la casa,
+  el estado, las métricas y los incidentes. Se vincula escaneando un código QR con la app
+  [WOL-Android](https://github.com/K0W415KI/wol-android). Viene apagado. Ver [Ver desde el celular](#ver-desde-el-celular).
+
 ## Novedades de la 2.2.0
 
 - **La tarjeta gráfica a la vista.** El Resumen suma una tarjeta con su carga, sus grados y la memoria usada; al tocarla
@@ -131,6 +137,18 @@ concluyente ([decisiones](docs/decisiones.md)). Por eso el reporte lleva los dat
 - El registro de errores (`registro-app.log`, `registro-lector.log` y `registro-acciones.log`, 256 KB cada uno más una copia anterior) está en la
   misma carpeta, no lleva nombres de programas y también lo borra **Borrar historial**.
 - Al desinstalar la app se borra el historial.
+
+### Ver desde el celular
+
+- Viene apagado. Al activarlo, la app abre el puerto **47811** y muestra un código QR con el nombre del equipo, sus
+  direcciones en la red, el puerto, una clave aleatoria de 32 caracteres y la MAC (para encenderlo con Wake on LAN).
+- Es **sólo lectura**: `GET /api/v1/estado` devuelve CPU, memoria, GPU, batería, discos, los 5 programas que más consumen,
+  los incidentes abiertos y la última media hora cada 30 s. Desde el celular no se puede cambiar nada del equipo.
+- Pide la clave en cada pedido (`Authorization: Bearer`), sólo atiende direcciones de la red local, de Tailscale
+  (100.64.0.0/10) y locales de IPv6, y después de 10 claves equivocadas en un minuto deja de responder a esa dirección.
+- Nada pasa por internet ni por un servidor nuestro. Para verlo fuera de casa, usar una VPN como Tailscale.
+- La primera vez Windows pregunta si deja que la app use la red: hay que permitir **redes privadas**.
+- **Cambiar clave** desvincula los celulares que ya estaban; **Dejar de compartir** cierra el puerto y conserva la clave.
 
 ### Límites conocidos
 

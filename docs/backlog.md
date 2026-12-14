@@ -154,3 +154,15 @@ Encontrados en las revisiones de las acciones. Ninguno deja un programa cambiado
 | 6.15 | Las acciones no se probaron en Windows 10. | `lib/acciones/` |
 | 6.16 | Al pausar un programa, el incidente puede dejar de señalarlo porque ya no consume: «Reanudar» sale de la tarjeta y queda sólo el «Deshacer» de la línea de arriba. | `lib/ui/acciones.dart` |
 | 6.17 | Un programa fuera de la tabla de nombres se muestra en minúsculas en las acciones y en la causa. | `lib/inteligencia/cargas_conocidas.dart` |
+
+## Tanda 7 · Celular
+
+La 2.3.0 trae la lectura desde el celular (estado, métricas e incidentes) con la app WOL-Android. Sigue:
+
+| # | Tarea | Estado |
+|---|---|---|
+| 7.0 | API local de sólo lectura, clave y QR de vinculación. | ✅ |
+| 7.1 | Acciones desde el celular: modo eficiencia, cerrar programa, apagar y suspender el equipo. Con confirmación en el celular, registro en `acciones.json` y una clave de escritura aparte. | ⬜ |
+| 7.2 | Avisos en el celular cuando se abre un incidente (sin nube: el celular consulta cada tanto, o un servicio de push a definir). | ⬜ |
+| 7.3 | Crear la regla de firewall para redes privadas desde el instalador, en vez de esperar la pregunta de Windows. | ⬜ |
+| 7.4 | Probar en Windows la lectura de la MAC (`GetAdaptersAddresses`) en equipos con varias placas de red. | ⬜ |

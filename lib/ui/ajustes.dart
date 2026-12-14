@@ -11,12 +11,14 @@ import '../iconos.dart';
 import '../incidentes.dart';
 import '../paleta.dart';
 import '../preferencias.dart';
+import '../remoto/control.dart';
 import '../sensores/pawnio.dart';
 import '../sensores/pawnio_control.dart';
 import '../textos.dart';
 import '../reporte_control.dart';
 import '../version.dart';
 import 'comunes.dart';
+import 'celular.dart';
 import 'dialogos.dart';
 import 'marco.dart';
 
@@ -34,6 +36,7 @@ class AjustesPantalla extends StatefulWidget {
     this.pawnio,
     this.privacidad,
     this.reporte,
+    this.remoto,
   });
 
   final ValueNotifier<TemaElegido> tema;
@@ -52,6 +55,9 @@ class AjustesPantalla extends StatefulWidget {
 
   /// «Crear reporte», en la tarjeta Privacidad; sin él no hay botón.
   final ControlReporte? reporte;
+
+  /// Acceso desde el celular (botón «Celular» de la tarjeta Privacidad); sin él no hay botón.
+  final ControlRemoto? remoto;
 
   @override
   State<AjustesPantalla> createState() => _AjustesEstado();
@@ -185,7 +191,7 @@ class _AjustesEstado extends State<AjustesPantalla> {
           ? null
           : _Sensores(key: const Key('sensores'), control: pawnio, compacto: compacto, apretado: apretado);
       final priv = widget.privacidad;
-      final privacidad = priv == null ? null : _Privacidad(key: const Key('privacidad'), control: priv, reporte: widget.reporte, compacto: compacto, apretado: apretado);
+      final privacidad = priv == null ? null : _Privacidad(key: const Key('privacidad'), control: priv, reporte: widget.reporte, remoto: widget.remoto, compacto: compacto, apretado: apretado);
       final act = _Actualizaciones(
           act: widget.act, control: widget.controlAct, auto: _auto, onAuto: _cambiarAuto, compacto: compacto);
 
@@ -227,11 +233,12 @@ class _AjustesEstado extends State<AjustesPantalla> {
         columnas,
         const SizedBox(height: 8),
         ListenableBuilder(
-          listenable: widget.privacidad ?? const _SinCambios(),
+          listenable: Listenable.merge([widget.privacidad ?? const _SinCambios(), widget.remoto ?? const _SinCambios()]),
           builder: (_, _) {
             // Con la tarjeta Privacidad, el pie dice qué se guarda (o cómo terminó lo último que se pidió).
             final pr = widget.privacidad;
-            final texto = _error ? Tx.ajusteNoGuardado : (pr == null ? Tx.ajustesNota : (pr.mensaje ?? Tx.privacidadNota));
+            final nota = widget.remoto?.activo == true ? Tx.privacidadNotaCelular : Tx.privacidadNota;
+            final texto = _error ? Tx.ajusteNoGuardado : (pr == null ? Tx.ajustesNota : (pr.mensaje ?? nota));
             final rojo = _error || (pr?.error ?? false);
             return Text(texto, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: rojo ? p.crit : p.t3));
           },
@@ -508,9 +515,10 @@ class _Actualizaciones extends StatelessWidget {
 
 /// Tarjeta «Privacidad»: carpeta del historial, exportar a CSV (a Descargas) y borrar con confirmación.
 class _Privacidad extends StatelessWidget {
-  const _Privacidad({super.key, required this.control, required this.compacto, required this.apretado, this.reporte});
+  const _Privacidad({super.key, required this.control, required this.compacto, required this.apretado, this.reporte, this.remoto});
   final ControlPrivacidad control;
   final ControlReporte? reporte;
+  final ControlRemoto? remoto;
   final bool compacto, apretado;
 
   Future<void> _confirmar(BuildContext context) async {
@@ -548,6 +556,17 @@ class _Privacidad extends StatelessWidget {
                 fit: BoxFit.scaleDown,
                 alignment: Alignment.centerLeft,
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  if (remoto case final r?) ...[
+                    // Con el acceso activo lleva el ojo: el equipo está a la vista del celular.
+                    ListenableBuilder(
+                      listenable: r,
+                      builder: (context, _) => Boton(Tx.celular,
+                          icono: r.activo ? Ic.vistaPrevia : null,
+                          ayuda: r.activo ? Tx.celularActivo : Tx.celularAyuda,
+                          onTap: () => mostrarDialogo<void>(context, DialogoCelular(control: r))),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
                   if (reporte case final r?) ...[
                     Boton(Tx.crearReporte, onTap: () => mostrarDialogo<void>(context, DialogoReporte(control: r))),
                     const SizedBox(width: 8),
