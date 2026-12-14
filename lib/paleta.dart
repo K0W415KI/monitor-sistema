@@ -95,3 +95,7 @@ ThemeData temaDe(Paleta p, Brightness b) => ThemeData(
       scaffoldBackgroundColor: p.bg,
       extensions: [p],
     );
+
+/// Código QR del vínculo con el celular: negro sobre blanco en los dos temas (las cámaras leen mejor así).
+const qrFondo = Color(0xFFFFFFFF);
+const qrModulo = Color(0xFF000000);

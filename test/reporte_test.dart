@@ -36,10 +36,16 @@ DatosReporte _datos({Map<String, Object?>? muestra, List<EntradaBitacora> incide
     incidentes: incidentes,
     pawnio: (instalado: true, version: '2.2.0', instalador: true, modulos: true, habilitado: false, codigo: null));
 
-/// Extrae el zip con Windows (PowerShell), no con código propio.
+/// Extrae el zip con Windows (PowerShell), no con código propio. Se carga el módulo de Windows PowerShell por su
+/// ruta: lanzado desde PowerShell 7, hereda PSModulePath y tomaría el Archive de la 7, que falla sin error en la 5.1.
 Map<String, String> _extraer(File zip, Directory dir) {
   final sale = '${dir.path}\\sale';
-  final r = Process.runSync('powershell', ['-NoProfile', '-Command', 'Expand-Archive -LiteralPath "${zip.path}" -DestinationPath "$sale"']);
+  final r = Process.runSync('powershell', [
+    '-NoProfile',
+    '-Command',
+    r'$ErrorActionPreference = "Stop"; Import-Module "$PSHOME\Modules\Microsoft.PowerShell.Archive"; '
+        'Expand-Archive -LiteralPath "${zip.path}" -DestinationPath "$sale"',
+  ]);
   expect(r.exitCode, 0, reason: '${r.stderr}');
   return {for (final f in Directory(sale).listSync().whereType<File>()) f.uri.pathSegments.last: utf8.decode(f.readAsBytesSync())};
 }

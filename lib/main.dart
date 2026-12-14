@@ -25,6 +25,8 @@ import 'modelo.dart';
 import 'nativo.dart' show registro;
 import 'paleta.dart';
 import 'preferencias.dart';
+import 'remoto/api.dart';
+import 'remoto/control.dart';
 import 'registro_local.dart';
 import 'reporte.dart';
 import 'reporte_control.dart';
@@ -68,8 +70,24 @@ Future<void> main(List<String> args) async {
     proveedor: proveedor,
     leerHistorico: (columna, periodo) => _leerAparte(ruta, columna, periodo),
   );
+  // Acceso desde el celular (WOL-Android): apagado salvo que se haya activado en Ajustes › Privacidad.
+  final equipoRed = Platform.localHostname;
+  final remoto = ControlRemoto(
+    equipo: equipoRed,
+    estado: () => estadoApi(
+      m: estado.muestraViva,
+      incidentes: estado.incidentesVivos,
+      historial: estado.historial,
+      equipo: equipoRed,
+      version: versionApp,
+      ahora: DateTime.now(),
+      aprendiendo: estado.aprendiendo,
+    ),
+  );
+  unawaited(remoto.iniciar());
   runApp(MonitorApp(
     datos: datos,
+    remoto: remoto,
     control: control,
     actualizaciones: actualizaciones,
     controlAct: controlAct,
@@ -205,6 +223,7 @@ class MonitorApp extends StatefulWidget {
     this.guardarAlSalir,
     this.privacidad,
     this.acciones,
+    this.remoto,
   });
 
   final Stream<Map<String, Object?>> datos;
@@ -215,6 +234,9 @@ class MonitorApp extends StatefulWidget {
 
   /// Acciones sobre programas: recibe cada muestra y revierte todo al salir.
   final ControlAcciones? acciones;
+
+  /// Acceso desde el celular (Ajustes › Privacidad › Celular).
+  final ControlRemoto? remoto;
   final Stream<EstadoAct> actualizaciones;
   final SendPort controlAct;
 
@@ -488,6 +510,7 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
     _pawnio.dispose();
     _pedidos?.dispose();
     widget.privacidad?.dispose();
+    widget.remoto?.dispose();
     _reporte?.dispose();
     _tema.dispose();
     _act.dispose();
@@ -505,7 +528,7 @@ class _MonitorAppEstado extends State<MonitorApp> with SingleTickerProviderState
         Seccion.rendimiento: (_) => Rendimiento(estado: _estado, anim: _anim, datosEquipo: widget.datosEquipo, acciones: _pedidos),
         Seccion.disco: (_) => DiscoPantalla(estado: _estado, onAbrirUri: (u) => widget.control.send(u)),
         Seccion.historial: (_) => HistorialPantalla(estado: _estado),
-        Seccion.ajustes: (_) => AjustesPantalla(tema: _tema, controlAct: widget.controlAct, act: _act, pawnio: _pawnio, privacidad: widget.privacidad, reporte: _reporte),
+        Seccion.ajustes: (_) => AjustesPantalla(tema: _tema, controlAct: widget.controlAct, act: _act, pawnio: _pawnio, privacidad: widget.privacidad, reporte: _reporte, remoto: widget.remoto),
       };
 
   @override

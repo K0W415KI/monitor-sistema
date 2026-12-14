@@ -463,6 +463,36 @@ abstract final class Tx {
       'Se borran todo el historial y el registro de errores, y la app vuelve a aprender lo normal de este equipo. No se puede deshacer.';
   static const privacidadNota =
       'Sólo se guardan nombres de programas, métricas y errores de la app; nunca líneas de comando ni títulos de ventana. Nada sale del equipo.';
+  static const privacidadNotaCelular =
+      'Sólo se guardan nombres de programas, métricas y errores de la app. Nada sale del equipo salvo lo que consulta el celular vinculado.';
+
+  // Ajustes: celular (API local para WOL-Android)
+  static const celular = 'Celular';
+  static const celularActivo = 'Celular · activo';
+  static const celularAyuda = 'Ver este equipo desde la app WOL-Android';
+  static const celularTitulo = 'Ver este equipo desde el celular';
+  static const celularQueEs =
+      'La app WOL-Android muestra el uso, la temperatura, los discos y los incidentes de este equipo, y lo enciende cuando está apagado. Sólo consulta: no cambia nada.';
+  static const celularPrivacidad =
+      'Los datos no pasan por internet: el celular se los pide a este equipo con una clave. Sólo responde a la red local y a Tailscale.';
+  static const celularFirewall =
+      'Windows puede preguntar si la app puede usar la red: hay que permitirlo en redes privadas.';
+  static const celularActivar = 'Activar';
+  static const celularActivando = 'Activando…';
+  static const celularEscanear = 'En WOL-Android: Agregar › Escanear código.';
+  static const celularSinRed = 'No se encontró una red local. El celular sólo llega si los dos están en la misma red o en Tailscale.';
+  static String celularEquipo(String equipo, int puerto) => '$equipo · puerto $puerto';
+  static String celularDireccion(String ip, String interfaz, bool tailscale) =>
+      tailscale ? '$ip · $interfaz (fuera de casa)' : '$ip · $interfaz';
+  static String celularMac(String mac) => 'MAC $mac (para encenderlo)';
+  static const celularSinMac = 'No se pudo leer la MAC: el celular la busca en la red al vincularse.';
+  static String celularUltimo(String ip, String cuando) => 'Última consulta: $ip, $cuando';
+  static const celularNunca = 'Todavía no consultó ningún celular.';
+  static const celularCambiarClave = 'Cambiar clave';
+  static const celularCambiarClaveAyuda = 'Los celulares vinculados tienen que escanear el código otra vez.';
+  static const celularDesactivar = 'Dejar de compartir';
+  static String celularPuertoOcupado(int puerto) => 'El puerto $puerto lo está usando otro programa.';
+  static const celularError = 'No se pudo activar el acceso del celular.';
 
   // Ajustes: secciones y créditos
   static const apariencia = 'Apariencia';

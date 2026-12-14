@@ -17,6 +17,11 @@ import 'package:monitor_sistema/ui/comunes.dart';
 import 'package:monitor_sistema/ui/dialogos.dart';
 import 'package:monitor_sistema/ui/marco.dart';
 
+import 'package:monitor_sistema/iconos.dart';
+import 'package:monitor_sistema/remoto/control.dart';
+import 'package:monitor_sistema/remoto/vinculo.dart';
+import 'package:monitor_sistema/ui/celular.dart';
+
 import '../ayudas.dart';
 
 /// Un control como el que arma main.dart, con lo que el lector ya informó.
@@ -31,7 +36,8 @@ Widget _pantalla(ValueNotifier<TemaElegido> tema, AlmacenMemoria app, AlmacenMem
     ModoMarco modo = ModoMarco.normal,
     ControlPawnio? pawnio,
     ControlPrivacidad? privacidad,
-    ControlReporte? reporte}) {
+    ControlReporte? reporte,
+    ControlRemoto? remoto}) {
   final puerto = ReceivePort();
   return envolver(
     SizedBox(
@@ -48,6 +54,7 @@ Widget _pantalla(ValueNotifier<TemaElegido> tema, AlmacenMemoria app, AlmacenMem
           pawnio: pawnio ?? _control(),
           privacidad: privacidad,
           reporte: reporte,
+          remoto: remoto,
         ),
       )),
     ),
@@ -403,6 +410,51 @@ void main() {
         await t.tap(find.text(Tx.reporteCrear));
         await t.pumpAndSettle();
         expect(textos.last, 'nombres=true');
+      });
+    }
+
+    for (final tam in const [Size(720, 480), Size(1100, 800)]) {
+      testWidgets('«Celular»: explica antes de activar; activo muestra el código, la IP y la MAC, y se apaga (${tam.width.toInt()})', (t) async {
+        final c = ctl([]);
+        final app = AlmacenMemoria();
+        final r = ControlRemoto(
+          estado: () => const {},
+          equipo: 'DESKTOP-JF01',
+          almacen: app,
+          puerto: 0,
+          direcciones: () async => [const DireccionLocal('192.168.1.50', 'Ethernet', 7)],
+          macs: () => {7: '1C:69:7A:0B:2F:4D'},
+        );
+        addTearDown(c.dispose);
+        addTearDown(r.dispose);
+        await t.binding.setSurfaceSize(tam);
+        addTearDown(() => t.binding.setSurfaceSize(null));
+        await t.pumpWidget(_pantalla(ValueNotifier(TemaElegido.sistema), app, AlmacenMemoria(),
+            tam: tam, modo: tam.width < 800 ? ModoMarco.compacto : ModoMarco.normal, privacidad: c, remoto: r));
+        expect(t.takeException(), isNull, reason: 'el botón entra en la tarjeta sin desbordar');
+        await t.tap(find.text(Tx.celular));
+        await t.pumpAndSettle();
+        expect(find.text(Tx.celularPrivacidad), findsOneWidget);
+        expect(find.byType(CodigoQr), findsNothing, reason: 'apagado no hay código');
+        await t.runAsync(r.activar);
+        await t.pumpAndSettle();
+        expect(t.takeException(), isNull);
+        expect(find.byType(CodigoQr), findsOneWidget);
+        expect(find.textContaining('192.168.1.50'), findsOneWidget);
+        expect(find.text(Tx.celularMac('1C:69:7A:0B:2F:4D')), findsOneWidget);
+        expect(find.text(Tx.celularNunca), findsOneWidget);
+        await t.tap(find.text(Tx.cerrar));
+        await t.pumpAndSettle();
+        expect(find.byIcon(Ic.vistaPrevia), findsOneWidget, reason: 'el botón muestra que está activo');
+        expect(find.text(Tx.privacidadNotaCelular), findsOneWidget, reason: 'el pie ya no dice «Nada sale del equipo»');
+        await t.tap(find.text(Tx.celular));
+        await t.pumpAndSettle();
+        await t.runAsync(() async {
+          await r.desactivar();
+        });
+        await t.pumpAndSettle();
+        expect(find.byType(CodigoQr), findsNothing);
+        expect(leerCelularActivo(app), isFalse);
       });
     }
 

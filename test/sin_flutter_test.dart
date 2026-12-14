@@ -34,4 +34,10 @@ void main() {
   test('el isolate de acciones tampoco: tool/probar_acciones.dart usa el código real', () {
     expect(_flutterAlcanzable('lib/acciones/isolate.dart'), isEmpty);
   });
+
+  test('la API del celular tampoco: el servidor y el formato se prueban sin interfaz', () {
+    for (final f in ['lib/remoto/api.dart', 'lib/remoto/servidor.dart', 'lib/remoto/vinculo.dart', 'lib/remoto/mac.dart']) {
+      expect(_flutterAlcanzable(f), isEmpty, reason: f);
+    }
+  });
 }
